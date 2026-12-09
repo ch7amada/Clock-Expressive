@@ -19,6 +19,11 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.text.font.DeviceFontFamilyName
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.Lifecycle
@@ -30,10 +35,32 @@ import org.fossify.commons.extensions.isCredentialStorageAvailable
 internal val LocalClockAppearance = compositionLocalOf { ClockAppearance() }
 
 private val ClockShapes = Shapes(
-    medium = RoundedCornerShape(12.dp),
-    large = RoundedCornerShape(20.dp),
+    extraSmall = RoundedCornerShape(6.dp),
+    small = RoundedCornerShape(10.dp),
+    medium = RoundedCornerShape(14.dp),
+    large = RoundedCornerShape(22.dp),
     extraLarge = RoundedCornerShape(32.dp),
 )
+
+internal val ClockCondensedFamily = FontFamily(
+    Font(DeviceFontFamilyName("sans-serif-condensed"), FontWeight.Light),
+    Font(DeviceFontFamilyName("sans-serif-condensed"), FontWeight.Normal),
+    Font(DeviceFontFamilyName("sans-serif-condensed"), FontWeight.Medium),
+    Font(DeviceFontFamilyName("sans-serif-condensed"), FontWeight.SemiBold),
+    Font(DeviceFontFamilyName("sans-serif-condensed"), FontWeight.Bold),
+    Font(DeviceFontFamilyName("sans-serif-condensed"), FontWeight.ExtraBold),
+)
+
+internal fun connectedRowShape(
+    first: Boolean,
+    last: Boolean,
+    outerCorner: Dp = 24.dp,
+    innerCorner: Dp = 6.dp,
+): RoundedCornerShape {
+    val top = if (first) outerCorner else innerCorner
+    val bottom = if (last) outerCorner else innerCorner
+    return RoundedCornerShape(topStart = top, topEnd = top, bottomStart = bottom, bottomEnd = bottom)
+}
 
 @Composable
 fun ClockTheme(window: Window? = null, content: @Composable () -> Unit) {

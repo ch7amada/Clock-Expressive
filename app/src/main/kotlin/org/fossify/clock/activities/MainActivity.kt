@@ -14,6 +14,8 @@ import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -266,7 +268,7 @@ class MainActivity : SimpleActivity() {
 
     @Composable
     private fun MainHeader() {
-        val tab = MainTab.entries[selectedTab]
+        val tab = MainTab.entries[pagerState.targetPage]
         val hasSort = tab == MainTab.ALARM || tab == MainTab.TIMER
         val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
         val motion = MaterialTheme.motionScheme
@@ -338,6 +340,12 @@ class MainActivity : SimpleActivity() {
                 DropdownMenuItem(
                     modifier = itemModifier,
                     contentPadding = itemPadding,
+                    leadingIcon = {
+                        Icon(
+                            painter = painterResource(org.fossify.commons.R.drawable.ic_settings_cog_vector),
+                            contentDescription = null,
+                        )
+                    },
                     text = { Text(stringResource(org.fossify.commons.R.string.settings)) },
                     onClick = {
                         expanded = false
@@ -347,6 +355,12 @@ class MainActivity : SimpleActivity() {
                 DropdownMenuItem(
                     modifier = itemModifier,
                     contentPadding = itemPadding,
+                    leadingIcon = {
+                        Icon(
+                            painter = painterResource(org.fossify.commons.R.drawable.ic_info_vector),
+                            contentDescription = null,
+                        )
+                    },
                     text = { Text(stringResource(org.fossify.commons.R.string.about)) },
                     onClick = {
                         expanded = false
@@ -357,6 +371,12 @@ class MainActivity : SimpleActivity() {
                     DropdownMenuItem(
                         modifier = itemModifier,
                         contentPadding = itemPadding,
+                        leadingIcon = {
+                            Icon(
+                                painter = painterResource(org.fossify.commons.R.drawable.ic_apps_vector),
+                                contentDescription = null,
+                            )
+                        },
                         text = { Text(stringResource(org.fossify.commons.R.string.more_fossify_apps)) },
                         onClick = {
                             expanded = false
@@ -389,12 +409,14 @@ class MainActivity : SimpleActivity() {
                 .padding(horizontal = if (LocalConfiguration.current.screenWidthDp < 360) 12.dp else 24.dp, vertical = if (landscape) 4.dp else 12.dp),
             contentAlignment = Alignment.Center,
         ) {
+            val activeTab = pagerState.targetPage
             ShortNavigationBar(
                 modifier = Modifier
                     .widthIn(max = 560.dp)
                     .fillMaxWidth()
-                    .shadow(3.dp, dockShape)
+                    .shadow(6.dp, dockShape)
                     .clip(dockShape)
+                    .border(BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.24f)), dockShape)
                     // Keep the width bounded without passing a full-width minimum to each item.
                     .wrapContentWidth(),
                 containerColor = colors.surfaceContainerHighest,
@@ -403,7 +425,7 @@ class MainActivity : SimpleActivity() {
                 arrangement = ShortNavigationBarArrangement.EqualWeight,
             ) {
                 MainTab.entries.forEachIndexed { index, tab ->
-                    val selected = index == selectedTab
+                    val selected = index == activeTab
                     val (containerColor, contentColor) = tabAccent(tab)
                     ShortNavigationBarItem(
                         selected = selected,

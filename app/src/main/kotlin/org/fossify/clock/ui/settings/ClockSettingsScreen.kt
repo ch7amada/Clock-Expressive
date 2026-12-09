@@ -28,8 +28,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -66,6 +66,7 @@ import org.fossify.clock.ui.dialogs.SettingsChoice
 import org.fossify.clock.ui.dialogs.SettingsChoiceDialog
 import org.fossify.clock.ui.theme.LocalClockAppearance
 import org.fossify.clock.ui.theme.clockColorScheme
+import org.fossify.clock.ui.theme.connectedRowShape
 import org.fossify.commons.helpers.TAB_LAST_USED
 import java.time.DayOfWeek
 import org.fossify.commons.R as CommonsR
@@ -151,7 +152,7 @@ internal fun ClockSettingsScreen(
     val colors = MaterialTheme.colorScheme
     Scaffold(
         modifier = Modifier.fillMaxSize(),
-        containerColor = MaterialTheme.colorScheme.surface,
+        containerColor = colors.surface,
         contentWindowInsets = WindowInsets.navigationBars.union(WindowInsets.displayCutout)
             .only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal),
         topBar = { ClockTopBar(CommonsR.string.settings, onBack) },
@@ -177,51 +178,59 @@ internal fun ClockSettingsScreen(
                     onChooseTheme = { choiceMenu = ChoiceMenu.Theme },
                     onChoosePalette = { choiceMenu = ChoiceMenu.Palette },
                 )
-                SettingsSection(CommonsR.string.general_settings) {
+                val generalRows = buildList<@Composable () -> Unit> {
                     if (state.showPurchaseThankYou) {
-                        SettingsAction(
-                            CommonsR.string.purchase_simple_thank_you,
-                            stringResource(CommonsR.string.enables_more_customization),
-                            onClick = onPurchaseThankYou,
-                        )
-                        SettingsDivider()
+                        add {
+                            SettingsAction(
+                                CommonsR.string.purchase_simple_thank_you,
+                                stringResource(CommonsR.string.enables_more_customization),
+                                onClick = onPurchaseThankYou,
+                            )
+                        }
                     }
-                    state.language?.let {
-                        SettingsAction(CommonsR.string.language, it, onClick = onChangeLanguage)
-                        SettingsDivider()
+                    state.language?.let { lang ->
+                        add { SettingsAction(CommonsR.string.language, lang, onClick = onChangeLanguage) }
                     }
-                    state.useEnglish?.let {
+                    state.useEnglish?.let { useEng ->
+                        add { SettingsToggle(CommonsR.string.use_english_language, useEng, onUseEnglish) }
+                    }
+                    add {
                         SettingsToggle(
-                            CommonsR.string.use_english_language,
-                            it,
-                            onUseEnglish,
+                            CommonsR.string.use_24_hour_time_format,
+                            state.use24HourFormat,
+                            onUse24HourFormat,
                         )
-                        SettingsDivider()
                     }
-                    SettingsToggle(
-                        CommonsR.string.use_24_hour_time_format,
-                        state.use24HourFormat,
-                        onUse24HourFormat,
-                    )
-                    SettingsDivider()
-                    val defaultTab = DefaultTabChoices.firstOrNull { it.value == state.defaultTab } ?: DefaultTabChoices.last()
-                    SettingsAction(
-                        CommonsR.string.default_tab_to_open,
-                        stringResource(defaultTab.label),
-                    ) { choiceMenu = ChoiceMenu.DefaultTab }
-                    SettingsDivider()
-                    val weekdays = stringArrayResource(CommonsR.array.week_days)
-                    SettingsAction(
-                        CommonsR.string.start_week_on,
-                        weekdays.getOrNull(state.firstDayOfWeek - 1),
-                    ) { choiceMenu = ChoiceMenu.FirstDayOfWeek }
-                    SettingsDivider()
-                    SettingsToggle(
-                        CommonsR.string.prevent_phone_from_sleeping,
-                        state.keepAwake,
-                        onKeepAwake,
-                    )
+                    add {
+                        val defaultTab = DefaultTabChoices.firstOrNull { it.value == state.defaultTab }
+                            ?: DefaultTabChoices.last()
+                        SettingsAction(
+                            CommonsR.string.default_tab_to_open,
+                            stringResource(defaultTab.label),
+                        ) { choiceMenu = ChoiceMenu.DefaultTab }
+                    }
+                    add {
+                        val weekdays = stringArrayResource(CommonsR.array.week_days)
+                        SettingsAction(
+                            CommonsR.string.start_week_on,
+                            weekdays.getOrNull(state.firstDayOfWeek - 1),
+                        ) { choiceMenu = ChoiceMenu.FirstDayOfWeek }
+                    }
+                    add {
+                        SettingsToggle(
+                            CommonsR.string.prevent_phone_from_sleeping,
+                            state.keepAwake,
+                            onKeepAwake,
+                        )
+                    }
                 }
+                SettingsConnectedSection(
+                    title = CommonsR.string.general_settings,
+                    headingColor = colors.onSurfaceVariant,
+                    containerColor = colors.surfaceContainerLow,
+                    contentColor = colors.onSurface,
+                    rows = generalRows,
+                )
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     SettingsHeading(R.string.alarm_tab, colors.secondary, emphasized = true)
                     Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -229,7 +238,7 @@ internal fun ClockSettingsScreen(
                             SettingsAction(
                                 R.string.max_reminder_duration,
                                 state.alarmReminder,
-                                summaryColor = colors.onSecondaryContainer,
+                                summaryColor = colors.onSecondaryContainer.copy(alpha = 0.82f),
                                 onClick = onAlarmReminder,
                             )
                         }
@@ -248,7 +257,7 @@ internal fun ClockSettingsScreen(
                                 SettingsAction(
                                     CommonsR.string.snooze_time,
                                     state.snoozeDuration,
-                                    summaryColor = colors.onSecondaryContainer,
+                                    summaryColor = colors.onSecondaryContainer.copy(alpha = 0.82f),
                                     onClick = onSnoozeDuration,
                                 )
                             }
@@ -257,20 +266,30 @@ internal fun ClockSettingsScreen(
                 }
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     SettingsHeading(R.string.timer_tab, colors.tertiary, emphasized = true)
-                    SettingsConnectedRow(colors.tertiaryContainer, colors.onTertiaryContainer, first = true, last = true) {
+                    SettingsConnectedRow(
+                        colors.tertiaryContainer,
+                        colors.onTertiaryContainer,
+                        first = true,
+                        last = true,
+                    ) {
                         SettingsAction(
                             R.string.max_reminder_duration,
                             state.timerReminder,
-                            summaryColor = colors.onTertiaryContainer,
+                            summaryColor = colors.onTertiaryContainer.copy(alpha = 0.82f),
                             onClick = onTimerReminder,
                         )
                     }
                 }
-                SettingsSection(CommonsR.string.migrating) {
-                    SettingsAction(R.string.settings_export_data, onClick = onExport)
-                    SettingsDivider()
-                    SettingsAction(R.string.settings_import_data, onClick = onImport)
-                }
+                SettingsConnectedSection(
+                    title = CommonsR.string.migrating,
+                    headingColor = colors.onSurfaceVariant,
+                    containerColor = colors.surfaceContainerLow,
+                    contentColor = colors.onSurface,
+                    rows = listOf(
+                        { SettingsAction(R.string.settings_export_data, onClick = onExport) },
+                        { SettingsAction(R.string.settings_import_data, onClick = onImport) },
+                    ),
+                )
             }
         }
     }
@@ -310,15 +329,25 @@ internal fun ClockSettingsScreen(
 }
 
 @Composable
-private fun SettingsSection(@StringRes title: Int, content: @Composable () -> Unit) {
+private fun SettingsConnectedSection(
+    @StringRes title: Int,
+    headingColor: Color,
+    containerColor: Color,
+    contentColor: Color,
+    rows: List<@Composable () -> Unit>,
+) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        SettingsHeading(title, MaterialTheme.colorScheme.onSurfaceVariant)
-        Surface(
-            modifier = Modifier.fillMaxWidth(),
-            shape = MaterialTheme.shapes.large,
-            color = MaterialTheme.colorScheme.surfaceContainerLow,
-        ) {
-            Column { content() }
+        SettingsHeading(title, headingColor)
+        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            rows.forEachIndexed { index, row ->
+                SettingsConnectedRow(
+                    color = containerColor,
+                    contentColor = contentColor,
+                    first = index == 0,
+                    last = index == rows.lastIndex,
+                    content = row,
+                )
+            }
         }
     }
 }
@@ -347,7 +376,7 @@ private fun AppearancePanel(
     val colors = MaterialTheme.colorScheme
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(topStart = 48.dp, topEnd = 48.dp, bottomStart = 28.dp, bottomEnd = 28.dp),
+        shape = RoundedCornerShape(topStart = 44.dp, topEnd = 44.dp, bottomStart = 28.dp, bottomEnd = 28.dp),
         color = colors.primary,
         contentColor = colors.onPrimary,
     ) {
@@ -362,7 +391,11 @@ private fun AppearancePanel(
                     modifier = Modifier.weight(1f).semantics { heading() },
                     style = MaterialTheme.typography.headlineMediumEmphasized,
                 )
-                Surface(shape = MaterialShapes.Cookie6Sided.toShape(), color = colors.primaryContainer, contentColor = colors.onPrimaryContainer) {
+                Surface(
+                    shape = MaterialShapes.Cookie6Sided.toShape(),
+                    color = colors.primaryContainer,
+                    contentColor = colors.onPrimaryContainer,
+                ) {
                     Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {
                         Icon(painterResource(CommonsR.drawable.ic_edit_vector), contentDescription = null)
                     }
@@ -393,10 +426,10 @@ private fun AppearancePanel(
 private fun PaletteSwatches(palette: ClockPalette) {
     val mode = LocalClockAppearance.current.mode
     val scheme = LocalContext.current.clockColorScheme(palette, mode.isDark(isSystemInDarkTheme()))
-    Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-        Box(Modifier.size(12.dp).background(scheme.primary, CircleShape))
-        Box(Modifier.size(12.dp).background(scheme.secondary, CircleShape))
-        Box(Modifier.size(12.dp).background(scheme.tertiary, CircleShape))
+    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        Box(Modifier.size(14.dp).background(scheme.primary, CircleShape))
+        Box(Modifier.size(14.dp).background(scheme.secondary, CircleShape))
+        Box(Modifier.size(14.dp).background(scheme.tertiary, CircleShape))
     }
 }
 
@@ -410,28 +443,14 @@ private fun SettingsConnectedRow(
 ) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = connectedSettingsShape(first, last),
+        shape = connectedRowShape(first = first, last = last),
         color = color,
         contentColor = contentColor,
         content = content,
     )
 }
 
-private fun connectedSettingsShape(first: Boolean, last: Boolean): RoundedCornerShape {
-    val top = if (first) 24.dp else 6.dp
-    val bottom = if (last) 24.dp else 6.dp
-    return RoundedCornerShape(topStart = top, topEnd = top, bottomStart = bottom, bottomEnd = bottom)
-}
-
-@Composable
-private fun SettingsDivider() {
-    HorizontalDivider(
-        modifier = Modifier.padding(horizontal = 20.dp),
-        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
-    )
-}
-
-private val SettingsRowModifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)
+private val SettingsRowModifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)
 
 @Composable
 private fun SettingsAction(
@@ -459,6 +478,12 @@ private fun SettingsAction(
             }
         }
         trailingContent?.invoke()
+        Icon(
+            painter = painterResource(CommonsR.drawable.ic_chevron_right_vector),
+            contentDescription = null,
+            modifier = Modifier.size(20.dp),
+            tint = LocalContentColor.current.copy(alpha = 0.54f),
+        )
     }
 }
 

@@ -6,6 +6,8 @@ import android.view.Window
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.ComponentDialog
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
@@ -17,6 +19,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.foundation.text.input.TextFieldLineLimits
@@ -118,16 +121,24 @@ internal fun ComponentActivity.showReminderDurationDialog(
                     ) {
                         Column(
                             modifier = Modifier.selectableGroup(),
-                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                            verticalArrangement = Arrangement.spacedBy(3.dp),
                         ) {
-                            presets.forEach { seconds ->
+                            val presetList = presets.toList()
+                            presetList.forEachIndexed { index, seconds ->
                                 DurationOption(
                                     label = getFormattedSeconds(seconds, false),
                                     selected = seconds == curSeconds,
+                                    first = index == 0,
+                                    last = false,
                                     onClick = { confirm(seconds) },
                                 )
                             }
-                            DurationOption(stringResource(CommonsR.string.custom), selected = false) { showCustom = true }
+                            DurationOption(
+                                label = stringResource(CommonsR.string.custom),
+                                selected = false,
+                                first = presetList.isEmpty(),
+                                last = true,
+                            ) { showCustom = true }
                         }
                     }
                 }
@@ -186,10 +197,16 @@ private fun CustomDurationPicker(
         )
         Column(
             modifier = Modifier.selectableGroup(),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
+            verticalArrangement = Arrangement.spacedBy(3.dp),
         ) {
-            ReminderUnit.entries.drop(if (showSeconds) 0 else 1).forEach { option ->
-                DurationOption(stringResource(option.label), selected = unit == option) { unit = option }
+            val units = ReminderUnit.entries.drop(if (showSeconds) 0 else 1)
+            units.forEachIndexed { index, option ->
+                DurationOption(
+                    label = stringResource(option.label),
+                    selected = unit == option,
+                    first = index == 0,
+                    last = index == units.lastIndex,
+                ) { unit = option }
             }
         }
     }
@@ -232,10 +249,38 @@ private fun DurationPopup(
 }
 
 @Composable
-private fun DurationOption(label: String, selected: Boolean, onClick: () -> Unit) {
+private fun DurationOption(
+    label: String,
+    selected: Boolean,
+    first: Boolean,
+    last: Boolean,
+    onClick: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val motion = MaterialTheme.motionScheme
+    val topCorner by animateDpAsState(
+        targetValue = if (selected) 16.dp else if (first) 20.dp else 6.dp,
+        animationSpec = motion.fastSpatialSpec(),
+        label = "Duration top corner",
+    )
+    val bottomCorner by animateDpAsState(
+        targetValue = if (selected) 16.dp else if (last) 20.dp else 6.dp,
+        animationSpec = motion.fastSpatialSpec(),
+        label = "Duration bottom corner",
+    )
+    val containerColor by animateColorAsState(
+        targetValue = if (selected) colors.primaryContainer else colors.surfaceContainerLow,
+        animationSpec = motion.fastEffectsSpec(),
+        label = "Duration row color",
+    )
     Surface(
-        shape = MaterialTheme.shapes.medium,
-        color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerLow,
+        shape = RoundedCornerShape(
+            topStart = topCorner.coerceAtLeast(0.dp),
+            topEnd = topCorner.coerceAtLeast(0.dp),
+            bottomStart = bottomCorner.coerceAtLeast(0.dp),
+            bottomEnd = bottomCorner.coerceAtLeast(0.dp),
+        ),
+        color = containerColor,
     ) {
         Row(
             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)

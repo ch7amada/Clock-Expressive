@@ -1,6 +1,8 @@
 package org.fossify.clock.ui.dialogs
 
 import androidx.annotation.StringRes
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -11,12 +13,14 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -49,22 +53,42 @@ internal fun SettingsChoiceDialog(
                     .verticalScroll(rememberScrollState())
                     .padding(20.dp)
                     .selectableGroup(),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
+                verticalArrangement = Arrangement.spacedBy(3.dp),
             ) {
                 Text(
                     text = title,
                     style = MaterialTheme.typography.titleMediumEmphasized,
                     modifier = Modifier.padding(bottom = 8.dp).semantics { heading() },
                 )
-                options.forEach { option ->
+                val colors = MaterialTheme.colorScheme
+                val motion = MaterialTheme.motionScheme
+                options.forEachIndexed { index, option ->
                     val selected = option.value == selectedValue
+                    val first = index == 0
+                    val last = index == options.lastIndex
+                    val topCorner by animateDpAsState(
+                        targetValue = if (selected) 16.dp else if (first) 20.dp else 6.dp,
+                        animationSpec = motion.fastSpatialSpec(),
+                        label = "Choice top corner",
+                    )
+                    val bottomCorner by animateDpAsState(
+                        targetValue = if (selected) 16.dp else if (last) 20.dp else 6.dp,
+                        animationSpec = motion.fastSpatialSpec(),
+                        label = "Choice bottom corner",
+                    )
+                    val containerColor by animateColorAsState(
+                        targetValue = if (selected) colors.primaryContainer else colors.surfaceContainerLow,
+                        animationSpec = motion.fastEffectsSpec(),
+                        label = "Choice color",
+                    )
                     Surface(
-                        shape = MaterialTheme.shapes.medium,
-                        color = if (selected) {
-                            MaterialTheme.colorScheme.primaryContainer
-                        } else {
-                            MaterialTheme.colorScheme.surfaceContainerLow
-                        },
+                        shape = RoundedCornerShape(
+                            topStart = topCorner.coerceAtLeast(0.dp),
+                            topEnd = topCorner.coerceAtLeast(0.dp),
+                            bottomStart = bottomCorner.coerceAtLeast(0.dp),
+                            bottomEnd = bottomCorner.coerceAtLeast(0.dp),
+                        ),
+                        color = containerColor,
                     ) {
                         Row(
                             modifier = Modifier

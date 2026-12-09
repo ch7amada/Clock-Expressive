@@ -7,12 +7,11 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -23,6 +22,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import org.fossify.clock.R
+import org.fossify.clock.ui.components.ClockSwitch
+import org.fossify.clock.ui.theme.connectedRowShape
 import org.fossify.commons.R as CommonsR
 
 @Composable
@@ -34,14 +35,16 @@ internal fun ReminderOptions(
     enabled: Boolean = true,
 ) {
     val focus = LocalFocusManager.current
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.large,
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-    ) {
-        Column {
+    val colors = MaterialTheme.colorScheme
+    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = connectedRowShape(first = true, last = false, outerCorner = 20.dp),
+            color = colors.surfaceContainerHigh,
+        ) {
             Row(
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier
+                    .fillMaxWidth()
                     .clickable(enabled = enabled, role = Role.Button) {
                         focus.clearFocus()
                         onSoundClick()
@@ -51,30 +54,54 @@ internal fun ReminderOptions(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(painterResource(CommonsR.drawable.ic_bell_vector), contentDescription = null)
-                Text(soundTitle, style = MaterialTheme.typography.bodyLarge)
-            }
-            HorizontalDivider(Modifier.padding(horizontal = 16.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth()
-                    .toggleable(
-                    value = vibrate,
-                    enabled = enabled,
-                    role = Role.Switch,
-                    onValueChange = onVibrateChange,
+                Icon(
+                    painter = painterResource(CommonsR.drawable.ic_bell_vector),
+                    contentDescription = null,
+                    tint = colors.primary,
                 )
+                Text(
+                    text = soundTitle,
+                    modifier = Modifier.weight(1f),
+                    style = MaterialTheme.typography.bodyLarge,
+                )
+                Icon(
+                    painter = painterResource(CommonsR.drawable.ic_chevron_right_vector),
+                    contentDescription = null,
+                    modifier = Modifier.size(20.dp),
+                    tint = colors.onSurfaceVariant.copy(alpha = 0.6f),
+                )
+            }
+        }
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = connectedRowShape(first = false, last = true, outerCorner = 20.dp),
+            color = colors.surfaceContainerHigh,
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .toggleable(
+                        value = vibrate,
+                        enabled = enabled,
+                        role = Role.Switch,
+                        onValueChange = onVibrateChange,
+                    )
                     .heightIn(min = 56.dp)
                     .padding(horizontal = 16.dp, vertical = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(painterResource(CommonsR.drawable.ic_vibrate_vector), contentDescription = null)
+                Icon(
+                    painter = painterResource(CommonsR.drawable.ic_vibrate_vector),
+                    contentDescription = null,
+                    tint = colors.primary,
+                )
                 Text(
                     text = stringResource(R.string.vibrate),
                     modifier = Modifier.weight(1f),
                     style = MaterialTheme.typography.bodyLarge,
                 )
-                Switch(checked = vibrate, onCheckedChange = null, enabled = enabled)
+                ClockSwitch(checked = vibrate, onCheckedChange = null, enabled = enabled)
             }
         }
     }

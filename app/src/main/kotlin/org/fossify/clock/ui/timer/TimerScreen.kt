@@ -1,7 +1,18 @@
 package org.fossify.clock.ui.timer
 
 import android.animation.ValueAnimator
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.focusable
@@ -23,18 +34,20 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.MediumFloatingActionButton
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MediumFloatingActionButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
@@ -60,15 +73,17 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextGeometricTransform
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import org.fossify.clock.R
 import org.fossify.clock.ui.components.CardBounceState
 import org.fossify.clock.ui.components.SelectionBar
+import org.fossify.clock.ui.theme.ClockCondensedFamily
 import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.rememberReorderableLazyGridState
 import org.fossify.commons.R as CommonsR
@@ -102,6 +117,7 @@ internal fun TimerScreen(
     onScrollComplete: (Int) -> Unit,
 ) {
     val selecting = selectedIds.isNotEmpty()
+    val motion = MaterialTheme.motionScheme
     val gridState = rememberLazyGridState()
     val cardBounce = remember { CardBounceState() }
     val haptics = LocalHapticFeedback.current
@@ -134,7 +150,11 @@ internal fun TimerScreen(
                     .fillMaxWidth()
                     .fillMaxHeight(),
             ) {
-                if (selecting) {
+                AnimatedVisibility(
+                    visible = selecting,
+                    enter = expandVertically(motion.fastSpatialSpec()) + fadeIn(motion.fastEffectsSpec()),
+                    exit = shrinkVertically(motion.fastSpatialSpec()) + fadeOut(motion.fastEffectsSpec()),
+                ) {
                     SelectionBar(
                         count = selectedIds.size,
                         onClose = onClearSelection,
@@ -145,13 +165,14 @@ internal fun TimerScreen(
                 Box(Modifier.fillMaxWidth().weight(1f)) {
                     if (timers?.isEmpty() == true) {
                         EmptyTimers(
-                            Modifier
+                            onAdd = onAdd,
+                            modifier = Modifier
                                 .align(Alignment.Center)
                                 .padding(horizontal = gutter)
                                 .padding(bottom = if (compactLandscape) 0.dp else 56.dp),
                         )
                     }
-                    val placement = MaterialTheme.motionScheme.defaultSpatialSpec<IntOffset>()
+                    val placement = motion.defaultSpatialSpec<IntOffset>()
                         .takeIf { animatePlacement }
                     LazyVerticalGrid(
                         columns = GridCells.Fixed(columns),
@@ -191,16 +212,24 @@ internal fun TimerScreen(
                                     dragHandle = {
                                         val actions = buildList {
                                             timers?.firstOrNull()?.id?.takeIf { it != timer.id }?.let { firstId ->
-                                                add(CustomAccessibilityAction(stringResource(CommonsR.string.move_to_top)) {
-                                                    onMove(timer.id, firstId)
-                                                    true
-                                                })
+                                                add(
+                                                    CustomAccessibilityAction(
+                                                        stringResource(CommonsR.string.move_to_top),
+                                                    ) {
+                                                        onMove(timer.id, firstId)
+                                                        true
+                                                    },
+                                                )
                                             }
                                             timers?.lastOrNull()?.id?.takeIf { it != timer.id }?.let { lastId ->
-                                                add(CustomAccessibilityAction(stringResource(CommonsR.string.move_to_bottom)) {
-                                                    onMove(timer.id, lastId)
-                                                    true
-                                                })
+                                                add(
+                                                    CustomAccessibilityAction(
+                                                        stringResource(CommonsR.string.move_to_bottom),
+                                                    ) {
+                                                        onMove(timer.id, lastId)
+                                                        true
+                                                    },
+                                                )
                                             }
                                         }
                                         val description = stringResource(CommonsR.string.reorder_items_by_dragging)
@@ -226,10 +255,14 @@ internal fun TimerScreen(
                         }
                     }
 
-                    if (!selecting) {
+                    androidx.compose.animation.AnimatedVisibility(
+                        visible = !selecting,
+                        modifier = Modifier.align(Alignment.BottomEnd).padding(end = gutter, bottom = 16.dp),
+                        enter = scaleIn(motion.fastSpatialSpec()) + fadeIn(motion.fastEffectsSpec()),
+                        exit = scaleOut(motion.fastSpatialSpec()) + fadeOut(motion.fastEffectsSpec()),
+                    ) {
                         MediumFloatingActionButton(
                             onClick = onAdd,
-                            modifier = Modifier.align(Alignment.BottomEnd).padding(end = gutter, bottom = 16.dp),
                             containerColor = MaterialTheme.colorScheme.tertiary,
                             contentColor = MaterialTheme.colorScheme.onTertiary,
                         ) {
@@ -263,23 +296,55 @@ private fun TimerRow(
     val colors = MaterialTheme.colorScheme
     val active = timer.canReset
     val motion = MaterialTheme.motionScheme
-    val stationCorner by animateDpAsState(
-        targetValue = if (timer.running) 48.dp else 20.dp,
+    val broadCorner by animateDpAsState(
+        targetValue = when {
+            selected -> 18.dp
+            timer.running -> 44.dp
+            active -> 32.dp
+            else -> 20.dp
+        },
         animationSpec = motion.defaultSpatialSpec(),
-        label = "Timer station corner",
+        label = "Timer broad corner",
     )
-    val stationColor = when {
-        timer.running -> colors.tertiary
-        active -> colors.tertiaryContainer
-        selected -> colors.secondaryContainer
-        else -> colors.surfaceContainerHigh
-    }
-    val stationContent = when {
-        timer.running -> colors.onTertiary
-        active -> colors.onTertiaryContainer
-        selected -> colors.onSecondaryContainer
-        else -> colors.onSurfaceVariant
-    }
+    val tightCorner by animateDpAsState(
+        targetValue = when {
+            selected -> 18.dp
+            active -> 14.dp
+            else -> 20.dp
+        },
+        animationSpec = motion.defaultSpatialSpec(),
+        label = "Timer tight corner",
+    )
+    val stationColor by animateColorAsState(
+        targetValue = when {
+            selected -> colors.secondaryContainer
+            timer.running -> colors.tertiary
+            active -> colors.tertiaryContainer
+            else -> colors.surfaceContainerHigh
+        },
+        animationSpec = motion.fastEffectsSpec(),
+        label = "Timer station color",
+    )
+    val stationContent by animateColorAsState(
+        targetValue = when {
+            selected -> colors.onSecondaryContainer
+            timer.running -> colors.onTertiary
+            active -> colors.onTertiaryContainer
+            else -> colors.onSurfaceVariant
+        },
+        animationSpec = motion.fastEffectsSpec(),
+        label = "Timer station content",
+    )
+    val borderColor by animateColorAsState(
+        targetValue = if (selected) colors.onSecondaryContainer else Color.Transparent,
+        animationSpec = motion.fastEffectsSpec(),
+        label = "Timer border color",
+    )
+    val toggleCorner by animateDpAsState(
+        targetValue = if (timer.running) 14.dp else 24.dp,
+        animationSpec = motion.fastSpatialSpec(),
+        label = "Timer toggle corner",
+    )
     val toggleDescription = stringResource(
         when {
             timer.running -> R.string.stopwatch_pause
@@ -295,58 +360,73 @@ private fun TimerRow(
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(
-            topStart = stationCorner.coerceAtLeast(0.dp),
-            topEnd = 12.dp,
-            bottomEnd = stationCorner.coerceAtLeast(0.dp),
-            bottomStart = 12.dp,
+            topStart = broadCorner.coerceAtLeast(0.dp),
+            topEnd = tightCorner.coerceAtLeast(0.dp),
+            bottomEnd = broadCorner.coerceAtLeast(0.dp),
+            bottomStart = tightCorner.coerceAtLeast(0.dp),
         ),
         color = stationColor,
         contentColor = stationContent,
-        border = if (selected) BorderStroke(2.dp, stationContent) else null,
+        border = BorderStroke(if (selected) 2.dp else 1.dp, borderColor),
         shadowElevation = if (isDragging) 6.dp else 0.dp,
     ) {
         Column(
             modifier = rowModifier
                 .fillMaxWidth()
-                .heightIn(min = if (compactLandscape) 132.dp else 246.dp)
-                .padding(horizontal = 10.dp, vertical = 8.dp),
+                .heightIn(min = if (compactLandscape) 136.dp else 236.dp)
+                .padding(horizontal = 14.dp, vertical = 14.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
+            verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterVertically),
         ) {
             if (timer.label.isNotEmpty()) {
                 Text(
                     text = timer.label,
-                    style = MaterialTheme.typography.titleSmall,
+                    style = MaterialTheme.typography.titleSmallEmphasized,
+                    color = stationContent.copy(alpha = 0.92f),
                     textAlign = TextAlign.Center,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
             Text(
                 text = timer.time,
                 maxLines = 1,
-                autoSize = TextAutoSize.StepBased(minFontSize = 18.sp, maxFontSize = if (compactLandscape) 54.sp else 112.sp),
+                autoSize = TextAutoSize.StepBased(
+                    minFontSize = 20.sp,
+                    maxFontSize = if (compactLandscape) 46.sp else 64.sp,
+                ),
                 style = MaterialTheme.typography.displayLargeEmphasized.copy(
+                    fontFamily = ClockCondensedFamily,
                     fontFeatureSettings = "tnum",
-                    fontWeight = if (active) FontWeight.ExtraBold else FontWeight.Light,
-                    textGeometricTransform = TextGeometricTransform(scaleX = 0.57f),
+                    fontWeight = if (active) FontWeight.ExtraBold else FontWeight.Normal,
                     lineHeight = TextUnit.Unspecified,
-                    letterSpacing = 0.sp,
+                    letterSpacing = (-0.02).em,
                 ),
             )
-            Box(Modifier.fillMaxWidth().height(22.dp)) {
+            Box(Modifier.fillMaxWidth().padding(horizontal = 4.dp).height(20.dp)) {
                 timer.progress?.let { TimerProgress(it, timer.running) }
             }
             Row(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                if (active) {
+                AnimatedVisibility(
+                    visible = active,
+                    enter = expandHorizontally(motion.fastSpatialSpec()) + fadeIn(motion.fastEffectsSpec()),
+                    exit = shrinkHorizontally(motion.fastSpatialSpec()) + fadeOut(motion.fastEffectsSpec()),
+                ) {
                     TimerControl(
                         icon = CommonsR.drawable.ic_restart_alt_vector,
                         description = stringResource(R.string.stopwatch_reset),
                         enabled = controlsEnabled,
                         color = stationContent.copy(alpha = 0.14f),
                         contentColor = stationContent,
-                        shape = RoundedCornerShape(12.dp),
+                        shape = RoundedCornerShape(
+                            topStart = 24.dp,
+                            bottomStart = 24.dp,
+                            topEnd = 10.dp,
+                            bottomEnd = 10.dp,
+                        ),
                         onClick = onReset,
                     )
                 }
@@ -356,8 +436,8 @@ private fun TimerRow(
                     enabled = controlsEnabled,
                     color = if (active) stationContent else colors.primaryContainer,
                     contentColor = if (active) stationColor else colors.onPrimaryContainer,
-                    shape = if (timer.running) RoundedCornerShape(16.dp) else CircleShape,
-                    width = 64.dp,
+                    shape = RoundedCornerShape(toggleCorner.coerceAtLeast(0.dp)),
+                    width = 68.dp,
                     onClick = onToggle,
                 )
             }
@@ -369,19 +449,24 @@ private fun TimerRow(
 @Composable
 private fun TimerProgress(progress: Float, running: Boolean) {
     val color = LocalContentColor.current
-    val stroke = with(LocalDensity.current) { Stroke(6.dp.toPx(), cap = StrokeCap.Round) }
+    val stroke = with(LocalDensity.current) { Stroke(5.dp.toPx(), cap = StrokeCap.Round) }
+    val waveAmplitude by animateFloatAsState(
+        targetValue = if (running) 0.7f else 0f,
+        animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
+        label = "Timer wave amplitude",
+    )
     LinearWavyProgressIndicator(
         progress = { progress },
         modifier = Modifier.fillMaxSize().clearAndSetSemantics { hideFromAccessibility() },
         color = color,
-        trackColor = color.copy(alpha = 0.32f),
+        trackColor = color.copy(alpha = 0.28f),
         stroke = stroke,
         trackStroke = stroke,
         gapSize = 4.dp,
         stopSize = 4.dp,
-        amplitude = { 0.65f },
+        amplitude = { waveAmplitude },
         wavelength = 32.dp,
-        waveSpeed = if (running && ValueAnimator.areAnimatorsEnabled()) 32.dp else 0.dp,
+        waveSpeed = if (running && ValueAnimator.areAnimatorsEnabled()) 28.dp else 0.dp,
     )
 }
 
@@ -414,29 +499,53 @@ private fun TimerControl(
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun EmptyTimers(modifier: Modifier = Modifier) {
+private fun EmptyTimers(onAdd: () -> Unit, modifier: Modifier = Modifier) {
+    val colors = MaterialTheme.colorScheme
     Surface(
         modifier = modifier,
-        shape = RoundedCornerShape(24.dp),
-        color = MaterialTheme.colorScheme.tertiaryContainer,
-        contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+        shape = RoundedCornerShape(topStart = 36.dp, topEnd = 20.dp, bottomEnd = 36.dp, bottomStart = 20.dp),
+        color = colors.surfaceContainerLow,
+        contentColor = colors.onSurface,
     ) {
         Column(
-            modifier = Modifier.padding(32.dp),
+            modifier = Modifier.padding(horizontal = 32.dp, vertical = 28.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            Icon(
-                painter = painterResource(R.drawable.ic_hourglass_vector),
-                contentDescription = null,
-                modifier = Modifier.size(32.dp),
-            )
+            Surface(
+                shape = MaterialShapes.Cookie6Sided.toShape(),
+                color = colors.tertiaryContainer,
+                contentColor = colors.onTertiaryContainer,
+            ) {
+                Box(Modifier.size(56.dp), contentAlignment = Alignment.Center) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_hourglass_filled_vector),
+                        contentDescription = null,
+                        modifier = Modifier.size(28.dp),
+                    )
+                }
+            }
             Text(
                 text = stringResource(R.string.no_timers_found),
-                style = MaterialTheme.typography.titleMedium,
+                style = MaterialTheme.typography.titleMediumEmphasized,
                 textAlign = TextAlign.Center,
             )
+            Button(
+                onClick = onAdd,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = colors.tertiary,
+                    contentColor = colors.onTertiary,
+                ),
+            ) {
+                Icon(
+                    painter = painterResource(CommonsR.drawable.ic_plus_vector),
+                    contentDescription = null,
+                    modifier = Modifier.padding(end = 8.dp).size(18.dp),
+                )
+                Text(stringResource(R.string.add_timer))
+            }
         }
     }
 }

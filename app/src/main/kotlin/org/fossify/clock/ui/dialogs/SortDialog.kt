@@ -5,6 +5,8 @@ import android.graphics.drawable.ColorDrawable
 import android.view.Window
 import androidx.activity.ComponentDialog
 import androidx.annotation.StringRes
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
@@ -16,6 +18,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
@@ -116,18 +119,38 @@ private fun SortDialog(
                     .weight(1f, fill = false)
                     .verticalScroll(rememberScrollState())
                     .selectableGroup(),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
+                verticalArrangement = Arrangement.spacedBy(3.dp),
             ) {
-                options.forEach { option ->
+                val colors = MaterialTheme.colorScheme
+                val motion = MaterialTheme.motionScheme
+                options.forEachIndexed { index, option ->
                     val selected = option.value == selectedSort
-                    val rowShape = MaterialTheme.shapes.medium
+                    val first = index == 0
+                    val last = index == options.lastIndex
+                    val topCorner by animateDpAsState(
+                        targetValue = if (selected) 16.dp else if (first) 20.dp else 6.dp,
+                        animationSpec = motion.fastSpatialSpec(),
+                        label = "Sort top corner",
+                    )
+                    val bottomCorner by animateDpAsState(
+                        targetValue = if (selected) 16.dp else if (last) 20.dp else 6.dp,
+                        animationSpec = motion.fastSpatialSpec(),
+                        label = "Sort bottom corner",
+                    )
+                    val containerColor by animateColorAsState(
+                        targetValue = if (selected) colors.primaryContainer else colors.surfaceContainerLow,
+                        animationSpec = motion.fastEffectsSpec(),
+                        label = "Sort row color",
+                    )
+                    val rowShape = RoundedCornerShape(
+                        topStart = topCorner.coerceAtLeast(0.dp),
+                        topEnd = topCorner.coerceAtLeast(0.dp),
+                        bottomStart = bottomCorner.coerceAtLeast(0.dp),
+                        bottomEnd = bottomCorner.coerceAtLeast(0.dp),
+                    )
                     Surface(
                         shape = rowShape,
-                        color = if (selected) {
-                            MaterialTheme.colorScheme.primaryContainer
-                        } else {
-                            MaterialTheme.colorScheme.surfaceContainerLow
-                        },
+                        color = containerColor,
                     ) {
                         Row(
                             modifier = Modifier

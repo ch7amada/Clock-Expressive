@@ -9,6 +9,7 @@ import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import org.fossify.clock.extensions.config
 import org.fossify.clock.helpers.ClockAppearance
 import org.fossify.clock.helpers.ClockPalette
@@ -26,10 +27,44 @@ internal fun Context.clockColorScheme(palette: ClockPalette, darkTheme: Boolean)
     }
     val base = when {
         palette == ClockPalette.Plum -> plumSurfaces(darkTheme)
-        darkTheme -> darkColorScheme()
-        else -> lightColorScheme()
+        darkTheme -> harmonizedDarkSurfaces(Color(palette.tones.primary.tone80))
+        else -> harmonizedLightSurfaces(Color(palette.tones.primary.tone40))
     }
     return base.withPalette(palette.tones, darkTheme)
+}
+
+private fun harmonizedDarkSurfaces(tint: Color): ColorScheme {
+    val neutral = Color(0xFF131316)
+    return darkColorScheme(
+        background = lerp(neutral, tint, 0.03f),
+        surface = lerp(neutral, tint, 0.03f),
+        surfaceDim = lerp(Color(0xFF111114), tint, 0.03f),
+        surfaceBright = lerp(Color(0xFF39393E), tint, 0.06f),
+        surfaceContainerLowest = lerp(Color(0xFF0E0E11), tint, 0.02f),
+        surfaceContainerLow = lerp(Color(0xFF1B1B1F), tint, 0.04f),
+        surfaceContainer = lerp(Color(0xFF1F1F24), tint, 0.05f),
+        surfaceContainerHigh = lerp(Color(0xFF2A2A30), tint, 0.06f),
+        surfaceContainerHighest = lerp(Color(0xFF35353C), tint, 0.07f),
+        surfaceVariant = lerp(Color(0xFF45464F), tint, 0.08f),
+        outlineVariant = lerp(Color(0xFF45464F), tint, 0.08f),
+    )
+}
+
+private fun harmonizedLightSurfaces(tint: Color): ColorScheme {
+    val neutral = Color(0xFFFCFBFD)
+    return lightColorScheme(
+        background = lerp(neutral, tint, 0.02f),
+        surface = lerp(neutral, tint, 0.02f),
+        surfaceDim = lerp(Color(0xFFDCDCE0), tint, 0.04f),
+        surfaceBright = lerp(neutral, tint, 0.02f),
+        surfaceContainerLowest = Color.White,
+        surfaceContainerLow = lerp(Color(0xFFF6F6FA), tint, 0.035f),
+        surfaceContainer = lerp(Color(0xFFF0F0F5), tint, 0.045f),
+        surfaceContainerHigh = lerp(Color(0xFFEAEAF0), tint, 0.055f),
+        surfaceContainerHighest = lerp(Color(0xFFE4E4EB), tint, 0.065f),
+        surfaceVariant = lerp(Color(0xFFE2E2EA), tint, 0.07f),
+        outlineVariant = lerp(Color(0xFFC5C6D0), tint, 0.07f),
+    )
 }
 
 private data class AccentColors(val tone10: Long, val tone20: Long, val tone30: Long, val tone40: Long, val tone80: Long, val tone90: Long)

@@ -1,5 +1,6 @@
 package org.fossify.clock.ui.alarm
 
+import androidx.annotation.DrawableRes
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
@@ -56,6 +57,7 @@ import androidx.compose.ui.graphics.Matrix
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
@@ -156,10 +158,12 @@ private fun AlarmTimeCard(label: String, time: String, modifier: Modifier) {
                 maxLines = 1,
                 autoSize = TextAutoSize.StepBased(minFontSize = 18.sp, maxFontSize = timeStyle.fontSize),
             )
-            Text(
-                text = label,
-                style = MaterialTheme.typography.headlineSmallEmphasized,
-            )
+            if (label.isNotBlank()) {
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.headlineSmallEmphasized,
+                )
+            }
         }
     }
 }
@@ -199,6 +203,7 @@ private fun RingingAlarmActions(
             val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
             AlarmActionButton(
                 text = if (rtl) dismiss else snooze,
+                icon = if (rtl) R.drawable.ic_alarm_off_vector else CommonsR.drawable.ic_snooze_vector,
                 onClick = if (rtl) onDismiss else onSnooze,
                 enabled = enabled,
                 emphasized = rtl,
@@ -207,6 +212,7 @@ private fun RingingAlarmActions(
             )
             AlarmActionButton(
                 text = if (rtl) snooze else dismiss,
+                icon = if (rtl) CommonsR.drawable.ic_snooze_vector else R.drawable.ic_alarm_off_vector,
                 onClick = if (rtl) onSnooze else onDismiss,
                 enabled = enabled,
                 emphasized = !rtl,
@@ -232,14 +238,15 @@ private fun RingingAlarmActions(
 @Composable
 private fun AlarmActionButton(
     text: String,
+    @DrawableRes icon: Int,
     onClick: () -> Unit,
     enabled: Boolean,
     emphasized: Boolean,
     leading: Boolean,
     modifier: Modifier,
 ) {
-    val start = if (leading) 28.dp else 6.dp
-    val end = if (leading) 6.dp else 28.dp
+    val start = if (leading) 28.dp else 8.dp
+    val end = if (leading) 8.dp else 28.dp
     Button(
         shapes = ButtonDefaults.shapes(
             shape = RoundedCornerShape(topStart = start, bottomStart = start, topEnd = end, bottomEnd = end),
@@ -247,13 +254,18 @@ private fun AlarmActionButton(
         ),
         onClick = onClick,
         enabled = enabled,
-        modifier = modifier.defaultMinSize(minHeight = 52.dp),
+        modifier = modifier.defaultMinSize(minHeight = 56.dp),
         colors = if (emphasized) {
             ButtonDefaults.buttonColors()
         } else {
             ButtonDefaults.filledTonalButtonColors()
         },
     ) {
+        Icon(
+            painter = painterResource(icon),
+            contentDescription = null,
+            modifier = Modifier.padding(end = 8.dp).size(20.dp),
+        )
         Text(text, textAlign = TextAlign.Center)
     }
 }
@@ -274,14 +286,22 @@ private fun AlarmSwipeTrack(
     var returnJob by remember { mutableStateOf<Job?>(null) }
     var dragDispatched by remember { mutableStateOf(false) }
     val handleMorph = remember { Morph(MaterialShapes.Cookie9Sided, MaterialShapes.Circle) }
-    val handleColor = MaterialTheme.colorScheme.primary
+    val colors = MaterialTheme.colorScheme
+    val handleColor = colors.primary
+    val snoozeBias = (-progress).coerceIn(0f, 1f)
+    val dismissBias = progress.coerceIn(0f, 1f)
+    val trackColor = when {
+        dismissBias > 0f -> lerp(colors.surfaceContainerHigh, colors.tertiaryContainer, dismissBias * 0.65f)
+        snoozeBias > 0f -> lerp(colors.surfaceContainerHigh, colors.secondaryContainer, snoozeBias * 0.65f)
+        else -> colors.surfaceContainerHigh
+    }
 
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxWidth()
             .height(HandleSize)
             .clip(CircleShape)
-            .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+            .background(trackColor),
         contentAlignment = Alignment.Center,
     ) {
         val travelPx = with(LocalDensity.current) { ((maxWidth - HandleSize) / 2).toPx() }
@@ -300,14 +320,30 @@ private fun AlarmSwipeTrack(
         Icon(
             painter = painterResource(CommonsR.drawable.ic_snooze_vector),
             contentDescription = null,
-            modifier = Modifier.align(AbsoluteAlignment.CenterLeft).absolutePadding(left = 20.dp).size(24.dp),
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier
+                .align(AbsoluteAlignment.CenterLeft)
+                .absolutePadding(left = 20.dp)
+                .size(24.dp)
+                .graphicsLayer {
+                    val scale = 1f + snoozeBias * 0.22f
+                    scaleX = scale
+                    scaleY = scale
+                },
+            tint = lerp(colors.onSurfaceVariant, colors.onSecondaryContainer, snoozeBias),
         )
         Icon(
             painter = painterResource(R.drawable.ic_alarm_off_vector),
             contentDescription = null,
-            modifier = Modifier.align(AbsoluteAlignment.CenterRight).absolutePadding(right = 20.dp).size(24.dp),
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier
+                .align(AbsoluteAlignment.CenterRight)
+                .absolutePadding(right = 20.dp)
+                .size(24.dp)
+                .graphicsLayer {
+                    val scale = 1f + dismissBias * 0.22f
+                    scaleX = scale
+                    scaleY = scale
+                },
+            tint = lerp(colors.onSurfaceVariant, colors.onTertiaryContainer, dismissBias),
         )
         Box(
             Modifier

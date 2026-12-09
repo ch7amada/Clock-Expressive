@@ -4,6 +4,8 @@ import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
 import android.view.Window
 import androidx.activity.ComponentDialog
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
@@ -13,8 +15,9 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
@@ -111,19 +114,39 @@ private fun TimeZonePicker(
             )
             LazyColumn(
                 modifier = Modifier.weight(1f, fill = false),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
+                verticalArrangement = Arrangement.spacedBy(3.dp),
             ) {
-                items(timeZones, key = { it.id }) { timeZone ->
+                itemsIndexed(timeZones, key = { _, zone -> zone.id }) { index, timeZone ->
                     val id = timeZone.id.toString()
                     val selected = id in selectedIds
-                    val rowShape = MaterialTheme.shapes.medium
+                    val first = index == 0
+                    val last = index == timeZones.lastIndex
+                    val colors = MaterialTheme.colorScheme
+                    val motion = MaterialTheme.motionScheme
+                    val topCorner by animateDpAsState(
+                        targetValue = if (selected) 16.dp else if (first) 20.dp else 6.dp,
+                        animationSpec = motion.fastSpatialSpec(),
+                        label = "Time zone top corner",
+                    )
+                    val bottomCorner by animateDpAsState(
+                        targetValue = if (selected) 16.dp else if (last) 20.dp else 6.dp,
+                        animationSpec = motion.fastSpatialSpec(),
+                        label = "Time zone bottom corner",
+                    )
+                    val containerColor by animateColorAsState(
+                        targetValue = if (selected) colors.primaryContainer else colors.surfaceContainerLow,
+                        animationSpec = motion.fastEffectsSpec(),
+                        label = "Time zone row color",
+                    )
+                    val rowShape = RoundedCornerShape(
+                        topStart = topCorner.coerceAtLeast(0.dp),
+                        topEnd = topCorner.coerceAtLeast(0.dp),
+                        bottomStart = bottomCorner.coerceAtLeast(0.dp),
+                        bottomEnd = bottomCorner.coerceAtLeast(0.dp),
+                    )
                     Surface(
                         shape = rowShape,
-                        color = if (selected) {
-                            MaterialTheme.colorScheme.primaryContainer
-                        } else {
-                            MaterialTheme.colorScheme.surfaceContainerLow
-                        },
+                        color = containerColor,
                     ) {
                         Row(
                             modifier = Modifier

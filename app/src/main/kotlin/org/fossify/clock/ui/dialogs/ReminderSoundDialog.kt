@@ -10,6 +10,8 @@ import android.media.RingtoneManager
 import android.net.Uri
 import android.view.Window
 import androidx.activity.ComponentDialog
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -20,8 +22,9 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
@@ -199,13 +202,19 @@ private fun ReminderSoundContent(
                 modifier = Modifier
                     .weight(1f, fill = false)
                     .selectableGroup(),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
+                verticalArrangement = Arrangement.spacedBy(3.dp),
             ) {
                 item(key = "custom-heading") {
                     SoundSectionHeading(stringResource(CommonsR.string.your_sounds))
                 }
-                items(customSounds, key = { it.key }) { option ->
-                    SoundRow(option, option == selection, onClick = { onSelect(option) }) {
+                itemsIndexed(customSounds, key = { _, option -> option.key }) { index, option ->
+                    SoundRow(
+                        option = option,
+                        isSelected = option == selection,
+                        first = index == 0,
+                        last = false,
+                        onClick = { onSelect(option) },
+                    ) {
                         onStopPreview()
                         pendingRemoval = option
                     }
@@ -214,7 +223,12 @@ private fun ReminderSoundContent(
                     Surface(
                         onClick = onAdd,
                         modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
-                        shape = MaterialTheme.shapes.medium,
+                        shape = RoundedCornerShape(
+                            topStart = if (customSounds.isEmpty()) 20.dp else 6.dp,
+                            topEnd = if (customSounds.isEmpty()) 20.dp else 6.dp,
+                            bottomStart = 20.dp,
+                            bottomEnd = 20.dp,
+                        ),
                         color = MaterialTheme.colorScheme.secondaryContainer,
                     ) {
                         Row(
@@ -236,8 +250,14 @@ private fun ReminderSoundContent(
                         modifier = Modifier.padding(top = 8.dp),
                     )
                 }
-                items(systemSounds, key = { it.key }) { option ->
-                    SoundRow(option, option == selection, onClick = { onSelect(option) })
+                itemsIndexed(systemSounds, key = { _, option -> option.key }) { index, option ->
+                    SoundRow(
+                        option = option,
+                        isSelected = option == selection,
+                        first = index == 0,
+                        last = index == systemSounds.lastIndex,
+                        onClick = { onSelect(option) },
+                    )
                 }
             }
             FlowRow(
@@ -288,11 +308,40 @@ private fun SoundSectionHeading(title: String, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun SoundRow(option: SoundOption, isSelected: Boolean, onClick: () -> Unit, onRemove: (() -> Unit)? = null) {
-    val shape = MaterialTheme.shapes.medium
+private fun SoundRow(
+    option: SoundOption,
+    isSelected: Boolean,
+    first: Boolean,
+    last: Boolean,
+    onClick: () -> Unit,
+    onRemove: (() -> Unit)? = null,
+) {
+    val colors = MaterialTheme.colorScheme
+    val motion = MaterialTheme.motionScheme
+    val topCorner by animateDpAsState(
+        targetValue = if (isSelected) 16.dp else if (first) 20.dp else 6.dp,
+        animationSpec = motion.fastSpatialSpec(),
+        label = "Sound top corner",
+    )
+    val bottomCorner by animateDpAsState(
+        targetValue = if (isSelected) 16.dp else if (last) 20.dp else 6.dp,
+        animationSpec = motion.fastSpatialSpec(),
+        label = "Sound bottom corner",
+    )
+    val containerColor by animateColorAsState(
+        targetValue = if (isSelected) colors.primaryContainer else colors.surfaceContainerLow,
+        animationSpec = motion.fastEffectsSpec(),
+        label = "Sound row color",
+    )
+    val shape = RoundedCornerShape(
+        topStart = topCorner.coerceAtLeast(0.dp),
+        topEnd = topCorner.coerceAtLeast(0.dp),
+        bottomStart = bottomCorner.coerceAtLeast(0.dp),
+        bottomEnd = bottomCorner.coerceAtLeast(0.dp),
+    )
     Surface(
         shape = shape,
-        color = if (isSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerLow,
+        color = containerColor,
     ) {
         Row(
             modifier = Modifier
