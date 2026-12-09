@@ -1,0 +1,3 @@
+Refines alarm and timer cards with optically condensed numerals, state-morphing shapes, and smoother wave and color transitions.
+Polishes the clock dial, world clocks, stopwatch progress and lap rows, ringing alarm feedback, and floating navigation bar.
+Unifies Settings, About, switches, selection bars, and dialogs with connected expressive rows and a single-row weekday selector.
