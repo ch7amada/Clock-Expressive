@@ -3,6 +3,7 @@ package org.fossify.clock.ui.dialogs
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
 import android.view.Window
+import android.view.WindowManager
 import androidx.activity.ComponentDialog
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
@@ -16,15 +17,20 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -63,7 +69,11 @@ internal fun showTimeZonePicker(
     activity.lifecycle.addObserver(dismissOnDestroy)
     dialog.setOnDismissListener { activity.lifecycle.removeObserver(dismissOnDestroy) }
     dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
-    dialog.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+    dialog.window?.apply {
+        setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+        @Suppress("DEPRECATION")
+        setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+    }
     dialog.setCanceledOnTouchOutside(true)
     dialog.setContentView(ComposeView(dialog.context).apply {
         setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
@@ -94,7 +104,14 @@ private fun TimeZonePicker(
     onConfirm: (Set<String>) -> Unit,
 ) {
     var selectedIds by remember { mutableStateOf(initialSelection) }
-    val title = stringResource(R.string.time_zone)
+    val search = rememberTextFieldState()
+    val query = search.text.toString().trim()
+    val results = remember(timeZones, query) {
+        timeZones.filter { it.title.contains(query, ignoreCase = true) }
+    }
+    val listState = rememberLazyListState()
+    LaunchedEffect(query) { listState.scrollToItem(0) }
+    val title = stringResource(R.string.add_world_clock)
     Surface(
         modifier = Modifier
             .widthIn(max = 440.dp)
@@ -112,15 +129,26 @@ private fun TimeZonePicker(
                 style = MaterialTheme.typography.titleMediumEmphasized,
                 modifier = Modifier.semantics { heading() },
             )
+            OutlinedTextField(
+                state = search,
+                modifier = Modifier.fillMaxWidth(),
+                label = { Text(stringResource(R.string.search_city)) },
+                lineLimits = TextFieldLineLimits.SingleLine,
+                shape = MaterialTheme.shapes.large,
+            )
             LazyColumn(
-                modifier = Modifier.weight(1f, fill = false),
+                state = listState,
+                modifier = Modifier.weight(1f, fill = false).fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(3.dp),
             ) {
-                itemsIndexed(timeZones, key = { _, zone -> zone.id }) { index, timeZone ->
+                if (results.isEmpty()) {
+                    item { Text(stringResource(CommonsR.string.no_items_found)) }
+                }
+                itemsIndexed(results, key = { _, zone -> zone.id }) { index, timeZone ->
                     val id = timeZone.id.toString()
                     val selected = id in selectedIds
                     val first = index == 0
-                    val last = index == timeZones.lastIndex
+                    val last = index == results.lastIndex
                     val colors = MaterialTheme.colorScheme
                     val motion = MaterialTheme.motionScheme
                     val topCorner by animateDpAsState(
@@ -179,7 +207,7 @@ private fun TimeZonePicker(
                 horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
             ) {
                 TextButton(onClick = onCancel) { Text(stringResource(CommonsR.string.cancel)) }
-                Button(onClick = { onConfirm(selectedIds) }) { Text(stringResource(CommonsR.string.ok)) }
+                Button(onClick = { onConfirm(selectedIds) }) { Text(stringResource(CommonsR.string.save)) }
             }
         }
     }

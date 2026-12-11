@@ -95,6 +95,7 @@ internal data class TimerListItem(
     val label: String,
     val running: Boolean,
     val paused: Boolean,
+    val finished: Boolean,
     val canReset: Boolean,
     val progress: Float?,
 )
@@ -403,8 +404,12 @@ private fun TimerRow(
                     letterSpacing = (-0.02).em,
                 ),
             )
-            Box(Modifier.fillMaxWidth().padding(horizontal = 4.dp).height(20.dp)) {
-                timer.progress?.let { TimerProgress(it, timer.running) }
+            if (timer.finished) {
+                Text(stringResource(R.string.timer_finished), style = MaterialTheme.typography.labelLarge)
+            } else {
+                Box(Modifier.fillMaxWidth().padding(horizontal = 4.dp).height(20.dp)) {
+                    timer.progress?.let { TimerProgress(it, timer.running) }
+                }
             }
             Row(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),

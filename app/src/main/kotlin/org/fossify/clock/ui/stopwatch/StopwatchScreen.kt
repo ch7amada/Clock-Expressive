@@ -3,15 +3,10 @@ package org.fossify.clock.ui.stopwatch
 import android.animation.ValueAnimator
 import android.content.res.Configuration
 import androidx.annotation.DrawableRes
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -137,7 +132,7 @@ internal fun StopwatchScreen(
         val gutter = if (maxWidth < 360.dp) 12.dp else 24.dp
         val wideLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE &&
             maxWidth >= 552.dp
-        val sideBySide = wideLandscape && maxHeight >= 128.dp && state.laps.isNotEmpty()
+        val sideBySide = wideLandscape && maxHeight >= 128.dp
         val compactHeight = maxHeight < (328 + 152 * LocalDensity.current.fontScale).dp
         val controls: @Composable () -> Unit = {
             StopwatchControls(state, wideLandscape || compactHeight, onToggle, onReset, recordLap)
@@ -163,7 +158,9 @@ internal fun StopwatchScreen(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) { controls() }
-                table(Modifier.weight(1.15f))
+                Box(Modifier.weight(1.15f)) {
+                    if (state.laps.isNotEmpty()) table(Modifier.fillMaxWidth())
+                }
             }
         } else if (compactHeight) {
             LazyColumn(
@@ -181,14 +178,9 @@ internal fun StopwatchScreen(
                 }
             }
         } else {
-            val topGap = when {
-                state.status == Stopwatch.State.STOPPED -> (maxHeight * 0.16f).coerceIn(36.dp, 140.dp)
-                state.laps.isNotEmpty() -> 16.dp
-                else -> 40.dp
-            }
             Column(
                 modifier = Modifier.widthIn(max = 536.dp).fillMaxWidth()
-                    .padding(start = gutter, top = topGap, end = gutter, bottom = 12.dp),
+                    .padding(start = gutter, top = 24.dp, end = gutter, bottom = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
                 controls()
@@ -255,15 +247,9 @@ private fun StopwatchControls(
         animationSpec = motion.defaultEffectsSpec(),
         label = "Stopwatch wave amplitude",
     )
-    val hasLaps = state.laps.isNotEmpty()
-
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         val style = MaterialTheme.typography.displayLargeEmphasized.copy(
-            fontSize = when {
-                compactFace -> 58.sp
-                hasLaps -> 82.sp
-                else -> 96.sp
-            },
+            fontSize = if (compactFace) 58.sp else 82.sp,
             fontWeight = FontWeight.Bold,
             fontFeatureSettings = "tnum",
             letterSpacing = (-0.04).em,
@@ -282,18 +268,7 @@ private fun StopwatchControls(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clickable(role = Role.Button, onClickLabel = toggleLabel, onClick = onToggle)
-                    .heightIn(
-                        min = when {
-                            compactFace -> 104.dp
-                            hasLaps -> 196.dp
-                            else -> 264.dp
-                        },
-                        max = when {
-                            compactFace -> 144.dp
-                            hasLaps -> 236.dp
-                            else -> 304.dp
-                        },
-                    )
+                    .height(if (compactFace) 116.dp else 216.dp)
                     .padding(horizontal = 20.dp, vertical = 16.dp),
                 verticalArrangement = Arrangement.Center,
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -324,30 +299,29 @@ private fun StopwatchControls(
                     style = style,
                     autoSize = TextAutoSize.StepBased(minFontSize = 14.sp, maxFontSize = style.fontSize),
                 )
-                AnimatedVisibility(
-                    visible = !stopped && !compactFace,
-                    enter = expandVertically(motion.fastSpatialSpec()) + fadeIn(motion.fastEffectsSpec()),
-                    exit = shrinkVertically(motion.fastSpatialSpec()) + fadeOut(motion.fastEffectsSpec()),
-                ) {
-                    val minuteProgress = (Math.floorMod(state.totalTime, MINUTE_MILLIS).toFloat() / MINUTE_MILLIS)
-                    val stroke = with(LocalDensity.current) { Stroke(4.5.dp.toPx(), cap = StrokeCap.Round) }
-                    LinearWavyProgressIndicator(
-                        progress = { minuteProgress },
-                        modifier = Modifier
-                            .fillMaxWidth(0.72f)
-                            .padding(top = 14.dp)
-                            .height(14.dp)
-                            .clearAndSetSemantics { hideFromAccessibility() },
-                        color = heroContentColor,
-                        trackColor = heroContentColor.copy(alpha = 0.22f),
-                        stroke = stroke,
-                        trackStroke = stroke,
-                        gapSize = 4.dp,
-                        stopSize = 3.dp,
-                        amplitude = { waveAmplitude },
-                        wavelength = 28.dp,
-                        waveSpeed = if (running && ValueAnimator.areAnimatorsEnabled()) 28.dp else 0.dp,
-                    )
+                if (!compactFace) {
+                    Box(Modifier.height(28.dp), contentAlignment = Alignment.BottomCenter) {
+                        if (!stopped) {
+                            val minuteProgress = Math.floorMod(state.totalTime, MINUTE_MILLIS).toFloat() / MINUTE_MILLIS
+                            val stroke = with(LocalDensity.current) { Stroke(4.5.dp.toPx(), cap = StrokeCap.Round) }
+                            LinearWavyProgressIndicator(
+                                progress = { minuteProgress },
+                                modifier = Modifier
+                                    .fillMaxWidth(0.72f)
+                                    .height(14.dp)
+                                    .clearAndSetSemantics { hideFromAccessibility() },
+                                color = heroContentColor,
+                                trackColor = heroContentColor.copy(alpha = 0.22f),
+                                stroke = stroke,
+                                trackStroke = stroke,
+                                gapSize = 4.dp,
+                                stopSize = 3.dp,
+                                amplitude = { waveAmplitude },
+                                wavelength = 28.dp,
+                                waveSpeed = if (running && ValueAnimator.areAnimatorsEnabled()) 28.dp else 0.dp,
+                            )
+                        }
+                    }
                 }
             }
         }

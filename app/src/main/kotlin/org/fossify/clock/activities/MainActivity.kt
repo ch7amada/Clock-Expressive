@@ -68,6 +68,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
@@ -398,7 +399,9 @@ class MainActivity : SimpleActivity() {
     @Composable
     private fun MainNavigation(onTabClick: (Int) -> Unit) {
         val colors = MaterialTheme.colorScheme
-        val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+        val configuration = LocalConfiguration.current
+        val landscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+        val largeText = LocalDensity.current.fontScale > 1.3f
         val dockShape = CircleShape
         val bottomInsets = WindowInsets.navigationBars.union(WindowInsets.ime)
             .union(WindowInsets.displayCutout).only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal)
@@ -406,13 +409,16 @@ class MainActivity : SimpleActivity() {
             modifier = Modifier
                 .fillMaxWidth()
                 .windowInsetsPadding(bottomInsets)
-                .padding(horizontal = if (LocalConfiguration.current.screenWidthDp < 360) 12.dp else 24.dp, vertical = if (landscape) 4.dp else 12.dp),
+                .padding(
+                    horizontal = if (largeText || configuration.screenWidthDp < 360) 8.dp else 24.dp,
+                    vertical = if (landscape) 4.dp else 12.dp,
+                ),
             contentAlignment = Alignment.Center,
         ) {
             val activeTab = pagerState.targetPage
             ShortNavigationBar(
                 modifier = Modifier
-                    .widthIn(max = 560.dp)
+                    .widthIn(max = if (landscape && largeText) 720.dp else 560.dp)
                     .fillMaxWidth()
                     .shadow(6.dp, dockShape)
                     .clip(dockShape)
@@ -440,7 +446,7 @@ class MainActivity : SimpleActivity() {
                             Text(
                                 text = stringResource(tab.label),
                                 textAlign = TextAlign.Center,
-                                maxLines = 2,
+                                maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 autoSize = TextAutoSize.StepBased(minFontSize = 9.sp, maxFontSize = 12.sp),
                             )

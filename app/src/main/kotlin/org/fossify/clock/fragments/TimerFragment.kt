@@ -215,6 +215,7 @@ class TimerFragment : Fragment() {
                 label = timer.label,
                 running = timer.state is TimerState.Running,
                 paused = timer.state is TimerState.Paused,
+                finished = timer.state is TimerState.Finished,
                 canReset = timer.state !is TimerState.Idle,
                 progress = progress,
             )

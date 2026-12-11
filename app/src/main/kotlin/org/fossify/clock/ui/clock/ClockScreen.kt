@@ -38,9 +38,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.MediumFloatingActionButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -59,6 +59,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
@@ -163,9 +164,7 @@ internal fun ClockScreen(
                         ZoneList(
                             state = listState,
                             timeZones = timeZones,
-                            selectedIds = selectedIds,
-                            modifier = Modifier.weight(1f).fillMaxHeight()
-                                .padding(end = if (sideBySide && !selecting) 88.dp else 0.dp),
+                            modifier = Modifier.weight(1f).fillMaxHeight(),
                             hero = if (sideBySide) null else hero,
                             nextAlarm = if (sideBySide) nextAlarm else "",
                             row = { zone, first, last ->
@@ -185,20 +184,22 @@ internal fun ClockScreen(
                             },
                         )
                     }
-                    androidx.compose.animation.AnimatedVisibility(
-                        visible = !selecting,
-                        modifier = Modifier.align(Alignment.BottomEnd).padding(end = gutter, bottom = 16.dp),
-                        enter = scaleIn(motion.fastSpatialSpec()) + fadeIn(motion.fastEffectsSpec()),
-                        exit = scaleOut(motion.fastSpatialSpec()) + fadeOut(motion.fastEffectsSpec()),
-                    ) {
-                        MediumFloatingActionButton(
-                            onClick = onAdd,
-                            containerColor = MaterialTheme.colorScheme.tertiary,
-                            contentColor = MaterialTheme.colorScheme.onTertiary,
-                        ) {
-                            Icon(painterResource(CommonsR.drawable.ic_plus_vector), stringResource(R.string.time_zone))
-                        }
-                    }
+                }
+                AnimatedVisibility(
+                    visible = !selecting,
+                    modifier = Modifier.align(Alignment.End).padding(horizontal = gutter, vertical = 8.dp),
+                    enter = scaleIn(motion.fastSpatialSpec()) + fadeIn(motion.fastEffectsSpec()),
+                    exit = scaleOut(motion.fastSpatialSpec()) + fadeOut(motion.fastEffectsSpec()),
+                ) {
+                    val addWorldClock = stringResource(R.string.add_world_clock)
+                    ExtendedFloatingActionButton(
+                        onClick = onAdd,
+                        modifier = Modifier.semantics { contentDescription = addWorldClock },
+                        containerColor = MaterialTheme.colorScheme.tertiary,
+                        contentColor = MaterialTheme.colorScheme.onTertiary,
+                        icon = { Icon(painterResource(CommonsR.drawable.ic_plus_vector), contentDescription = null) },
+                        text = { Text(addWorldClock) },
+                    )
                 }
             }
         }
@@ -209,7 +210,6 @@ internal fun ClockScreen(
 private fun ZoneList(
     state: LazyListState,
     timeZones: List<MyTimeZone>,
-    selectedIds: Set<Int>,
     modifier: Modifier,
     hero: (@Composable () -> Unit)?,
     nextAlarm: String,
@@ -219,7 +219,7 @@ private fun ZoneList(
     LazyColumn(
         state = state,
         modifier = modifier,
-        contentPadding = PaddingValues(top = 12.dp, bottom = if (selectedIds.isEmpty()) 104.dp else 16.dp),
+        contentPadding = PaddingValues(top = 12.dp, bottom = 16.dp),
         verticalArrangement = Arrangement.spacedBy(3.dp),
     ) {
         if (hero != null) {

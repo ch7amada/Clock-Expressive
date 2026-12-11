@@ -34,7 +34,6 @@ import org.fossify.clock.helpers.DEFAULT_ALARM_MINUTES
 import org.fossify.clock.helpers.SORT_BY_ALARM_TIME
 import org.fossify.clock.helpers.SORT_BY_DATE_AND_TIME
 import org.fossify.clock.helpers.getTimeOfNextAlarm
-import org.fossify.clock.helpers.getTomorrowBit
 import org.fossify.clock.helpers.updateNonRecurringAlarmDay
 import org.fossify.clock.models.Alarm
 import org.fossify.clock.models.AlarmEvent
@@ -184,7 +183,6 @@ class AlarmFragment : Fragment() {
     private fun addAlarm() {
         val newAlarm = requireContext().createNewAlarm(DEFAULT_ALARM_MINUTES, 0).apply {
             isEnabled = true
-            days = getTomorrowBit()
         }
         openEditAlarm(newAlarm)
     }

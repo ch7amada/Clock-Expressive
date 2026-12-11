@@ -75,6 +75,7 @@ import androidx.lifecycle.LifecycleOwner
 import java.text.NumberFormat
 import java.util.Locale
 import kotlinx.coroutines.launch
+import org.fossify.clock.R
 import org.fossify.clock.ui.theme.ClockTheme
 import com.google.android.material.R as MaterialR
 import org.fossify.commons.R as CommonsR
@@ -173,6 +174,7 @@ private fun TimerDurationPicker(initialSeconds: Int, onCancel: () -> Unit, onCon
                             state = fields[index],
                             modifier = Modifier.fillMaxWidth(),
                             label = { Text(stringResource(unit.label)) },
+                            supportingText = { Text(stringResource(R.string.timer_duration_range, unit.maximum)) },
                             isError = fieldValues[index]?.let { it !in 0..unit.maximum } == true,
                             shape = MaterialTheme.shapes.large,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),

@@ -5,9 +5,12 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -101,14 +104,15 @@ internal fun ReminderEditorActions(
     onConfirm: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    confirmLabel: String = stringResource(CommonsR.string.ok),
 ) {
     val colors = MaterialTheme.colorScheme
     val pressedShape = RoundedCornerShape(12.dp)
     val contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp)
-    Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+    Row(modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         Button(
             onClick = onCancel,
-            modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+            modifier = Modifier.weight(1f).heightIn(min = 48.dp).fillMaxHeight(),
             enabled = enabled,
             shapes = ButtonDefaults.shapes(
                 shape = RoundedCornerShape(topStart = 28.dp, topEnd = 8.dp, bottomEnd = 8.dp, bottomStart = 28.dp),
@@ -124,7 +128,7 @@ internal fun ReminderEditorActions(
         }
         Button(
             onClick = onConfirm,
-            modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+            modifier = Modifier.weight(1f).heightIn(min = 48.dp).fillMaxHeight(),
             enabled = enabled,
             shapes = ButtonDefaults.shapes(
                 shape = RoundedCornerShape(topStart = 8.dp, topEnd = 28.dp, bottomEnd = 28.dp, bottomStart = 8.dp),
@@ -133,7 +137,7 @@ internal fun ReminderEditorActions(
             colors = ButtonDefaults.buttonColors(containerColor = color, contentColor = contentColor),
             contentPadding = contentPadding,
         ) {
-            Text(stringResource(CommonsR.string.ok), textAlign = TextAlign.Center)
+            Text(confirmLabel, textAlign = TextAlign.Center)
         }
     }
 }

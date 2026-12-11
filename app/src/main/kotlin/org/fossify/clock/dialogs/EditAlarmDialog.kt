@@ -17,6 +17,7 @@ import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
+import org.fossify.clock.R
 import org.fossify.clock.activities.SimpleActivity
 import org.fossify.clock.extensions.checkAlarmsWithDeletedSoundUri
 import org.fossify.clock.extensions.config
@@ -101,6 +102,7 @@ class EditAlarmDialog(
                         },
                         dayIndexes = dayIndexes,
                         days = days,
+                        confirmLabel = if (alarm.id <= 0) R.string.save_and_enable_alarm else CommonsR.string.save,
                         label = label,
                         soundTitle = soundTitle,
                         vibrate = vibrate,
@@ -125,7 +127,6 @@ class EditAlarmDialog(
         if (alarm.id == 0) {
             activity.config.alarmLastConfig?.let { lastConfig ->
                 alarm.label = lastConfig.label
-                alarm.days = lastConfig.days
                 alarm.soundTitle = lastConfig.soundTitle
                 alarm.soundUri = lastConfig.soundUri
                 alarm.timeInMinutes = lastConfig.timeInMinutes
@@ -170,7 +171,7 @@ class EditAlarmDialog(
     private fun saveAlarm() {
         if (!dialog.isShowing) return
 
-        if (!activity.config.wasAlarmWarningShown) {
+        if (alarm.isEnabled && !activity.config.wasAlarmWarningShown) {
             showFirstAlarmWarning(activity) {
                 activity.config.wasAlarmWarningShown = true
                 saveAlarm()
@@ -181,26 +182,32 @@ class EditAlarmDialog(
         updateNonRecurringAlarmDay(alarm)
         days = alarm.days
         alarm.label = label.text.toString().trim()
-        alarm.isEnabled = true
         alarm.oneShot = false
 
-        var alarmId = alarm.id
-        activity.handleFullScreenNotificationsPermission { granted ->
-            if (granted && dialog.isShowing) {
-                if (alarm.id == 0) {
-                    alarmId = activity.dbHelper.insertAlarm(alarm)
-                    if (alarmId == -1) {
-                        activity.toast(CommonsR.string.unknown_error_occurred)
-                    }
-                } else if (!activity.dbHelper.updateAlarm(alarm)) {
-                    activity.toast(CommonsR.string.unknown_error_occurred)
-                }
-
-                activity.config.alarmLastConfig = alarm
-                callback(alarmId)
-                dialog.dismiss()
+        if (alarm.isEnabled) {
+            activity.handleFullScreenNotificationsPermission { granted ->
+                if (granted && dialog.isShowing) persistAlarm()
             }
+        } else {
+            persistAlarm()
         }
+    }
+
+    private fun persistAlarm() {
+        val alarmId = if (alarm.id <= 0) {
+            activity.dbHelper.insertAlarm(alarm)
+        } else if (activity.dbHelper.updateAlarm(alarm)) {
+            alarm.id
+        } else {
+            -1
+        }
+        if (alarmId == -1) {
+            activity.toast(CommonsR.string.unknown_error_occurred)
+            return
+        }
+        activity.config.alarmLastConfig = alarm
+        callback(alarmId)
+        dialog.dismiss()
     }
 
     fun updateSelectedAlarmSound(alarmSound: AlarmSound) {
