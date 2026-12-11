@@ -1,0 +1,3 @@
+Adds city search to the world clock picker and docks the Add world clock button cleanly below the list.
+Improves the alarm editor so new alarms start as one-shot, editing disabled alarms keeps them off, and repeat days use larger touch targets.
+Stabilizes the stopwatch layout, shows a Finished status on completed timers, adds duration range hints, and improves navigation bar scaling for large text.
