@@ -67,6 +67,7 @@ class AlarmActivity : SimpleActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        showOverLockscreen()
         when (intent.action) {
             AlarmClock.ACTION_DISMISS_ALARM -> dismissAlarmAndFinish()
             AlarmClock.ACTION_SNOOZE_ALARM -> {
