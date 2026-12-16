@@ -1,0 +1,1 @@
+Fixes an intermittent black screen when an alarm rings, keeping the dismiss and snooze controls available.
