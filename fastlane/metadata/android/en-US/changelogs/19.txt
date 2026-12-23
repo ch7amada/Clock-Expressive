@@ -1,0 +1,1 @@
+Fixes one-time alarms so they ring on the intended day, stay in sync with the list after time changes, and keep their snooze past midnight. Importing a backup no longer duplicates them.
