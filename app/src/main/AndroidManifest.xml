@@ -220,6 +220,7 @@
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_red"
+            android:label="@string/app_launcher_name"
             android:roundIcon="@mipmap/ic_launcher_red"
             android:targetActivity=".activities.SplashActivity">
 
@@ -234,6 +235,7 @@
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_pink"
+            android:label="@string/app_launcher_name"
             android:roundIcon="@mipmap/ic_launcher_pink"
             android:targetActivity=".activities.SplashActivity">
 
@@ -248,6 +250,7 @@
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_purple"
+            android:label="@string/app_launcher_name"
             android:roundIcon="@mipmap/ic_launcher_purple"
             android:targetActivity=".activities.SplashActivity">
 
@@ -262,6 +265,7 @@
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_deep_purple"
+            android:label="@string/app_launcher_name"
             android:roundIcon="@mipmap/ic_launcher_deep_purple"
             android:targetActivity=".activities.SplashActivity">
 
@@ -276,6 +280,7 @@
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_indigo"
+            android:label="@string/app_launcher_name"
             android:roundIcon="@mipmap/ic_launcher_indigo"
             android:targetActivity=".activities.SplashActivity">
 
@@ -290,6 +295,7 @@
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_blue"
+            android:label="@string/app_launcher_name"
             android:roundIcon="@mipmap/ic_launcher_blue"
             android:targetActivity=".activities.SplashActivity">
 
@@ -304,6 +310,7 @@
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_light_blue"
+            android:label="@string/app_launcher_name"
             android:roundIcon="@mipmap/ic_launcher_light_blue"
             android:targetActivity=".activities.SplashActivity">
 
@@ -318,6 +325,7 @@
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_cyan"
+            android:label="@string/app_launcher_name"
             android:roundIcon="@mipmap/ic_launcher_cyan"
             android:targetActivity=".activities.SplashActivity">
 
@@ -332,6 +340,7 @@
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_teal"
+            android:label="@string/app_launcher_name"
             android:roundIcon="@mipmap/ic_launcher_teal"
             android:targetActivity=".activities.SplashActivity">
 
@@ -346,6 +355,7 @@
             android:enabled="true"
             android:exported="true"
             android:icon="@mipmap/ic_launcher"
+            android:label="@string/app_launcher_name"
             android:roundIcon="@mipmap/ic_launcher"
             android:targetActivity=".activities.SplashActivity">
 
@@ -360,6 +370,7 @@
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_light_green"
+            android:label="@string/app_launcher_name"
             android:roundIcon="@mipmap/ic_launcher_light_green"
             android:targetActivity=".activities.SplashActivity">
 
@@ -374,6 +385,7 @@
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_lime"
+            android:label="@string/app_launcher_name"
             android:roundIcon="@mipmap/ic_launcher_lime"
             android:targetActivity=".activities.SplashActivity">
 
@@ -388,6 +400,7 @@
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_yellow"
+            android:label="@string/app_launcher_name"
             android:roundIcon="@mipmap/ic_launcher_yellow"
             android:targetActivity=".activities.SplashActivity">
 
@@ -402,6 +415,7 @@
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_amber"
+            android:label="@string/app_launcher_name"
             android:roundIcon="@mipmap/ic_launcher_amber"
             android:targetActivity=".activities.SplashActivity">
 
@@ -416,6 +430,7 @@
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_orange"
+            android:label="@string/app_launcher_name"
             android:roundIcon="@mipmap/ic_launcher_orange"
             android:targetActivity=".activities.SplashActivity">
             <intent-filter>
@@ -429,6 +444,7 @@
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_deep_orange"
+            android:label="@string/app_launcher_name"
             android:roundIcon="@mipmap/ic_launcher_deep_orange"
             android:targetActivity=".activities.SplashActivity">
 
@@ -443,6 +459,7 @@
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_brown"
+            android:label="@string/app_launcher_name"
             android:roundIcon="@mipmap/ic_launcher_brown"
             android:targetActivity=".activities.SplashActivity">
 
@@ -457,6 +474,7 @@
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_blue_grey"
+            android:label="@string/app_launcher_name"
             android:roundIcon="@mipmap/ic_launcher_blue_grey"
             android:targetActivity=".activities.SplashActivity">
 
@@ -471,6 +489,7 @@
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_grey_black"
+            android:label="@string/app_launcher_name"
             android:roundIcon="@mipmap/ic_launcher_grey_black"
             android:targetActivity=".activities.SplashActivity">
 
