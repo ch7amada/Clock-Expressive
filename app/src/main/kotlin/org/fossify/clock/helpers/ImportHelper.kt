@@ -78,7 +78,8 @@ class ImportHelper(
     private fun isAlarmAlreadyInserted(alarm: Alarm, existingAlarms: List<Alarm>): Boolean {
         for (existingAlarm in existingAlarms) {
             if (alarm.timeInMinutes == existingAlarm.timeInMinutes &&
-                alarm.days == existingAlarm.days &&
+                // One-time days are relative to the day they were saved on, so they differ between backups.
+                (alarm.days == existingAlarm.days || (!alarm.isRecurring() && !existingAlarm.isRecurring())) &&
                 alarm.vibrate == existingAlarm.vibrate &&
                 alarm.soundTitle == existingAlarm.soundTitle &&
                 alarm.soundUri == existingAlarm.soundUri &&

@@ -1,5 +1,9 @@
 package org.fossify.clock.fragments
 
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
@@ -10,6 +14,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
+import androidx.core.content.ContextCompat
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.Dispatchers
@@ -59,6 +64,9 @@ class AlarmFragment : Fragment() {
     private var selectedIds by mutableStateOf(emptySet<Int>())
     private var alarmLoad: Job? = null
     private var currentEditAlarmDialog: EditAlarmDialog? = null
+    private val dateChangeReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) = setupAlarms()
+    }
     private val selectionBackCallback = object : OnBackPressedCallback(false) {
         override fun handleOnBackPressed() = clearSelection()
     }
@@ -106,6 +114,22 @@ class AlarmFragment : Fragment() {
     override fun onDestroyView() {
         clearSelection()
         super.onDestroyView()
+    }
+
+    override fun onStart() {
+        super.onStart()
+        val filter = IntentFilter(Intent.ACTION_DATE_CHANGED).apply {
+            addAction(Intent.ACTION_TIME_CHANGED)
+            addAction(Intent.ACTION_TIMEZONE_CHANGED)
+        }
+        ContextCompat.registerReceiver(
+            requireContext(), dateChangeReceiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED,
+        )
+    }
+
+    override fun onStop() {
+        requireContext().unregisterReceiver(dateChangeReceiver)
+        super.onStop()
     }
 
     override fun onResume() {

@@ -11,6 +11,7 @@ import org.fossify.clock.extensions.cancelAlarmClock
 import org.fossify.clock.extensions.createNewAlarm
 import org.fossify.clock.models.Alarm
 import org.fossify.commons.extensions.getIntValue
+import org.fossify.commons.extensions.getLongValue
 import org.fossify.commons.extensions.getStringValue
 import org.fossify.commons.helpers.FRIDAY_BIT
 import org.fossify.commons.helpers.MONDAY_BIT
@@ -19,6 +20,7 @@ import org.fossify.commons.helpers.SUNDAY_BIT
 import org.fossify.commons.helpers.THURSDAY_BIT
 import org.fossify.commons.helpers.TUESDAY_BIT
 import org.fossify.commons.helpers.WEDNESDAY_BIT
+import java.time.LocalDate
 
 class DBHelper private constructor(
     val context: Context,
@@ -34,11 +36,13 @@ class DBHelper private constructor(
     private val COL_SOUND_URI = "sound_uri"
     private val COL_LABEL = "label"
     private val COL_ONE_SHOT = "one_shot"
+    private val COL_DAYS_SAVED_ON = "days_saved_on"  // epoch day, gives TODAY_BIT and TOMORROW_BIT a date
+    private val COL_SNOOZED_UNTIL = "snoozed_until"  // epoch millis
 
     private val mDb = writableDatabase
 
     companion object {
-        private const val DB_VERSION = 2
+        private const val DB_VERSION = 4
         const val DB_NAME = "alarms.db"
 
         @SuppressLint("StaticFieldLeak")
@@ -56,7 +60,8 @@ class DBHelper private constructor(
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL(
             "CREATE TABLE IF NOT EXISTS $ALARMS_TABLE_NAME ($COL_ID INTEGER PRIMARY KEY AUTOINCREMENT, $COL_TIME_IN_MINUTES INTEGER, $COL_DAYS INTEGER, " +
-                "$COL_IS_ENABLED INTEGER, $COL_VIBRATE INTEGER, $COL_SOUND_TITLE TEXT, $COL_SOUND_URI TEXT, $COL_LABEL TEXT, $COL_ONE_SHOT INTEGER)"
+                "$COL_IS_ENABLED INTEGER, $COL_VIBRATE INTEGER, $COL_SOUND_TITLE TEXT, $COL_SOUND_URI TEXT, $COL_LABEL TEXT, $COL_ONE_SHOT INTEGER, " +
+                "$COL_DAYS_SAVED_ON INTEGER NOT NULL DEFAULT 0, $COL_SNOOZED_UNTIL INTEGER NOT NULL DEFAULT 0)"
         )
         insertInitialAlarms(db)
     }
@@ -64,6 +69,18 @@ class DBHelper private constructor(
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
         if (oldVersion == 1 && newVersion > oldVersion) {
             db.execSQL("ALTER TABLE $ALARMS_TABLE_NAME ADD COLUMN $COL_ONE_SHOT INTEGER NOT NULL DEFAULT 0")
+        }
+        if (oldVersion < 3) {
+            db.execSQL("ALTER TABLE $ALARMS_TABLE_NAME ADD COLUMN $COL_DAYS_SAVED_ON INTEGER NOT NULL DEFAULT 0")
+            // The original date is unknown, but "tomorrow" is only ever saved for a time that has already passed.
+            db.execSQL(
+                "UPDATE $ALARMS_TABLE_NAME SET $COL_DAYS = $TODAY_BIT " +
+                    "WHERE $COL_DAYS = $TOMORROW_BIT AND $COL_TIME_IN_MINUTES > ${getCurrentDayMinutes()}"
+            )
+            db.execSQL("UPDATE $ALARMS_TABLE_NAME SET $COL_DAYS_SAVED_ON = ${LocalDate.now().toEpochDay()}")
+        }
+        if (oldVersion < 4) {
+            db.execSQL("ALTER TABLE $ALARMS_TABLE_NAME ADD COLUMN $COL_SNOOZED_UNTIL INTEGER NOT NULL DEFAULT 0")
         }
     }
 
@@ -93,12 +110,22 @@ class DBHelper private constructor(
         val selectionArgs = arrayOf(id.toString())
         val values = ContentValues()
         values.put(COL_IS_ENABLED, isEnabled)
+        if (!isEnabled) values.put(COL_SNOOZED_UNTIL, 0)
         val selection = "$COL_ID = ?"
         return mDb.update(ALARMS_TABLE_NAME, values, selection, selectionArgs) == 1
     }
 
+    fun snoozeOneTimeAlarm(id: Int, snoozedUntil: Long) {
+        val values = ContentValues().apply {
+            put(COL_SNOOZED_UNTIL, snoozedUntil)
+            put(COL_IS_ENABLED, true)  // it may have expired while ringing past midnight
+        }
+        mDb.update(ALARMS_TABLE_NAME, values, "$COL_ID = ?", arrayOf(id.toString()))
+    }
+
     fun deleteAlarms(alarms: ArrayList<Alarm>) {
-        alarms.filter { it.isEnabled }.forEach {
+        // A snooze can still be pending for an alarm that is already off.
+        alarms.forEach {
             context.cancelAlarmClock(it)
         }
 
@@ -115,12 +142,14 @@ class DBHelper private constructor(
         return ContentValues().apply {
             put(COL_TIME_IN_MINUTES, alarm.timeInMinutes)
             put(COL_DAYS, alarm.days)
+            put(COL_DAYS_SAVED_ON, LocalDate.now().toEpochDay())
             put(COL_IS_ENABLED, alarm.isEnabled)
             put(COL_VIBRATE, alarm.vibrate)
             put(COL_SOUND_TITLE, alarm.soundTitle)
             put(COL_SOUND_URI, alarm.soundUri)
             put(COL_LABEL, alarm.label)
             put(COL_ONE_SHOT, alarm.oneShot)
+            put(COL_SNOOZED_UNTIL, alarm.snoozedUntil)
         }
     }
 
@@ -137,8 +166,11 @@ class DBHelper private constructor(
             COL_SOUND_TITLE,
             COL_SOUND_URI,
             COL_LABEL,
-            COL_ONE_SHOT
+            COL_ONE_SHOT,
+            COL_DAYS_SAVED_ON,
+            COL_SNOOZED_UNTIL
         )
+        val today = LocalDate.now().toEpochDay()
         var cursor: Cursor? = null
         try {
             cursor = mDb.query(ALARMS_TABLE_NAME, cols, null, null, null, null, null)
@@ -164,8 +196,10 @@ class DBHelper private constructor(
                             soundTitle = soundTitle,
                             soundUri = soundUri,
                             label = label,
-                            oneShot = oneShot
+                            oneShot = oneShot,
+                            snoozedUntil = cursor.getLongValue(COL_SNOOZED_UNTIL)
                         )
+                        refreshNonRecurringAlarm(alarm, today - cursor.getIntValue(COL_DAYS_SAVED_ON))
                         alarms.add(alarm)
                     } catch (e: Exception) {
                         continue

@@ -35,14 +35,22 @@ class AlarmController(
     private var remainingTimeToast: Toast? = null
 
     /**
-     * Reschedules all enabled alarms.
+     * Reschedules all enabled alarms, including pending snoozes of one-time alarms.
+     * One-time alarms that are off or whose day has passed are cancelled, so they can't ring while shown as off.
      * Skips rescheduling one-time alarms that were set for today but whose time has already passed,
      * and potentially upcoming alarms for today depending on the logic in `scheduleNextOccurrence`.
      */
     fun rescheduleEnabledAlarms() {
-        db.getEnabledAlarms().forEach {
+        val (enabled, disabled) = db.getAlarms().partition { it.isEnabled }
+        // Cancel first, all alarms share the pending intent of the upcoming alarm notification.
+        disabled.filterNot { it.isRecurring() }.forEach {
+            context.cancelAlarmClock(it)
+            db.updateAlarmEnabledState(it.id, false)
+        }
+
+        enabled.forEach {
             // TODO: Skipped upcoming alarms are being *rescheduled* here.
-            if (!it.isToday() || it.timeInMinutes > getCurrentDayMinutes()) {
+            if (it.isSnoozed() || !it.isToday() || it.timeInMinutes > getCurrentDayMinutes()) {
                 scheduleNextOccurrence(it, false)
             }
         }
@@ -178,12 +186,13 @@ class AlarmController(
 
         ensureBackgroundThread {
             val alarm = db.getAlarmWithId(alarmId)
-            // TODO: This works but it is very rudimentary. Snoozed alarms are not being tracked.
+            // TODO: Snoozed recurring alarms are not being tracked.
             if (alarm != null) {
                 val triggerTimeMillis = Calendar.getInstance()
                     .apply { add(Calendar.MINUTE, snoozeMinutes) }
                     .timeInMillis
 
+                if (!alarm.isRecurring()) db.snoozeOneTimeAlarm(alarmId, triggerTimeMillis)
                 context.setupAlarmClock(alarm = alarm, triggerTimeMillis = triggerTimeMillis)
             }
 

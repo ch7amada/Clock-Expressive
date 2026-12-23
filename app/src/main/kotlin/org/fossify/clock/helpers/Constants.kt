@@ -275,6 +275,7 @@ fun getAllTimeZones() = arrayListOf(
 )
 
 fun getTimeOfNextAlarm(alarm: Alarm): Calendar? {
+    if (alarm.isSnoozed()) return Calendar.getInstance().apply { timeInMillis = alarm.snoozedUntil }
     return getTimeOfNextAlarm(alarm.timeInMinutes, alarm.days)
 }
 
@@ -304,7 +305,21 @@ fun getTimeOfNextAlarm(alarmTimeInMinutes: Int, days: Int): Calendar? {
     }
 }
 
+/**
+ * TODAY_BIT and TOMORROW_BIT are relative to the day they were saved on. Translates them to the current day
+ * and turns off alarms whose day has already passed, e.g. because the phone was off, unless a snooze is pending.
+ */
+fun refreshNonRecurringAlarm(alarm: Alarm, daysSinceSaved: Long) {
+    if (!alarm.isEnabled || alarm.isRecurring() || daysSinceSaved <= 0) return
+    if (alarm.isSnoozed() || (alarm.isTomorrow() && daysSinceSaved == 1L)) {
+        alarm.days = TODAY_BIT
+    } else {
+        alarm.isEnabled = false
+    }
+}
+
 fun updateNonRecurringAlarmDay(alarm: Alarm) {
+    alarm.snoozedUntil = 0 // the new schedule replaces a pending snooze
     if (alarm.isRecurring()) return
     alarm.days = if (alarm.timeInMinutes > getCurrentDayMinutes()) {
         TODAY_BIT

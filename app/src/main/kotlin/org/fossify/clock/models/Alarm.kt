@@ -1,6 +1,7 @@
 package org.fossify.clock.models
 
 import androidx.annotation.Keep
+import kotlinx.serialization.Transient
 import org.fossify.clock.helpers.TODAY_BIT
 import org.fossify.clock.helpers.TOMORROW_BIT
 
@@ -16,12 +17,17 @@ data class Alarm(
     var soundUri: String,
     var label: String,
     var oneShot: Boolean = false,
+    @Transient // device state, not part of backups
+    var snoozedUntil: Long = 0,
 ) {
     fun isRecurring() = days > 0
 
     fun isToday() = days == TODAY_BIT
 
     fun isTomorrow() = days == TOMORROW_BIT
+
+    // Only snoozes of one-time alarms are tracked.
+    fun isSnoozed() = !isRecurring() && snoozedUntil > System.currentTimeMillis()
 }
 
 @Keep
