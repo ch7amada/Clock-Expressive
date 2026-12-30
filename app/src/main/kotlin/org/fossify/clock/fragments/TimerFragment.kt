@@ -305,6 +305,11 @@ class TimerFragment : Fragment() {
         val id = row.id
         if (id in pendingResets) return
         val activity = activity as? SimpleActivity ?: return
+        if (row.running) {
+            // Nothing has to be shown for this, so it needs no permission.
+            activity.timerHelper.pauseTimer(id)
+            return
+        }
         val owner = viewLifecycleOwnerLiveData.value ?: return
         activity.handleNotificationPermission { granted ->
             if (owner.lifecycle.currentState == Lifecycle.State.DESTROYED) return@handleNotificationPermission
@@ -319,7 +324,7 @@ class TimerFragment : Fragment() {
                 val event = when (state) {
                     is TimerState.Idle, is TimerState.Finished -> TimerEvent.Start(id, timer.seconds.secondsToMillis)
                     is TimerState.Paused -> TimerEvent.Start(id, state.tick)
-                    is TimerState.Running -> TimerEvent.Pause(id)
+                    is TimerState.Running -> return@handleNotificationPermission
                 }
                 EventBus.getDefault().post(event)
             } else {

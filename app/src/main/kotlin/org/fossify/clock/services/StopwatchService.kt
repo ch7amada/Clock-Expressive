@@ -22,7 +22,6 @@ import org.fossify.clock.helpers.Stopwatch
 import org.fossify.clock.helpers.Stopwatch.State
 import org.fossify.clock.helpers.setChronometer
 import org.fossify.commons.extensions.notificationManager
-import org.fossify.commons.extensions.showErrorToast
 import org.greenrobot.eventbus.EventBus
 import org.greenrobot.eventbus.Subscribe
 import org.greenrobot.eventbus.ThreadMode
@@ -41,7 +40,14 @@ class StopwatchService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         super.onStartCommand(intent, flags, startId)
         lastStartId = startId
-        startForeground(STOPWATCH_RUNNING_NOTIFICATION_ID, getNotification())
+        try {
+            startForeground(STOPWATCH_RUNNING_NOTIFICATION_ID, getNotification())
+        } catch (e: IllegalStateException) {
+            // Android 12+ may refuse this in the background. The stopwatch only keeps the moment it was started at.
+            e.printStackTrace()
+            stopSelf(startId)
+            return START_NOT_STICKY
+        }
         if (ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
             // The app came back before this service could receive the request to stop.
             stopForegroundService()
@@ -113,8 +119,9 @@ fun startStopwatchService(context: Context) {
                 context,
                 Intent(context, StopwatchService::class.java)
             )
-        } catch (e: Exception) {
-            context.showErrorToast(e)
+        } catch (e: IllegalStateException) {
+            // The system refuses the service, for example because the user restricted the app in the background.
+            e.printStackTrace()
         }
     }
 }
