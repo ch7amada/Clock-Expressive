@@ -1,8 +1,6 @@
 package org.fossify.clock.ui.components
 
 import androidx.annotation.StringRes
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
@@ -39,21 +37,14 @@ internal fun ClockTopBar(
     horizontalPadding: Dp = 0.dp,
     actions: @Composable RowScope.() -> Unit = {},
 ) {
-    val motion = MaterialTheme.motionScheme
     PlainTopBar(
         title = {
-            AnimatedContent(
-                targetState = title,
-                transitionSpec = { motion.swap(slideInVertically(motion.defaultSpatialSpec()) { it / 3 }) },
-                label = "Title",
-            ) {
-                Text(
-                    text = stringResource(it),
-                    modifier = Modifier.semantics { heading() },
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
+            Text(
+                text = stringResource(title),
+                modifier = Modifier.semantics { heading() },
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         },
         containerColor = MaterialTheme.colorScheme.surface,
         horizontalPadding = horizontalPadding,
