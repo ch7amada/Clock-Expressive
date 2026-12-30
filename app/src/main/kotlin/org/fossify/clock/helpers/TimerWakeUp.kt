@@ -82,7 +82,8 @@ object TimerWakeUp {
     private fun getIntent(context: Context, flag: Int): PendingIntent? = PendingIntent.getBroadcast(
         context,
         0,
-        Intent(context, TimerReceiver::class.java),
+        // Other broadcasts, for example those after a boot, can block the background queue for a long time.
+        Intent(context, TimerReceiver::class.java).addFlags(Intent.FLAG_RECEIVER_FOREGROUND),
         flag or PendingIntent.FLAG_IMMUTABLE,
     )
 }

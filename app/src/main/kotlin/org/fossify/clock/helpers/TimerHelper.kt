@@ -102,38 +102,30 @@ class TimerHelper(val context: Context) {
     private fun finishDueTimers(): Boolean {
         var changed = false
         do {
-            val (nextEnd, anyChange) = finishTimersDueNow()
-            changed = changed || anyChange
-            // Others may have become due while a notification was built.
-            val isDue = nextEnd != null && nextEnd <= SystemClock.elapsedRealtime()
+            val clock = context.readTimerClock()
+            var nextEnd: Long? = null
+            timerDao.getTimers().forEach { timer ->
+                val id = timer.id ?: return@forEach
+                val state = timer.state as? TimerState.Running ?: return@forEach
+                val running = state.anchored(clock)
+                if (running.remaining(clock) == 0L) {
+                    // Ring before storing the result, so that a timer is rather repeated than lost if the process dies.
+                    showFinishedNotification(timer, id)
+                    timerDao.updateState(id, TimerState.Finished)
+                    changed = true
+                } else {
+                    nextEnd = minOf(nextEnd ?: Long.MAX_VALUE, running.endsAtElapsed)
+                    if (running != state) {
+                        timerDao.updateState(id, running)
+                        changed = true
+                    }
+                }
+            }
+            // The next one may have become due while a notification was built.
+            val isDue = nextEnd?.let { it <= SystemClock.elapsedRealtime() } == true
             if (!isDue) TimerWakeUp.schedule(context, nextEnd)
         } while (isDue)
         return changed
-    }
-
-    /** Returns when the next timer ends and whether a timer was changed. */
-    private fun finishTimersDueNow(): Pair<Long?, Boolean> {
-        val clock = context.readTimerClock()
-        var changed = false
-        var nextEnd: Long? = null
-        timerDao.getTimers().forEach { timer ->
-            val id = timer.id ?: return@forEach
-            val state = timer.state as? TimerState.Running ?: return@forEach
-            val running = state.anchored(clock)
-            if (running.remaining(clock) == 0L) {
-                // Ring before storing the result, so that a timer is rather repeated than lost if the process dies.
-                showFinishedNotification(timer, id)
-                timerDao.updateState(id, TimerState.Finished)
-                changed = true
-            } else {
-                nextEnd = minOf(nextEnd ?: Long.MAX_VALUE, running.endsAtElapsed)
-                if (running != state) {
-                    timerDao.updateState(id, running)
-                    changed = true
-                }
-            }
-        }
-        return nextEnd to changed
     }
 
     private fun showFinishedNotification(timer: Timer, id: Int) {
