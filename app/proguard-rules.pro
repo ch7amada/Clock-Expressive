@@ -11,3 +11,8 @@
 -dontwarn android.hardware.fingerprint.FingerprintManager$AuthenticationCallback
 -dontwarn android.hardware.fingerprint.FingerprintManager$AuthenticationResult
 -dontwarn android.hardware.fingerprint.FingerprintManager$CryptoObject
+
+# Unused Fossify Commons transitive dependencies excluded in app/build.gradle.kts.
+-dontwarn org.joda.time.**
+-dontwarn ezvcard.**
+-dontwarn com.bumptech.glide.**

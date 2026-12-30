@@ -82,6 +82,7 @@ android {
         }
         release {
             isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
@@ -111,6 +112,21 @@ android {
 
     dependenciesInfo {
         includeInApk = false
+    }
+
+    packaging {
+        resources {
+            excludes += listOf(
+                "DebugProbesKt.bin",
+                "LICENSES",
+                "META-INF/*.version",
+                "META-INF/androidx/**",
+                "META-INF/rxjava.properties",
+                "META-INF/FastDoubleParser-*",
+                "META-INF/thirdparty-LICENSE",
+                "META-INF/jsoup/**",
+            )
+        }
     }
 
     androidResources {
@@ -149,7 +165,14 @@ detekt {
 }
 
 dependencies {
-    implementation(libs.fossify.commons)
+    implementation(libs.fossify.commons) {
+        // Unused transitive dependencies pulled by Commons for contacts/gallery/vCard apps.
+        exclude(group = "joda-time", module = "joda-time")
+        exclude(group = "com.googlecode.ez-vcard", module = "ez-vcard")
+        exclude(group = "org.freemarker", module = "freemarker")
+        exclude(group = "org.jsoup", module = "jsoup")
+        exclude(group = "com.github.bumptech.glide")
+    }
 
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.foundation)
@@ -168,6 +191,7 @@ dependencies {
     implementation(libs.bundles.room)
     ksp(libs.androidx.room.compiler)
     detektPlugins(libs.compose.detekt)
+    testImplementation("junit:junit:4.13.2")
 }
 
 androidComponents {
