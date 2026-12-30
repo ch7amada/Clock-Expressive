@@ -179,4 +179,72 @@ class AlarmSchedulePlanTest {
         assertTrue(snoozedPastMidnight.isEnabled)
         assertEquals(TODAY_BIT, snoozedPastMidnight.days)
     }
+
+    @Test
+    fun `selectUpcomingAlarm honors skip and snooze overrides and ignores expired ones`() {
+        val now = 1_800_000_000_000L
+        val a = sampleAlarm(id = 1, timeInMinutes = 420, days = EVERY_DAY_BIT, isEnabled = true)
+        val b = sampleAlarm(id = 2, timeInMinutes = 480, days = EVERY_DAY_BIT, isEnabled = true)
+        val c = sampleAlarm(id = 3, timeInMinutes = 415, days = MONDAY_BIT, isEnabled = true)
+
+        val defaultTriggers = mapOf(
+            1 to now + 10 * 60_000L,
+            2 to now + 70 * 60_000L,
+            3 to now + 5 * 60_000L,
+        )
+
+        // Skip A today (moved to tomorrow) and suppress C (single-weekday skipped today) -> B wins.
+        val overrides = mapOf(
+            1 to AlarmTriggerOverride.ExactTrigger(now + 24 * 60 * 60_000L),
+            3 to AlarmTriggerOverride.SuppressedUntil(now + 5 * 60_000L),
+        )
+
+        val picked = selectUpcomingAlarm(
+            enabledAlarms = listOf(a, b, c),
+            nowMillis = now,
+            currentDayMinutes = 410,
+            overrides = overrides,
+            nextTriggerTimeMillis = { defaultTriggers[it.id] },
+        )
+        assertEquals(2, picked?.alarm?.id)
+        assertEquals(now + 70 * 60_000L, picked?.triggerTimeMillis)
+
+        // Snoozed recurring alarm B to now + 3 min overrides its default -> B wins even over A.
+        val snoozePicked = selectUpcomingAlarm(
+            enabledAlarms = listOf(a, b),
+            nowMillis = now,
+            currentDayMinutes = 410,
+            overrides = mapOf(2 to AlarmTriggerOverride.ExactTrigger(now + 3 * 60_000L)),
+            nextTriggerTimeMillis = { defaultTriggers[it.id] },
+        )
+        assertEquals(2, snoozePicked?.alarm?.id)
+        assertEquals(now + 3 * 60_000L, snoozePicked?.triggerTimeMillis)
+
+        // Expired override falls back to default trigger.
+        val expiredPicked = selectUpcomingAlarm(
+            enabledAlarms = listOf(a, b),
+            nowMillis = now,
+            currentDayMinutes = 410,
+            overrides = mapOf(1 to AlarmTriggerOverride.ExactTrigger(now - 1_000L)),
+            nextTriggerTimeMillis = { defaultTriggers[it.id] },
+        )
+        assertEquals(1, expiredPicked?.alarm?.id)
+        assertEquals(now + 10 * 60_000L, expiredPicked?.triggerTimeMillis)
+    }
+
+    @Test
+    fun `isAlarmAlreadyInserted matches duplicate recurring and non-recurring alarms`() {
+        val existing = listOf(
+            sampleAlarm(id = 1, timeInMinutes = 420, days = TODAY_BIT, isEnabled = true),
+            sampleAlarm(id = 2, timeInMinutes = 540, days = EVERY_DAY_BIT, isEnabled = false),
+        )
+
+        val nonRecurringOtherDay = sampleAlarm(id = 0, timeInMinutes = 420, days = TOMORROW_BIT, isEnabled = false)
+            .copy(label = "Alarm 1")
+        assertTrue(isAlarmAlreadyInserted(nonRecurringOtherDay, existing))
+
+        val distinctAlarm = sampleAlarm(id = 0, timeInMinutes = 600, days = EVERY_DAY_BIT, isEnabled = true)
+            .copy(label = "New")
+        assertFalse(isAlarmAlreadyInserted(distinctAlarm, existing))
+    }
 }
