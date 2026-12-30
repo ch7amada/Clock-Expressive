@@ -48,6 +48,7 @@ internal fun ListScreen(
     onAdd: () -> Unit,
     onDelete: () -> Unit,
     onClearSelection: () -> Unit,
+    showAddButton: Boolean = true,
     content: @Composable BoxScope.(contentPadding: PaddingValues) -> Unit,
 ) {
     val selecting = selectedCount > 0
@@ -74,7 +75,7 @@ internal fun ListScreen(
                 ),
             )
             AnimatedVisibility(
-                visible = !selecting,
+                visible = !selecting && showAddButton,
                 modifier = Modifier.align(Alignment.BottomEnd).padding(horizontal = gutter, vertical = 16.dp),
                 enter = scaleIn(motion.fastSpatialSpec()) + fadeIn(motion.fastEffectsSpec()),
                 exit = scaleOut(motion.fastSpatialSpec()) + fadeOut(motion.fastEffectsSpec()),

@@ -662,10 +662,17 @@ class AlarmController internal constructor(
     }
 
     /**
-     * Silences the currently ringing alarm by stopping the alarm service.
+     * Silences the currently ringing alarm without stopping the service or dismissing the alarm.
      */
     fun silenceAlarm(alarmId: Int) {
-        scheduler.sendServiceAction(AlarmService.ACTION_STOP_ALARM, alarmId)
+        scheduler.sendServiceAction(AlarmService.ACTION_SILENCE_ALARM, alarmId)
+    }
+
+    /**
+     * Resumes sound and vibration for a silenced alarm (for example after cancelling the snooze picker).
+     */
+    fun resumeAlarm(alarmId: Int) {
+        scheduler.sendServiceAction(AlarmService.ACTION_RESUME_ALARM, alarmId)
     }
 
     /**
@@ -924,11 +931,18 @@ private class AndroidAlarmSchedulerGateway(
 
             when (action) {
                 AlarmService.ACTION_START_ALARM -> context.startForegroundService(serviceIntent)
-                AlarmService.ACTION_STOP_ALARM -> context.startService(serviceIntent)
+                AlarmService.ACTION_STOP_ALARM,
+                AlarmService.ACTION_SILENCE_ALARM,
+                AlarmService.ACTION_RESUME_ALARM -> context.startService(serviceIntent)
                 else -> throw IllegalArgumentException("Unknown action: $action")
             }
         } catch (e: Exception) {
-            context.showErrorToast(e)
+            if (action == AlarmService.ACTION_STOP_ALARM) {
+                context.hideNotification(ALARM_NOTIFICATION_ID)
+                context.hideNotification(AlarmService.ALT_ALARM_NOTIFICATION_ID)
+            } else {
+                context.showErrorToast(e)
+            }
         }
     }
 

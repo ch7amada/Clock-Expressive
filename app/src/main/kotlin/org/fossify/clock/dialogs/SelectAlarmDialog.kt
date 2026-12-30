@@ -26,9 +26,9 @@ import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import org.fossify.clock.extensions.getFormattedTime
 import org.fossify.clock.models.Alarm
-import org.fossify.clock.ui.dialogs.ConnectedRadioRow
+import org.fossify.clock.ui.components.ConnectedRadioRow
+import org.fossify.clock.ui.components.ConnectedRowGap
 import org.fossify.clock.ui.dialogs.DialogActionRow
-import org.fossify.clock.ui.dialogs.DialogRowGap
 import org.fossify.clock.ui.dialogs.DialogSurface
 import org.fossify.clock.ui.dialogs.DialogTitle
 import org.fossify.clock.ui.theme.ClockTheme
@@ -99,7 +99,7 @@ private fun AlarmSelector(
                     .weight(1f, fill = false)
                     .verticalScroll(rememberScrollState())
                     .selectableGroup(),
-                verticalArrangement = Arrangement.spacedBy(DialogRowGap),
+                verticalArrangement = Arrangement.spacedBy(ConnectedRowGap),
             ) {
                 alarms.forEachIndexed { index, alarm ->
                     key(alarm.id) {

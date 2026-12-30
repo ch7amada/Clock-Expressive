@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.add
 import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.union
@@ -78,7 +79,9 @@ internal fun PlainTopBar(
         navigationIcon = navigationIcon,
         actions = actions,
         expandedHeight = maxOf(64.dp, titleHeight + 16.dp),
-        windowInsets = WindowInsets.statusBars.union(WindowInsets.displayCutout).only(WindowInsetsSides.Top)
+        windowInsets = WindowInsets.statusBars.only(WindowInsetsSides.Top)
+            .union(WindowInsets.displayCutout.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
+            .union(WindowInsets.navigationBars.only(WindowInsetsSides.Horizontal))
             .add(WindowInsets(left = horizontalPadding, right = horizontalPadding)),
         colors = TopAppBarDefaults.topAppBarColors(
             containerColor = containerColor,

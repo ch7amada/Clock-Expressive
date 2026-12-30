@@ -12,7 +12,6 @@ import android.os.VibrationEffect
 import android.os.Vibrator
 import androidx.core.net.toUri
 import org.fossify.clock.BuildConfig
-import org.fossify.clock.activities.AlarmActivity
 import org.fossify.clock.extensions.alarmController
 import org.fossify.clock.extensions.config
 import org.fossify.clock.extensions.dbHelper
@@ -20,13 +19,15 @@ import org.fossify.clock.helpers.ALARM_ID
 import org.fossify.clock.helpers.ALARM_NOTIFICATION_ID
 import org.fossify.clock.helpers.AlarmNotificationHelper
 import org.fossify.clock.models.Alarm
+import org.fossify.clock.models.AlarmEvent
+import org.fossify.commons.extensions.notificationManager
 import org.fossify.commons.helpers.SILENT
+import org.greenrobot.eventbus.EventBus
 import kotlin.time.Duration.Companion.seconds
 
 /**
- * Service responsible for sounding the alarms and vibrations.
- * It also shows a notification with actions to dismiss or snooze an alarm.
- * Totally based on the previous implementation in the [AlarmActivity].
+ * Service responsible for sounding alarms and vibrations, showing active alarm notifications,
+ * and queuing simultaneous alarms so each one is shown and handled in turn.
  */
 class AlarmService : Service() {
 
@@ -37,11 +38,34 @@ class AlarmService : Service() {
         private const val VIBRATION_PATTERN_TIMING = 500L
         private const val VOLUME_INCREASE_STEP = 0.1f
 
+        internal const val ALT_ALARM_NOTIFICATION_ID = ALARM_NOTIFICATION_ID + 1
+
         const val ACTION_START_ALARM = "${BuildConfig.APPLICATION_ID}.START_ALARM"
         const val ACTION_STOP_ALARM = "${BuildConfig.APPLICATION_ID}.STOP_ALARM"
+        const val ACTION_SILENCE_ALARM = "${BuildConfig.APPLICATION_ID}.SILENCE_ALARM"
+        const val ACTION_RESUME_ALARM = "${BuildConfig.APPLICATION_ID}.RESUME_ALARM"
+
+        @Volatile
+        private var activeStateMachine: AlarmRingingStateMachine? = null
+
+        internal fun currentActiveAlarm(): Alarm? = activeStateMachine?.activeAlarm
+
+        internal fun hasQueuedAlarm(excludingId: Int = AlarmRingingStateMachine.INVALID_ALARM_ID): Boolean =
+            activeStateMachine?.hasQueuedAlarm(excludingId) == true
+
+        internal fun parseCommand(action: String?): AlarmCommand = when (action) {
+            null -> AlarmCommand.UNKNOWN
+            ACTION_START_ALARM -> AlarmCommand.START
+            ACTION_STOP_ALARM -> AlarmCommand.STOP
+            ACTION_SILENCE_ALARM -> AlarmCommand.SILENCE
+            ACTION_RESUME_ALARM -> AlarmCommand.RESUME
+            else -> AlarmCommand.UNKNOWN
+        }
     }
 
-    private var activeAlarm: Alarm? = null
+    private val stateMachine = AlarmRingingStateMachine()
+    private var currentNotificationId = ALARM_NOTIFICATION_ID
+    private var effectsPlaying = false
     private var initialAlarmVolume = DEFAULT_ALARM_VOLUME
     private var mediaPlayer: MediaPlayer? = null
     private var vibrator: Vibrator? = null
@@ -56,60 +80,101 @@ class AlarmService : Service() {
         super.onCreate()
         audioManager = getSystemService(AUDIO_SERVICE) as AudioManager
         notificationHelper = AlarmNotificationHelper(this)
+        activeStateMachine = stateMachine
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        val action = intent?.action ?: ACTION_START_ALARM
-        val alarmId = intent?.getIntExtra(ALARM_ID, -1) ?: -1
-        val newAlarm = applicationContext.dbHelper.getAlarmWithId(alarmId)
-        if (alarmId == -1 || newAlarm == null) {
-            stopSelfIfIdle()
-            return START_NOT_STICKY
-        }
+        val command = parseCommand(intent?.action)
+        val alarmId = intent?.getIntExtra(ALARM_ID, AlarmRingingStateMachine.INVALID_ALARM_ID)
+            ?: AlarmRingingStateMachine.INVALID_ALARM_ID
 
-        when (action) {
-            ACTION_START_ALARM -> startNewAlarm(newAlarm)
-            ACTION_STOP_ALARM -> stopActiveAlarm(alarmId)
-            else -> throw IllegalArgumentException("Unknown action: $action")
-        }
-
-        return START_STICKY
-    }
-
-    private fun startNewAlarm(newAlarm: Alarm) {
-        startForeground(
-            ALARM_NOTIFICATION_ID,
-            notificationHelper.buildActiveAlarmNotification(newAlarm)
+        val decision = stateMachine.handleCommand(
+            command = command,
+            alarmId = alarmId,
+            loadAlarm = { id -> applicationContext.dbHelper.getAlarmWithId(id) },
         )
 
-        val currentAlarm = activeAlarm
-        activeAlarm = newAlarm
-
-        if (currentAlarm?.id == newAlarm.id) {
-            // No action needed, same alarm
-            return
-        }
-
-        val replaceActiveAlarm = currentAlarm != null
-        if (replaceActiveAlarm) {
-            stopPlayerAndCleanup()
-            notificationHelper.postReplacedAlarmNotification(currentAlarm!!)
-            alarmController.stopAlarm(currentAlarm.id)
-        }
-
-        startAlarmEffects(newAlarm)
-        startAutoDismiss(config.alarmMaxReminderSecs)
+        applyDecision(decision)
+        return START_NOT_STICKY
     }
 
-    private fun stopActiveAlarm(alarmIdToStop: Int) {
-        if (activeAlarm?.id == alarmIdToStop) {
-            stopSelf()
-        } else {
-            stopSelfIfIdle()
+    private fun applyDecision(decision: AlarmRingingDecision) {
+        when (decision) {
+            is AlarmRingingDecision.StartRinging -> {
+                currentNotificationId = ALARM_NOTIFICATION_ID
+                startForeground(
+                    currentNotificationId,
+                    notificationHelper.buildActiveAlarmNotification(decision.alarm),
+                )
+                stopPlayerAndCleanup()
+                startAlarmEffects(decision.alarm)
+                startAutoDismiss(decision.alarm.id, config.alarmMaxReminderSecs)
+            }
+
+            is AlarmRingingDecision.KeepOrResumeActive -> {
+                startForeground(
+                    currentNotificationId,
+                    notificationHelper.buildActiveAlarmNotification(decision.alarm),
+                )
+                if (decision.restartEffects || !effectsPlaying) {
+                    stopPlayerAndCleanup()
+                    startAlarmEffects(decision.alarm)
+                    startAutoDismiss(decision.alarm.id, config.alarmMaxReminderSecs)
+                }
+            }
+
+            is AlarmRingingDecision.Enqueued -> {
+                // Keep the currently ringing alarm undisturbed until it is dismissed, snoozed, or times out.
+            }
+
+            is AlarmRingingDecision.SilenceActive -> {
+                stopSoundAndVibration()
+            }
+
+            is AlarmRingingDecision.AdvanceToNext -> {
+                stopPlayerAndCleanup()
+                val previousId = currentNotificationId
+                currentNotificationId = if (previousId == ALARM_NOTIFICATION_ID) {
+                    ALT_ALARM_NOTIFICATION_ID
+                } else {
+                    ALARM_NOTIFICATION_ID
+                }
+                startForeground(
+                    currentNotificationId,
+                    notificationHelper.buildActiveAlarmNotification(decision.nextAlarm),
+                )
+                notificationManager.cancel(previousId)
+                startAlarmEffects(decision.nextAlarm)
+                startAutoDismiss(decision.nextAlarm.id, config.alarmMaxReminderSecs)
+                EventBus.getDefault().post(AlarmEvent.ActiveChanged(decision.nextAlarm.id))
+            }
+
+            is AlarmRingingDecision.StopAll -> {
+                stopPlayerAndCleanup()
+                clearAllAlarmNotifications()
+                EventBus.getDefault().post(AlarmEvent.AllStopped)
+                stopSelf()
+            }
+
+            is AlarmRingingDecision.RemovedFromQueue -> {
+                // Queued alarm was cancelled/dismissed externally; active alarm continues.
+            }
+
+            AlarmRingingDecision.CleanupAndStop -> {
+                stopPlayerAndCleanup()
+                clearAllAlarmNotifications()
+                EventBus.getDefault().post(AlarmEvent.AllStopped)
+                stopSelf()
+            }
+
+            is AlarmRingingDecision.IgnoreWhileActive -> {
+                // Stale command for a non-active alarm while another alarm is ringing.
+            }
         }
     }
 
     private fun startAlarmEffects(alarm: Alarm) {
+        effectsPlaying = true
         if (alarm.soundUri != SILENT) {
             try {
                 val audioAttributes = AudioAttributes.Builder()
@@ -130,7 +195,7 @@ class AlarmService : Service() {
                     scheduleVolumeIncrease(
                         lastVolume = MIN_ALARM_VOLUME_FOR_INCREASING_ALARMS.toFloat(),
                         maxVolume = initialAlarmVolume.toFloat(),
-                        delay = 0
+                        delay = 0,
                     )
                 }
             } catch (e: Exception) {
@@ -141,11 +206,13 @@ class AlarmService : Service() {
         }
 
         if (alarm.vibrate) {
+            @Suppress("DEPRECATION")
             vibrator = getSystemService(VIBRATOR_SERVICE) as Vibrator
             vibrator?.vibrate(
                 VibrationEffect.createWaveform(
-                    longArrayOf(VIBRATION_PATTERN_TIMING, VIBRATION_PATTERN_TIMING), 0
-                )
+                    longArrayOf(VIBRATION_PATTERN_TIMING, VIBRATION_PATTERN_TIMING),
+                    0,
+                ),
             )
         }
     }
@@ -169,40 +236,53 @@ class AlarmService : Service() {
         initialAlarmVolume = DEFAULT_ALARM_VOLUME
     }
 
-    private fun startAutoDismiss(durationSecs: Int) {
-        val alarmId = activeAlarm?.id ?: return
+    private fun startAutoDismiss(alarmId: Int, durationSecs: Int) {
+        autoDismissHandler.removeCallbacksAndMessages(null)
         autoDismissHandler.postDelayed({
-            val missedAlarm = activeAlarm
-            if (missedAlarm?.id == alarmId) {
-                notificationHelper.postMissedAlarmNotification(missedAlarm)
-                alarmController.stopAlarm(alarmId)
-            }
+            val outcome = stateMachine.handleAutoDismiss(alarmId) ?: return@postDelayed
+            val (missedAlarm, decision) = outcome
+            notificationHelper.postMissedAlarmNotification(missedAlarm)
+            applyDecision(decision)
+            alarmController.stopAlarm(alarmId)
         }, durationSecs.seconds.inWholeMilliseconds)
     }
 
-    private fun stopPlayerAndCleanup() {
-        mediaPlayer?.stop()
-        mediaPlayer?.release()
+    private fun stopSoundAndVibration() {
+        effectsPlaying = false
+        mediaPlayer?.let { player ->
+            try {
+                player.stop()
+            } catch (_: IllegalStateException) {
+                // MediaPlayer may not have started or may already be stopped.
+            }
+            player.release()
+        }
         mediaPlayer = null
         vibrator?.cancel()
         vibrator = null
-
-        // Clear any scheduled volume changes or auto-dismiss messages
         increaseVolumeHandler.removeCallbacksAndMessages(null)
-        autoDismissHandler.removeCallbacksAndMessages(null)
         resetVolumeToInitialValue()
     }
 
-    private fun stopSelfIfIdle() {
-        if (activeAlarm == null) {
-            stopSelf()
-        }
+    private fun stopPlayerAndCleanup() {
+        stopSoundAndVibration()
+        autoDismissHandler.removeCallbacksAndMessages(null)
+    }
+
+    private fun clearAllAlarmNotifications() {
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        notificationManager.cancel(ALARM_NOTIFICATION_ID)
+        notificationManager.cancel(ALT_ALARM_NOTIFICATION_ID)
     }
 
     override fun onDestroy() {
         super.onDestroy()
-        stopForeground(STOP_FOREGROUND_REMOVE)
+        stateMachine.clear()
+        if (activeStateMachine === stateMachine) {
+            activeStateMachine = null
+        }
         stopPlayerAndCleanup()
+        clearAllAlarmNotifications()
     }
 
     override fun onBind(intent: Intent?) = null

@@ -23,6 +23,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
+import org.fossify.clock.ui.components.ConnectedRadioRow
+import org.fossify.clock.ui.components.ConnectedRowGap
 import org.fossify.clock.ui.theme.ClockTheme
 import org.fossify.commons.activities.BaseSimpleActivity
 import org.fossify.commons.R as CommonsR
@@ -87,7 +89,7 @@ private fun SortDialog(
                     .weight(1f, fill = false)
                     .verticalScroll(rememberScrollState())
                     .selectableGroup(),
-                verticalArrangement = Arrangement.spacedBy(DialogRowGap),
+                verticalArrangement = Arrangement.spacedBy(ConnectedRowGap),
             ) {
                 options.forEachIndexed { index, option ->
                     ConnectedRadioRow(

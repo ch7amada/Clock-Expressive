@@ -36,20 +36,29 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import com.google.android.material.R as MaterialR
 import org.fossify.clock.ui.theme.ClockTheme
+import kotlin.math.roundToInt
 import org.fossify.commons.R as CommonsR
+
+private val MIN_DIAL_HEIGHT = 180.dp
+private val MATERIAL_DIAL_HEIGHT = 264.dp
 
 @OptIn(ExperimentalMaterial3Api::class)
 internal fun showAlarmTimePicker(
@@ -114,10 +123,10 @@ private fun AlarmTimePicker(
     onCancel: () -> Unit,
     onConfirm: () -> Unit,
 ) {
-    var useKeyboard by rememberSaveable { mutableStateOf(false) }
     val focusManager = LocalFocusManager.current
     val colors = MaterialTheme.colorScheme
     val configuration = LocalConfiguration.current
+    val fontScale = LocalDensity.current.fontScale
     val compactHeight = configuration.screenHeightDp < 480
     val margin = when {
         compactHeight -> 6.dp
@@ -144,13 +153,18 @@ private fun AlarmTimePicker(
             DialogSurface(paneTitleText = title, maxWidth = dialogMaxWidth) {
                 BoxWithConstraints {
                     val availableWidth = this.maxWidth
+                    val availableHeight = this.maxHeight
                     val horizontalPadding = if (availableWidth < 336.dp) 12.dp else 20.dp
-                    val verticalPadding = if (compactHeight) 10.dp else 16.dp
+                    val verticalPadding = if (compactHeight) 8.dp else 16.dp
                     val layout = if (availableWidth >= 628.dp) {
                         TimePickerLayoutType.Horizontal
                     } else {
                         TimePickerLayoutType.Vertical
                     }
+                    val chromeHeight = (verticalPadding * 2) + (if (compactHeight) 92.dp else 112.dp) * fontScale.coerceAtLeast(1f)
+                    val dialBudgetHeight = (availableHeight - chromeHeight).coerceAtLeast(0.dp)
+                    val preferKeyboard = compactHeight && dialBudgetHeight < MIN_DIAL_HEIGHT
+                    var useKeyboard by rememberSaveable(preferKeyboard) { mutableStateOf(preferKeyboard) }
 
                     Column(Modifier.padding(horizontal = horizontalPadding, vertical = verticalPadding)) {
                         Column(
@@ -169,8 +183,17 @@ private fun AlarmTimePicker(
                             if (useKeyboard) {
                                 TimeInput(state = state)
                             } else {
+                                val pickerModifier = if (
+                                    layout == TimePickerLayoutType.Horizontal &&
+                                    dialBudgetHeight in MIN_DIAL_HEIGHT..MATERIAL_DIAL_HEIGHT
+                                ) {
+                                    Modifier.fitWithinHeight(dialBudgetHeight)
+                                } else {
+                                    Modifier
+                                }
                                 TimePicker(
                                     state = state,
+                                    modifier = pickerModifier,
                                     shapes = TimePickerDefaults.shapes(timeFieldShape = MaterialTheme.shapes.large),
                                     colors = TimePickerDefaults.colors(
                                         clockDialColor = colors.surfaceContainerLow,
@@ -188,7 +211,7 @@ private fun AlarmTimePicker(
                             onConfirm = onConfirm,
                             onCancel = onCancel,
                             confirmEnabled = state.isInputValid,
-                            modifier = Modifier.padding(top = if (compactHeight) 4.dp else 8.dp),
+                            modifier = Modifier.padding(top = if (compactHeight) 2.dp else 8.dp),
                             leadingContent = {
                                 IconButton(onClick = {
                                     focusManager.clearFocus()
@@ -215,6 +238,27 @@ private fun AlarmTimePicker(
                         )
                     }
                 }
+            }
+        }
+    }
+}
+
+private fun Modifier.fitWithinHeight(maxHeight: Dp): Modifier = layout { measurable, constraints ->
+    val maxHeightPx = maxHeight.roundToPx().coerceAtLeast(1)
+    val placeable = measurable.measure(constraints.copy(minHeight = 0, maxHeight = Constraints.Infinity))
+    if (placeable.height <= maxHeightPx) {
+        layout(placeable.width, placeable.height) {
+            placeable.place(0, 0)
+        }
+    } else {
+        val scale = maxHeightPx.toFloat() / placeable.height.toFloat()
+        val scaledWidth = (placeable.width * scale).roundToInt()
+        val scaledHeight = (placeable.height * scale).roundToInt()
+        layout(scaledWidth, scaledHeight) {
+            placeable.placeWithLayer(0, 0) {
+                scaleX = scale
+                scaleY = scale
+                transformOrigin = TransformOrigin(0f, 0f)
             }
         }
     }

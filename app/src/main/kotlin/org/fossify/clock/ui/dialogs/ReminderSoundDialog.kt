@@ -43,6 +43,8 @@ import androidx.lifecycle.LifecycleOwner
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
 import org.fossify.clock.helpers.PICK_AUDIO_FILE_INTENT_ID
+import org.fossify.clock.ui.components.ConnectedRadioRow
+import org.fossify.clock.ui.components.ConnectedRowGap
 import org.fossify.clock.ui.theme.ClockTheme
 import org.fossify.clock.ui.theme.connectedRowShape
 import org.fossify.commons.activities.BaseSimpleActivity
@@ -185,7 +187,7 @@ private fun ReminderSoundContent(
                 modifier = Modifier
                     .weight(1f, fill = false)
                     .selectableGroup(),
-                verticalArrangement = Arrangement.spacedBy(DialogRowGap),
+                verticalArrangement = Arrangement.spacedBy(ConnectedRowGap),
             ) {
                 item(key = "custom-heading") {
                     SoundSectionHeading(stringResource(CommonsR.string.your_sounds))
@@ -213,8 +215,6 @@ private fun ReminderSoundContent(
                         shape = connectedRowShape(
                             first = customSounds.isEmpty(),
                             last = true,
-                            outerCorner = DialogRowOuterCorner,
-                            innerCorner = DialogRowInnerCorner,
                         ),
                         color = colors.surfaceContainerLow,
                         contentColor = colors.primary,

@@ -217,9 +217,6 @@ private fun LapTable(
 ) {
     val listState = rememberLazyListState()
     val laps = state.laps
-    val best = remember(laps) { laps.minByOrNull { it.lapTime } }
-    val worst = remember(laps) { laps.maxByOrNull { it.lapTime } }
-    val ranked = best != null && worst != null && best.lapTime < worst.lapTime
     // A new lap is always announced at the top; a rotation or a return to the tab keeps the position.
     var shownLaps by rememberSaveable { mutableIntStateOf(laps.size) }
     LaunchedEffect(laps.size) {
@@ -250,24 +247,14 @@ private fun LapTable(
                 }
             }
             itemsIndexed(laps, key = { _, lap -> lap.id }) { index, lap ->
-                val isBest = ranked && lap.id == best.id
-                val accent = if (isBest) MaterialTheme.colorScheme.primary else Color.Unspecified
                 LapRow(
                     number = lap.id,
                     shape = connectedRowShape(first = false, last = index == laps.lastIndex),
                     modifier = Modifier.animateItem(),
-                    marker = when {
-                        isBest -> LapMarker("▼", R.string.fastest_lap)
-                        ranked && lap.id == worst.id -> LapMarker("▲", R.string.slowest_lap)
-                        else -> null
-                    },
-                    markerColor = accent,
                 ) {
                     LapTime(
                         label = R.string.stopwatch_lap_time,
                         text = { lap.lapTime.formatStopwatchTime(false) },
-                        color = accent,
-                        fontWeight = if (isBest) FontWeight.Bold else FontWeight.Normal,
                     )
                     LapTime(R.string.stopwatch_total_time, { lap.totalTime.formatStopwatchTime(false) })
                 }
@@ -318,25 +305,18 @@ private fun RowScope.SortHeader(label: Int, column: Int, sorting: Int, align: Te
     }
 }
 
-private class LapMarker(val symbol: String, @param:StringRes val description: Int)
-
-/** Read out as one item: the lap, its rank if it has one, and both times with their column names. */
+/** Read out as one item: the lap number and both times with their column names. */
 @Composable
 private fun LapRow(
     number: Int,
     shape: RoundedCornerShape,
     modifier: Modifier = Modifier,
     color: Color = MaterialTheme.colorScheme.surfaceContainer,
-    marker: LapMarker? = null,
-    markerColor: Color = Color.Unspecified,
     times: @Composable RowScope.() -> Unit,
 ) {
     val locale = LocalConfiguration.current.locales[0]
     val numberText = remember(number, locale) { NumberFormat.getIntegerInstance(locale).format(number) }
-    val description = listOfNotNull(
-        "${stringResource(R.string.lap)} $numberText",
-        marker?.let { stringResource(it.description) },
-    ).joinToString()
+    val description = "${stringResource(R.string.lap)} $numberText"
     Surface(
         modifier = modifier.fillMaxWidth().semantics(mergeDescendants = true) {},
         shape = shape,
@@ -348,18 +328,13 @@ private fun LapRow(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(Modifier.weight(1f)) {
-                Row(
+                Text(
+                    text = numberText,
                     modifier = Modifier
                         .clearAndSetSemantics { contentDescription = description }
                         .scaleToFit(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(numberText, style = MaterialTheme.typography.titleMedium.tabular())
-                    if (marker != null) {
-                        Text(marker.symbol, color = markerColor, style = MaterialTheme.typography.labelSmall)
-                    }
-                }
+                    style = MaterialTheme.typography.titleMedium.tabular(),
+                )
             }
             times()
         }

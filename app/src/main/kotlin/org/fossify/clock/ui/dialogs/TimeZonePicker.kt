@@ -34,6 +34,8 @@ import androidx.lifecycle.LifecycleOwner
 import org.fossify.clock.R
 import org.fossify.clock.activities.SimpleActivity
 import org.fossify.clock.models.MyTimeZone
+import org.fossify.clock.ui.components.ConnectedCheckboxRow
+import org.fossify.clock.ui.components.ConnectedRowGap
 import org.fossify.clock.ui.theme.ClockTheme
 import org.fossify.commons.R as CommonsR
 
@@ -114,7 +116,7 @@ private fun TimeZonePicker(
                 modifier = Modifier
                     .weight(1f, fill = false)
                     .fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(DialogRowGap),
+                verticalArrangement = Arrangement.spacedBy(ConnectedRowGap),
             ) {
                 if (results.isEmpty()) {
                     item {

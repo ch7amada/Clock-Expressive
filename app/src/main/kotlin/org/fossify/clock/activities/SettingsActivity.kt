@@ -10,6 +10,7 @@ import androidx.activity.compose.setContent
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.core.view.WindowCompat
 import org.fossify.clock.dialogs.ExportDataDialog
 import org.fossify.clock.extensions.alarmController
 import org.fossify.clock.extensions.config
@@ -28,6 +29,8 @@ import org.fossify.clock.ui.dialogs.showReminderDurationDialog
 import org.fossify.clock.ui.settings.ClockSettingsScreen
 import org.fossify.clock.ui.settings.ClockSettingsState
 import org.fossify.clock.ui.theme.ClockTheme
+import org.fossify.clock.ui.theme.applyResolvedWindowSurface
+import org.fossify.clock.ui.theme.syncApplicationNightMode
 import org.fossify.commons.extensions.formatMinutesToTimeString
 import org.fossify.commons.extensions.formatSecondsToTimeString
 import org.fossify.commons.extensions.hasThankYouUnlock
@@ -61,6 +64,7 @@ class SettingsActivity : SimpleActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        WindowCompat.setDecorFitsSystemWindows(window, false)
         refreshSettings()
         setContent {
             ClockTheme(window = window) {
@@ -70,6 +74,8 @@ class SettingsActivity : SimpleActivity() {
                         onBack = ::finish,
                         onSelectTheme = {
                             config.themeMode = it
+                            syncApplicationNightMode(it, force = true)
+                            applyResolvedWindowSurface()
                             updateWidgets()
                         },
                         onSelectPalette = {
@@ -120,7 +126,6 @@ class SettingsActivity : SimpleActivity() {
                 }
             }
         }
-        setupEdgeToEdge()
     }
 
     override fun onResume() {

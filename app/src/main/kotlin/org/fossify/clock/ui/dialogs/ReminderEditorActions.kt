@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -16,14 +15,13 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
+import org.fossify.clock.ui.components.TimeText
+import org.fossify.clock.ui.components.numerals
 import org.fossify.commons.R as CommonsR
 
 @Composable
@@ -37,7 +35,6 @@ internal fun ReminderHeroTime(
     enabled: Boolean = true,
 ) {
     val colors = MaterialTheme.colorScheme
-    val locale = LocalLocale.current.platformLocale
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.large,
@@ -59,20 +56,12 @@ internal fun ReminderHeroTime(
         ) {
             Column(
                 modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                val displayStyle = MaterialTheme.typography.displayLarge.copy(
-                    fontSize = 52.sp,
-                    lineHeight = 1.15.em,
-                    fontWeight = FontWeight.Normal,
-                    letterSpacing = (-0.03).em,
-                    fontFeatureSettings = "tnum",
-                )
-                Text(
-                    text = formatHeroTime(value, locale),
-                    maxLines = 1,
-                    autoSize = TextAutoSize.StepBased(minFontSize = 20.sp, maxFontSize = displayStyle.fontSize),
-                    style = displayStyle,
+                TimeText(
+                    time = value,
+                    style = MaterialTheme.typography.displayLarge.numerals(52.sp),
+                    color = colors.onPrimaryContainer,
                 )
                 supportingText?.let {
                     Text(

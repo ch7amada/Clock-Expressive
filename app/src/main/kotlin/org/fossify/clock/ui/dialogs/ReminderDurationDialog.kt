@@ -2,6 +2,7 @@ package org.fossify.clock.ui.dialogs
 
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
+import android.os.SystemClock
 import android.view.Window
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
@@ -40,6 +41,8 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
+import org.fossify.clock.ui.components.ConnectedRadioRow
+import org.fossify.clock.ui.components.ConnectedRowGap
 import org.fossify.clock.ui.theme.ClockTheme
 import org.fossify.commons.extensions.getFormattedSeconds
 import org.fossify.commons.extensions.hideKeyboard
@@ -51,9 +54,11 @@ import org.fossify.commons.R as CommonsR
 internal fun ComponentActivity.showReminderDurationDialog(
     curSeconds: Int,
     showSecondsForCustom: Boolean = false,
+    cancelOnTouchOutside: Boolean = true,
+    ignoreInputMillis: Long = 0L,
     cancelCallback: (() -> Unit)? = null,
     callback: (Int) -> Unit,
-) {
+): ComponentDialog {
     hideKeyboard()
     val presets = sortedSetOf(
         MINUTE_SECONDS,
@@ -63,9 +68,14 @@ internal fun ComponentActivity.showReminderDurationDialog(
         HOUR_SECONDS,
         curSeconds,
     )
+    val openedAt = SystemClock.elapsedRealtime()
+    fun isInputArmed(): Boolean =
+        ignoreInputMillis <= 0L || SystemClock.elapsedRealtime() - openedAt >= ignoreInputMillis
+
     var showCustom by mutableStateOf(false)
     val dialog = object : ComponentDialog(this, android.R.style.Theme_DeviceDefault_Dialog) {
         override fun cancel() {
+            if (!isInputArmed()) return
             if (showCustom) {
                 window?.let { WindowCompat.getInsetsController(it, it.decorView).hide(WindowInsetsCompat.Type.ime()) }
                 showCustom = false
@@ -88,9 +98,10 @@ internal fun ComponentActivity.showReminderDurationDialog(
         @Suppress("DEPRECATION")
         setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
     }
-    dialog.setCanceledOnTouchOutside(true)
+    dialog.setCanceledOnTouchOutside(cancelOnTouchOutside)
 
     fun confirm(seconds: Int) {
+        if (!isInputArmed()) return
         if (dialog.isShowing) {
             dialog.dismiss()
             callback(seconds)
@@ -111,7 +122,7 @@ internal fun ComponentActivity.showReminderDurationDialog(
                     ) {
                         Column(
                             modifier = Modifier.selectableGroup(),
-                            verticalArrangement = Arrangement.spacedBy(DialogRowGap),
+                            verticalArrangement = Arrangement.spacedBy(ConnectedRowGap),
                         ) {
                             val presetList = presets.toList()
                             presetList.forEachIndexed { index, seconds ->
@@ -128,7 +139,7 @@ internal fun ComponentActivity.showReminderDurationDialog(
                                 selected = false,
                                 first = presetList.isEmpty(),
                                 last = true,
-                                onClick = { showCustom = true },
+                                onClick = { if (isInputArmed()) showCustom = true },
                             )
                         }
                     }
@@ -137,6 +148,7 @@ internal fun ComponentActivity.showReminderDurationDialog(
         }
     })
     dialog.show()
+    return dialog
 }
 
 private enum class ReminderUnit(val label: Int, val seconds: Int) {
@@ -155,8 +167,8 @@ private fun CustomDurationPicker(
     var unit by remember { mutableStateOf(ReminderUnit.Minutes) }
     val value = rememberTextFieldState()
     val input = value.text.toString()
-    val seconds = (if (input.isEmpty()) 0 else input.toIntOrNull())
-        ?.takeIf { it in 0..Int.MAX_VALUE / unit.seconds }
+    val seconds = input.toIntOrNull()
+        ?.takeIf { it in 1..Int.MAX_VALUE / unit.seconds }
         ?.times(unit.seconds)
     val focusRequester = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
@@ -179,7 +191,7 @@ private fun CustomDurationPicker(
                 .fillMaxWidth()
                 .focusRequester(focusRequester),
             label = { Text(stringResource(CommonsR.string.value)) },
-            isError = seconds == null,
+            isError = input.isNotEmpty() && seconds == null,
             shape = MaterialTheme.shapes.medium,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
             lineLimits = TextFieldLineLimits.SingleLine,
@@ -190,7 +202,7 @@ private fun CustomDurationPicker(
         )
         Column(
             modifier = Modifier.selectableGroup(),
-            verticalArrangement = Arrangement.spacedBy(DialogRowGap),
+            verticalArrangement = Arrangement.spacedBy(ConnectedRowGap),
         ) {
             val units = ReminderUnit.entries.drop(if (showSeconds) 0 else 1)
             units.forEachIndexed { index, option ->
