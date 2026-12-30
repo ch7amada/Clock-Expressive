@@ -8,6 +8,7 @@ import android.view.ViewGroup
 import android.view.WindowManager
 import androidx.activity.ComponentDialog
 import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -16,7 +17,10 @@ import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.delay
 import org.fossify.clock.R
 import org.fossify.clock.activities.SimpleActivity
 import org.fossify.clock.extensions.alarmController
@@ -54,6 +58,7 @@ class EditAlarmDialog(
     private var days by mutableIntStateOf(alarm.days)
     private var vibrate by mutableStateOf(alarm.vibrate)
     private var soundTitle by mutableStateOf(alarm.soundTitle)
+    private var currentDayMinutes by mutableIntStateOf(getCurrentDayMinutes())
     private var saving = false
 
     init {
@@ -89,6 +94,14 @@ class EditAlarmDialog(
         dialog.setContentView(ComposeView(dialog.context).apply {
             setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
             setContent {
+                LaunchedEffect(Unit) {
+                    activity.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                        while (true) {
+                            currentDayMinutes = getCurrentDayMinutes()
+                            delay(MINUTE_MILLIS - System.currentTimeMillis() % MINUTE_MILLIS)
+                        }
+                    }
+                }
                 ClockTheme {
                     AlarmEditorContent(
                         time = activity.getFormattedTime(
@@ -97,7 +110,7 @@ class EditAlarmDialog(
                             makeAmPmSmaller = false,
                         ).toString(),
                         daylessLabel = if (days <= 0) {
-                            if (timeInMinutes > getCurrentDayMinutes()) CommonsR.string.today else CommonsR.string.tomorrow
+                            if (timeInMinutes > currentDayMinutes) CommonsR.string.today else CommonsR.string.tomorrow
                         } else {
                             null
                         },
@@ -223,5 +236,9 @@ class EditAlarmDialog(
         alarm.soundTitle = alarmSound.title
         alarm.soundUri = alarmSound.uri
         soundTitle = alarmSound.title
+    }
+
+    private companion object {
+        const val MINUTE_MILLIS = 60_000L
     }
 }

@@ -1,8 +1,12 @@
 package org.fossify.clock.services
 
+import kotlinx.coroutines.flow.MutableStateFlow
 import org.fossify.clock.models.Alarm
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.minutes
+
+/** What [AlarmService] is doing. Only the service changes it, see [AlarmService.ringing] for everything else. */
+internal val mutableRinging = MutableStateFlow(RingingState())
 
 /**
  * Which alarms are ringing, oldest first. Only the first one is shown and heard; the others wait until it is
@@ -48,11 +52,19 @@ internal data class RingingState(
      * How long this may last: [ringingLimit] while an alarm is heard, after which it counts as missed, and
      * [MAX_SILENCE] while it is silenced, after which it is heard again. As the limit only runs while there is
      * sound, silence always ends with sound and never with a missed alarm.
+     *
+     * A call makes the alarm quiet, so a short limit must not run out before it ends.
      */
-    fun timeout(ringingLimit: Duration) = if (audible != null) ringingLimit else MAX_SILENCE
+    fun timeout(ringingLimit: Duration, inCall: Boolean = false) = when {
+        audible == null -> MAX_SILENCE
+        inCall -> maxOf(ringingLimit, MIN_LIMIT_IN_CALL)
+        else -> ringingLimit
+    }
 
     companion object {
         /** Whoever falls asleep while choosing a snooze duration still has to be woken up. */
         val MAX_SILENCE = 1.minutes
+
+        val MIN_LIMIT_IN_CALL = 30.minutes
     }
 }

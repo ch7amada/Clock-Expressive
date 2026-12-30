@@ -1,8 +1,6 @@
 package org.fossify.clock.helpers
 
 import org.fossify.clock.BuildConfig
-import org.fossify.clock.extensions.isBitSet
-import org.fossify.clock.models.Alarm
 import org.fossify.clock.models.MyTimeZone
 import org.fossify.commons.helpers.FRIDAY_BIT
 import org.fossify.commons.helpers.MONDAY_BIT
@@ -12,9 +10,11 @@ import org.fossify.commons.helpers.THURSDAY_BIT
 import org.fossify.commons.helpers.TUESDAY_BIT
 import org.fossify.commons.helpers.WEDNESDAY_BIT
 import org.fossify.commons.helpers.isPiePlus
+import java.time.LocalTime
 import java.util.Calendar
-import java.util.Date
+import java.util.Locale
 import java.util.TimeZone
+import kotlin.time.Duration.Companion.milliseconds
 
 const val REPOSITORY_NAME = "Clock"
 
@@ -48,9 +48,14 @@ const val TABS_COUNT = 4
 const val EDITED_TIME_ZONE_SEPARATOR = ":"
 const val ALARM_ID = "alarm_id"
 const val NOTIFICATION_ID = "notification_id"
+const val RING_AT = "ring_at"
 const val DEFAULT_ALARM_MINUTES = 480
 const val DEFAULT_MAX_ALARM_REMINDER_SECS = 300
 const val DEFAULT_MAX_TIMER_REMINDER_SECS = 60
+
+// Nobody sets more on purpose, and a forgotten alarm should not ring until the battery is empty.
+const val MAX_REMINDER_SECS = 3 * 60 * 60
+const val MAX_SNOOZE_MINUTES = 12 * 60
 const val SIMPLE_PHONE = "Simple_Phone"
 const val ALARM_NOTIFICATION_CHANNEL_ID = "Alarm_Channel"
 const val UPCOMING_ALARM_CHANNEL_ID = "Early Alarm Dismissal"
@@ -128,17 +133,21 @@ val IMPORT_BACKUP_MIME_TYPES = buildList {
 }
 
 
-fun getDefaultTimeZoneTitle(id: Int) = getAllTimeZones().firstOrNull { it.id == id }?.title ?: ""
+fun getDefaultTimeZoneTitle(id: Int) =
+    getAllTimeZones().firstOrNull { it.id == id }?.withCurrentOffset()?.title ?: ""
 
-fun getPassedSeconds(): Int {
-    val calendar = Calendar.getInstance()
-    val isDaylightSavingActive = TimeZone.getDefault().inDaylightTime(Date())
-    var offset = calendar.timeZone.rawOffset
-    if (isDaylightSavingActive) {
-        offset += TimeZone.getDefault().dstSavings
+/** The titles of [getAllTimeZones] are in standard time, this one has the offset that applies at [nowMillis]. */
+fun MyTimeZone.withCurrentOffset(nowMillis: Long = System.currentTimeMillis()): MyTimeZone {
+    val offset = TimeZone.getTimeZone(zoneName).getOffset(nowMillis).milliseconds
+    val sign = if (offset.isNegative()) '-' else '+'
+    val hoursAndMinutes = offset.absoluteValue.toComponents { hours, minutes, _, _ ->
+        String.format(Locale.ROOT, "%02d:%02d", hours, minutes)
     }
-    return ((calendar.timeInMillis + offset) / 1000).toInt()
+    return copy(title = "GMT$sign$hoursAndMinutes ${title.substringAfter(' ')}")
 }
+
+/** Seconds since midnight as shown by a clock. */
+fun getPassedSeconds(): Int = LocalTime.now().toSecondOfDay()
 
 fun formatTime(
     showSeconds: Boolean,
@@ -275,57 +284,3 @@ fun getAllTimeZones() = arrayListOf(
     MyTimeZone(88, "GMT+13:00 Auckland", "Pacific/Auckland"),
     MyTimeZone(89, "GMT+13:00 Tongatapu", "Pacific/Tongatapu")
 )
-
-fun getTimeOfNextAlarm(alarm: Alarm): Calendar? {
-    if (alarm.isSnoozed()) return Calendar.getInstance().apply { timeInMillis = alarm.snoozedUntil }
-    return getTimeOfNextAlarm(alarm.timeInMinutes, alarm.days)
-}
-
-fun getTimeOfNextAlarm(alarmTimeInMinutes: Int, days: Int): Calendar? {
-    val nextAlarmTime = Calendar.getInstance().apply {
-        set(Calendar.HOUR_OF_DAY, alarmTimeInMinutes / 60)
-        set(Calendar.MINUTE, alarmTimeInMinutes % 60)
-        set(Calendar.SECOND, 0)
-        set(Calendar.MILLISECOND, 0)
-    }
-
-    return when (days) {
-        TODAY_BIT -> nextAlarmTime // do nothing, alarm is today
-        TOMORROW_BIT -> nextAlarmTime.apply { add(Calendar.DAY_OF_MONTH, 1) }
-        else -> {
-            val now = Calendar.getInstance()
-            repeat(8) {
-                val currentDay = getDayNumber(nextAlarmTime.get(Calendar.DAY_OF_WEEK))
-                if (days.isBitSet(currentDay) && now < nextAlarmTime) {
-                    return nextAlarmTime
-                } else {
-                    nextAlarmTime.add(Calendar.DAY_OF_MONTH, 1)
-                }
-            }
-            null
-        }
-    }
-}
-
-/**
- * TODAY_BIT and TOMORROW_BIT are relative to the day they were saved on. Translates them to the current day
- * and turns off alarms whose day has already passed, e.g. because the phone was off, unless a snooze is pending.
- */
-fun refreshNonRecurringAlarm(alarm: Alarm, daysSinceSaved: Long) {
-    if (!alarm.isEnabled || alarm.isRecurring() || daysSinceSaved <= 0) return
-    if (alarm.isSnoozed() || (alarm.isTomorrow() && daysSinceSaved == 1L)) {
-        alarm.days = TODAY_BIT
-    } else {
-        alarm.isEnabled = false
-    }
-}
-
-fun updateNonRecurringAlarmDay(alarm: Alarm) {
-    alarm.snoozedUntil = 0 // the new schedule replaces a pending snooze
-    if (alarm.isRecurring()) return
-    alarm.days = if (alarm.timeInMinutes > getCurrentDayMinutes()) {
-        TODAY_BIT
-    } else {
-        TOMORROW_BIT
-    }
-}

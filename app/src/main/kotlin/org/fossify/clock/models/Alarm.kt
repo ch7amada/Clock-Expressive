@@ -19,15 +19,14 @@ data class Alarm(
     var oneShot: Boolean = false,
     @Transient // device state, not part of backups
     var snoozedUntil: Long = 0,
+    @Transient // epoch day whose ring is skipped
+    var skippedDay: Long = 0,
 ) {
     fun isRecurring() = days > 0
 
     fun isToday() = days == TODAY_BIT
 
     fun isTomorrow() = days == TOMORROW_BIT
-
-    // Only snoozes of one-time alarms are tracked.
-    fun isSnoozed() = !isRecurring() && snoozedUntil > System.currentTimeMillis()
 }
 
 @Keep

@@ -44,13 +44,13 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.doOnPreDraw
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
+import org.fossify.clock.helpers.MAX_REMINDER_SECS
 import org.fossify.clock.ui.components.ConnectedRadioRow
 import org.fossify.clock.ui.components.ConnectedRowGap
 import org.fossify.clock.ui.components.reject
 import org.fossify.clock.ui.theme.ClockTheme
 import org.fossify.commons.extensions.getFormattedSeconds
 import org.fossify.commons.extensions.hideKeyboard
-import org.fossify.commons.helpers.DAY_SECONDS
 import org.fossify.commons.helpers.HOUR_SECONDS
 import org.fossify.commons.helpers.MINUTE_SECONDS
 import org.fossify.commons.R as CommonsR
@@ -61,6 +61,7 @@ internal const val REPEATED_TAP_MILLIS = 500L
 
 internal fun ComponentActivity.showReminderDurationDialog(
     curSeconds: Int,
+    maxSeconds: Int = MAX_REMINDER_SECS,
     showSecondsForCustom: Boolean = false,
     cancelCallback: (() -> Unit)? = null,
     callback: (Int) -> Unit,
@@ -125,7 +126,7 @@ internal fun ComponentActivity.showReminderDurationDialog(
         setContent {
             ClockTheme {
                 if (showCustom) {
-                    CustomDurationPicker(showSecondsForCustom, dialog::cancel, ::confirm)
+                    CustomDurationPicker(maxSeconds, showSecondsForCustom, dialog::cancel, ::confirm)
                 } else {
                     DurationPopup(
                         title = stringResource(CommonsR.string.duration),
@@ -167,11 +168,15 @@ private enum class ReminderUnit(val label: Int, val seconds: Int) {
     Seconds(CommonsR.string.seconds_raw, 1),
     Minutes(CommonsR.string.minutes_raw, MINUTE_SECONDS),
     Hours(CommonsR.string.hours_raw, HOUR_SECONDS),
-    Days(CommonsR.string.days_raw, DAY_SECONDS),
 }
+
+/** The entered duration in seconds, null if it is none, too short or too long. */
+internal fun parseDuration(input: String, unitSeconds: Int, maxSeconds: Int): Int? =
+    input.toIntOrNull()?.takeIf { it in 1..maxSeconds / unitSeconds }?.times(unitSeconds)
 
 @Composable
 private fun CustomDurationPicker(
+    maxSeconds: Int,
     showSeconds: Boolean,
     onCancel: () -> Unit,
     onConfirm: (Int) -> Unit,
@@ -179,9 +184,7 @@ private fun CustomDurationPicker(
     var unit by remember { mutableStateOf(ReminderUnit.Minutes) }
     val value = rememberTextFieldState()
     val input = value.text.toString()
-    val seconds = input.toIntOrNull()
-        ?.takeIf { it in 1..Int.MAX_VALUE / unit.seconds }
-        ?.times(unit.seconds)
+    val seconds = parseDuration(input, unit.seconds, maxSeconds)
     val focusRequester = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
     val haptics = LocalHapticFeedback.current
