@@ -9,10 +9,14 @@ import androidx.activity.ComponentDialog
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.calculateTargetValue
 import androidx.compose.animation.rememberSplineBasedDecay
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.ScrollScope
 import androidx.compose.foundation.gestures.TargetedFlingBehavior
+import androidx.compose.foundation.indication
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -51,7 +55,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
@@ -227,7 +237,7 @@ private fun TimerDurationPicker(initialSeconds: Int, onCancel: () -> Unit, onCon
                 onConfirm = {
                     onConfirm(
                         units.indices.sumOf { index ->
-                            val value = if (useKeyboard) checkNotNull(fieldValues[index]) else wheels[index].currentPage
+                            val value = if (useKeyboard) checkNotNull(fieldValues[index]) else wheels[index].targetPage
                             value * units[index].seconds
                         },
                     )
@@ -247,7 +257,7 @@ private fun TimerDurationPicker(initialSeconds: Int, onCancel: () -> Unit, onCon
                                 }
                             } else {
                                 fields.forEachIndexed { index, field ->
-                                    val value = formatter.format(wheels[index].currentPage)
+                                    val value = formatter.format(wheels[index].targetPage)
                                     field.edit {
                                         replace(0, length, value)
                                         selection = TextRange(0, length)
@@ -302,6 +312,8 @@ private fun DurationWheel(
         // Jumping to a typed value does not count as scrolling and stays silent.
         snapshotFlow { state.currentPage }.drop(1).collect { if (state.isScrollInProgress) haptics.step() }
     }
+    val interactionSource = remember { MutableInteractionSource() }
+    fun scrollTo(page: Int) = scope.launch { state.animateScrollToPage(page, animationSpec = motion.defaultSpatialSpec()) }
     Surface(
         modifier = modifier.clearAndSetSemantics {
             contentDescription = label
@@ -312,11 +324,11 @@ private fun DurationWheel(
                 unit.maximum - 1,
             )
             setProgress { target ->
-                val page = target.toInt().coerceIn(0, unit.maximum)
-                if (page == state.currentPage) {
+                val page = target.roundToInt().coerceIn(0, unit.maximum)
+                if (page == state.targetPage) {
                     false
                 } else {
-                    scope.launch { state.animateScrollToPage(page) }
+                    scrollTo(page)
                     true
                 }
             }
@@ -324,7 +336,21 @@ private fun DurationWheel(
         shape = MaterialTheme.shapes.large,
         color = colors.surfaceContainerLow,
     ) {
-        Box(contentAlignment = Alignment.Center) {
+        Box(
+            modifier = Modifier
+                .onKeyEvent {
+                    val step = when (it.key) {
+                        Key.DirectionUp -> -1
+                        Key.DirectionDown -> 1
+                        else -> return@onKeyEvent false
+                    }
+                    if (it.type == KeyEventType.KeyDown) scrollTo(state.targetPage + step)
+                    true
+                }
+                .focusable(interactionSource = interactionSource)
+                .indication(interactionSource, LocalIndication.current),
+            contentAlignment = Alignment.Center,
+        ) {
             Box(
                 Modifier
                     .padding(horizontal = 4.dp, vertical = 2.dp)
@@ -344,11 +370,9 @@ private fun DurationWheel(
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .clickable(interactionSource = null, indication = null) {
-                            scope.launch {
-                                state.animateScrollToPage(page, animationSpec = motion.defaultSpatialSpec())
-                            }
-                        }
+                        // With a keyboard the wheel is one control, not one for each number.
+                        .focusProperties { canFocus = false }
+                        .clickable(interactionSource = null, indication = null) { scrollTo(page) }
                         .graphicsLayer {
                             // Numbers shrink as they leave the middle.
                             val distance = abs(state.getOffsetDistanceInPages(page)).coerceAtMost(1f)
@@ -369,10 +393,20 @@ private fun DurationWheel(
     }
 }
 
-/** Springs to the number nearest to where the wheel would come to rest. A pager would turn back after a slow drag. */
+/** The number nearest to where a wheel at [position] comes to rest when it still has to move by [distance] pixels. */
+internal fun wheelTarget(position: Float, distance: Float, rowHeight: Int, maximum: Int): Int {
+    val rest = if (rowHeight > 0) position + distance / rowHeight else position
+    return rest.roundToInt().coerceIn(0, maximum)
+}
+
+/**
+ * Springs to the [wheelTarget]. The pager's own fling behavior turns back after a slow drag to the next number: it
+ * counts the way of the finger, which is longer than that of the wheel by the touch slop.
+ */
 @Composable
 private fun wheelFling(state: PagerState): TargetedFlingBehavior {
-    val spring = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
+    // Without a bounce, which after a long way would pass the next number and tick for it.
+    val spring = MaterialTheme.motionScheme.slowEffectsSpec<Float>()
     val decay = rememberSplineBasedDecay<Float>()
     return remember(state, spring, decay) {
         object : TargetedFlingBehavior {
@@ -382,9 +416,11 @@ private fun wheelFling(state: PagerState): TargetedFlingBehavior {
             ): Float {
                 val rowHeight = state.layoutInfo.pageSize
                 val position = state.currentPage + state.currentPageOffsetFraction
-                val rest = position + decay.calculateTargetValue(0f, initialVelocity) / rowHeight
-                val distance = (rest.roundToInt().coerceIn(0, state.pageCount - 1) - position) * rowHeight
+                val fling = decay.calculateTargetValue(0f, initialVelocity)
+                val distance = (wheelTarget(position, fling, rowHeight, state.pageCount - 1) - position) * rowHeight
                 var travelled = 0f
+                // Also tells the pager its target page, which is what gets saved while the wheel still moves.
+                onRemainingDistanceUpdated(distance)
                 animate(0f, distance, initialVelocity, spring) { value, _ ->
                     travelled += scrollBy(value - travelled)
                     onRemainingDistanceUpdated(distance - travelled)
