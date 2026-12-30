@@ -17,13 +17,11 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -64,6 +62,7 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.onClick
@@ -105,23 +104,24 @@ fun RingingAlarmScreen(
         ) {
             val sideBySide = maxWidth >= 600.dp && maxWidth > maxHeight
             val gutter = if (maxWidth >= 600.dp) 24.dp else 16.dp
-            val viewportHeight = maxHeight
 
+            // Only time and label scroll. However long the label or large the font, the controls stay in reach.
             if (sideBySide) {
                 Row(
                     modifier = Modifier
                         .widthIn(max = 880.dp)
-                        .fillMaxWidth()
-                        .verticalScroll(rememberScrollState())
-                        .heightIn(min = viewportHeight)
-                        .padding(horizontal = gutter, vertical = 20.dp),
+                        .fillMaxSize()
+                        .padding(horizontal = gutter),
                     horizontalArrangement = Arrangement.spacedBy(28.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     RingingAlarmHero(
                         time = time,
                         label = label,
-                        modifier = Modifier.weight(1.1f),
+                        modifier = Modifier
+                            .weight(1.1f)
+                            .verticalScroll(rememberScrollState())
+                            .padding(vertical = 20.dp),
                     )
                     RingingAlarmActions(
                         alarmId = alarmId,
@@ -133,33 +133,30 @@ fun RingingAlarmScreen(
                     )
                 }
             } else {
+                val compact = maxHeight < 400.dp
                 Column(
                     modifier = Modifier
                         .widthIn(max = 480.dp)
-                        .fillMaxWidth()
-                        .verticalScroll(rememberScrollState())
-                        .heightIn(min = viewportHeight)
-                        .padding(horizontal = gutter, vertical = 24.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.SpaceBetween,
+                        .fillMaxSize()
+                        .padding(horizontal = gutter),
                 ) {
-                    Spacer(Modifier.height(16.dp))
-                    RingingAlarmHero(
-                        time = time,
-                        label = label,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 24.dp),
-                    )
+                    Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                        RingingAlarmHero(
+                            time = time,
+                            label = label,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .verticalScroll(rememberScrollState())
+                                .padding(vertical = 24.dp),
+                        )
+                    }
                     RingingAlarmActions(
                         alarmId = alarmId,
                         enabled = actionsEnabled,
                         onSnooze = onSnooze,
                         onDismiss = onDismiss,
-                        compact = false,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 16.dp),
+                        compact = compact,
+                        modifier = Modifier.padding(top = 16.dp, bottom = 24.dp),
                     )
                 }
             }
@@ -326,13 +323,14 @@ private fun SlideToDismissBar(
     Surface(
         modifier = modifier
             .height(trackHeight)
-            .semantics(mergeDescendants = true) {
+            .focusable(enabled = enabled)
+            .onKeyEvent { it.type == KeyEventType.KeyUp && it.key in ActivationKeys && dismiss() }
+            // One named button. Merging instead would leave it nameless next to a copy of its label.
+            .clearAndSetSemantics {
                 contentDescription = dismissLabel
                 role = Role.Button
                 onClick(label = dismissLabel) { dismiss() }
-            }
-            .focusable(enabled = enabled)
-            .onKeyEvent { it.type == KeyEventType.KeyUp && it.key in ActivationKeys && dismiss() },
+            },
         shape = CircleShape,
         color = colors.surfaceContainerHigh,
         contentColor = colors.onSurface,
