@@ -36,9 +36,11 @@ import org.fossify.clock.helpers.DEFAULT_ALARM_MINUTES
 import org.fossify.clock.helpers.SORT_BY_ALARM_TIME
 import org.fossify.clock.helpers.SORT_BY_DATE_AND_TIME
 import org.fossify.clock.helpers.selectUpcomingAlarm
+import org.fossify.clock.helpers.getNextRing
 import org.fossify.clock.helpers.updateNonRecurringAlarmDay
 import org.fossify.clock.models.Alarm
 import org.fossify.clock.models.AlarmEvent
+import org.fossify.clock.services.AlarmService
 import org.fossify.clock.ui.alarm.AlarmListItem
 import org.fossify.clock.ui.alarm.AlarmScreen
 import org.fossify.clock.ui.components.Deletion
@@ -54,6 +56,7 @@ import org.fossify.commons.models.AlarmSound
 import org.greenrobot.eventbus.EventBus
 import org.greenrobot.eventbus.Subscribe
 import org.greenrobot.eventbus.ThreadMode
+import java.time.LocalDate
 import java.time.ZoneId
 import org.fossify.commons.R as CommonsR
 
@@ -269,27 +272,29 @@ class AlarmFragment : Fragment() {
         val toDelete = alarms.filter { it.id in selectedIds }
         if (toDelete.isEmpty()) return
 
+        val ringing = AlarmService.ringing.value.alarms.map { it.id }
+        // Deleting a ringing alarm also dismisses it, which turns a one-time alarm off.
+        val deleted = toDelete.map {
+            val isOver = it.id in ringing && getNextRing(it, System.currentTimeMillis(), ZoneId.systemDefault()) == null
+            if (isOver) it.copy(isEnabled = false) else it
+        }
         val times = rows.orEmpty().filter { it.id in selectedIds }.joinToString { it.time }
         alarmLoad?.cancel()
         publishAlarms(alarms.filterNot { it.id in selectedIds })
         clearSelection()
         activity.applicationContext.alarmController.deleteAlarms(toDelete, notifyUi = true)
-        deletion = Deletion(times) { restoreAlarms(toDelete) }
+        val today = LocalDate.now().toEpochDay()
+        deletion = Deletion(times) { restoreAlarms(deleted, today) }
     }
 
-    /** The alarms get new ids, everything else is as it was. */
-    private fun restoreAlarms(deleted: List<Alarm>) {
+    private fun restoreAlarms(deleted: List<Alarm>, deletedOn: Long) {
         val context = context?.applicationContext ?: return
-        deleted.forEach { alarm ->
-            val restored = alarm.copy(id = 0)
-            if (!restored.isSnoozed()) updateNonRecurringAlarmDay(restored)
-            context.alarmController.saveAlarm(restored, showToasts = false) { id ->
-                if (id == -1) context.toast(CommonsR.string.unknown_error_occurred)
-                val order = context.config.alarmsCustomSorting.split(", ")
-                context.config.alarmsCustomSorting =
-                    order.joinToString { if (it == alarm.id.toString()) id.toString() else it }
-                setupAlarms()
-            }
+        context.alarmController.restoreAlarms(deleted, deletedOn) { ids ->
+            if (-1 in ids) context.toast(CommonsR.string.unknown_error_occurred)
+            val newIds = deleted.map { it.id.toString() }.zip(ids.map(Int::toString)).toMap()
+            context.config.alarmsCustomSorting =
+                context.config.alarmsCustomSorting.split(", ").joinToString { newIds[it] ?: it }
+            setupAlarms()
         }
     }
 

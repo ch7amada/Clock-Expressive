@@ -267,6 +267,57 @@ class AlarmControllerScheduleTest {
         assertRings(id, "2026-06-02T00:10")
     }
 
+    // Undoing a deletion
+
+    private fun deleteAndRestore(id: Int, restoredAt: String? = null): Int {
+        val alarm = alarm(id)
+        val deletedOn = today().toEpochDay()
+        controller.deleteAlarms(listOf(alarm))
+        assertNull(scheduled[id])
+        restoredAt?.let { now = at(it) }
+        var restored = 0
+        controller.restoreAlarms(listOf(alarm), deletedOn) { restored = it.single() }
+        assertEquals(alarm.isEnabled, scheduled[restored] != null)
+        return restored
+    }
+
+    @Test
+    fun `an undone alarm keeps its state, snooze and skip`() {
+        val off = add("09:00", EVERY_DAY_BIT)
+        controller.setAlarmEnabled(off, false)
+        assertOff(deleteAndRestore(off))
+
+        val skipped = add("07:00", MONDAY_BIT)
+        controller.skipNextOccurrence(skipped)
+        assertRings(deleteAndRestore(skipped), "2026-06-08T07:00")
+
+        listOf(EVERY_DAY_BIT, TODAY_BIT).forEach { days ->
+            val snoozed = add("06:55", days, savedAt = "2026-06-01T06:00")
+            ring(snoozed)
+            controller.snoozeAlarm(snoozed, 10)
+            assertRings(deleteAndRestore(snoozed), "2026-06-01T07:05")
+        }
+    }
+
+    @Test
+    fun `an undone alarm whose time came meanwhile rings at once`() {
+        val once = add("07:00", TODAY_BIT)
+        now = at("2026-06-01T06:59")
+        val restored = deleteAndRestore(once, restoredAt = "2026-06-01T07:00")
+        assertEquals(now, scheduled[restored])
+        ring(restored)
+        controller.stopAlarm(restored)
+        assertOff(restored)
+        assertTrue(missed.isEmpty())
+    }
+
+    @Test
+    fun `an alarm undone after midnight does not lose a day`() {
+        now = at("2026-06-01T23:59")
+        val id = add("07:00", TOMORROW_BIT)
+        assertRings(deleteAndRestore(id, restoredAt = "2026-06-02T00:00"), "2026-06-02T07:00")
+    }
+
     // Turned off phones
 
     @Test
