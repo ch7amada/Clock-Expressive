@@ -12,8 +12,8 @@ import android.widget.RemoteViews
 import org.fossify.clock.R
 import org.fossify.clock.activities.SplashActivity
 import org.fossify.clock.extensions.config
-import org.fossify.clock.extensions.getClosestEnabledAlarmString
-import org.fossify.commons.extensions.getLaunchIntent
+import org.fossify.clock.extensions.getClosestEnabledAlarmStringSync
+import org.fossify.clock.extensions.goAsync
 import org.fossify.commons.extensions.setText
 import org.fossify.commons.extensions.setVisibleIf
 
@@ -24,33 +24,46 @@ class MyDigitalTimeWidgetProvider : AppWidgetProvider() {
         appWidgetIds: IntArray,
     ) {
         super.onUpdate(context, appWidgetManager, appWidgetIds)
-        performUpdate(context)
+        goAsync {
+            performUpdate(context, appWidgetManager, appWidgetIds)
+        }
     }
 
-    private fun performUpdate(context: Context) {
-        val appWidgetManager = AppWidgetManager.getInstance(context) ?: return
-        context.getClosestEnabledAlarmString { nextAlarm ->
-            appWidgetManager.getAppWidgetIds(getComponentName(context)).forEach {
-                RemoteViews(context.packageName, R.layout.widget_digital).apply {
-                    updateTexts(context, this, nextAlarm)
-                    setupAppOpenIntent(context, this)
-                    appWidgetManager.updateAppWidget(it, this)
-                }
+    private fun performUpdate(
+        context: Context,
+        appWidgetManager: AppWidgetManager,
+        appWidgetIds: IntArray,
+    ) {
+        val ids = if (appWidgetIds.isNotEmpty()) {
+            appWidgetIds
+        } else {
+            appWidgetManager.getAppWidgetIds(getComponentName(context))
+        }
+        if (ids.isEmpty()) return
+
+        val nextAlarm = context.getClosestEnabledAlarmStringSync()
+        val use24HourFormat = context.config.use24HourFormat
+        val openAppIntent = createAppOpenIntent(context)
+        ids.forEach { widgetId ->
+            RemoteViews(context.packageName, R.layout.widget_digital).apply {
+                updateTexts(this, nextAlarm, use24HourFormat)
+                setOnClickPendingIntent(R.id.widget_date_time_holder, openAppIntent)
+                appWidgetManager.updateAppWidget(widgetId, this)
             }
         }
     }
 
-    private fun updateTexts(context: Context, views: RemoteViews, nextAlarm: String) {
+    private fun updateTexts(views: RemoteViews, nextAlarm: String, use24HourFormat: Boolean) {
         views.apply {
             setText(R.id.widget_next_alarm, nextAlarm)
             setVisibleIf(R.id.widget_alarm_holder, nextAlarm.isNotEmpty())
-            val clockToHide = if (context.config.use24HourFormat) {
+            val clockToHide = if (use24HourFormat) {
                 R.id.widget_text_clock_12
             } else {
                 R.id.widget_text_clock_24
             }
 
-            val clockToShow = if (context.config.use24HourFormat) {
+            val clockToShow = if (use24HourFormat) {
                 R.id.widget_text_clock_24
             } else {
                 R.id.widget_text_clock_12
@@ -63,16 +76,14 @@ class MyDigitalTimeWidgetProvider : AppWidgetProvider() {
 
     private fun getComponentName(context: Context) = ComponentName(context, this::class.java)
 
-    private fun setupAppOpenIntent(context: Context, views: RemoteViews) {
-        (context.getLaunchIntent() ?: Intent(context, SplashActivity::class.java)).apply {
-            val pendingIntent = PendingIntent.getActivity(
-                context,
-                OPEN_APP_INTENT_ID,
-                this,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-            )
-            views.setOnClickPendingIntent(R.id.widget_date_time_holder, pendingIntent)
-        }
+    private fun createAppOpenIntent(context: Context): PendingIntent {
+        val intent = Intent(context, SplashActivity::class.java)
+        return PendingIntent.getActivity(
+            context,
+            OPEN_APP_INTENT_ID,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
     }
 
     override fun onAppWidgetOptionsChanged(
@@ -82,7 +93,8 @@ class MyDigitalTimeWidgetProvider : AppWidgetProvider() {
         newOptions: Bundle?,
     ) {
         super.onAppWidgetOptionsChanged(context, appWidgetManager, appWidgetId, newOptions)
-        performUpdate(context)
+        goAsync {
+            performUpdate(context, appWidgetManager, intArrayOf(appWidgetId))
+        }
     }
-
 }

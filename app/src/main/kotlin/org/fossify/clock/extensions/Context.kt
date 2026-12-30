@@ -63,7 +63,6 @@ import org.fossify.clock.services.SnoozeService
 import org.fossify.commons.extensions.formatMinutesToTimeString
 import org.fossify.commons.extensions.formatSecondsToTimeString
 import org.fossify.commons.extensions.getDefaultAlarmSound
-import org.fossify.commons.extensions.getLaunchIntent
 import org.fossify.commons.extensions.getProperPrimaryColor
 import org.fossify.commons.extensions.grantReadUriPermission
 import org.fossify.commons.extensions.notificationManager
@@ -117,10 +116,14 @@ fun Context.getFormattedDate(calendar: Calendar): String {
 
 fun Context.getEditedTimeZonesMap(): HashMap<Int, String> {
     val editedTimeZoneTitles = config.editedTimeZoneTitles
-    val editedTitlesMap = HashMap<Int, String>()
-    editedTimeZoneTitles.forEach {
-        val parts = it.split(EDITED_TIME_ZONE_SEPARATOR.toRegex(), 2)
-        editedTitlesMap[parts[0].toInt()] = parts[1]
+    val editedTitlesMap = HashMap<Int, String>(editedTimeZoneTitles.size)
+    editedTimeZoneTitles.forEach { entry ->
+        val sepIndex = entry.indexOf(EDITED_TIME_ZONE_SEPARATOR)
+        if (sepIndex > 0) {
+            entry.substring(0, sepIndex).toIntOrNull()?.let { id ->
+                editedTitlesMap[id] = entry.substring(sepIndex + EDITED_TIME_ZONE_SEPARATOR.length)
+            }
+        }
     }
     return editedTitlesMap
 }
@@ -129,13 +132,22 @@ fun Context.getAllTimeZonesModified(): ArrayList<MyTimeZone> {
     val timeZones = getAllTimeZones()
     val editedTitlesMap = getEditedTimeZonesMap()
     timeZones.forEach {
-        if (editedTitlesMap.keys.contains(it.id)) {
-            it.title = editedTitlesMap[it.id]!!
-        } else {
-            it.title = it.title.substring(it.title.indexOf(' ')).trim()
-        }
+        it.title = editedTitlesMap[it.id] ?: it.title.substring(it.title.indexOf(' ')).trim()
     }
     return timeZones
+}
+
+fun Context.getSelectedTimeZones(ids: Set<String>): List<MyTimeZone> {
+    if (ids.isEmpty()) return emptyList()
+    val editedTitlesMap = getEditedTimeZonesMap()
+    val selected = ArrayList<MyTimeZone>(ids.size)
+    getAllTimeZones().forEach { zone ->
+        if (zone.id.toString() in ids) {
+            zone.title = editedTitlesMap[zone.id] ?: zone.title.substring(zone.title.indexOf(' ')).trim()
+            selected.add(zone)
+        }
+    }
+    return selected
 }
 
 fun Context.getModifiedTimeZoneTitle(id: Int): String {
@@ -188,31 +200,60 @@ internal fun Context.createRemainingTimeToast(triggerInMillis: Long): Toast {
 }
 
 fun Context.setupAlarmClock(alarm: Alarm, triggerTimeMillis: Long) {
-    val alarmManager = alarmManager
+    setupAlarmClockOnly(alarm, triggerTimeMillis)
+    setupUpcomingAlarm(alarm, triggerTimeMillis)
+}
+
+fun Context.setupAlarmClockOnly(
+    alarm: Alarm,
+    triggerTimeMillis: Long,
+    openAlarmTabIntent: PendingIntent = getOpenAlarmTabIntent(),
+) {
     try {
         AlarmManagerCompat.setAlarmClock(
             alarmManager,
             triggerTimeMillis,
-            getOpenAlarmTabIntent(),
-            getAlarmIntent(alarm)
-        )
-
-        // show a notification to allow dismissing the alarm 10 minutes before it actually triggers
-        val dismissalTriggerTime =
-            if (triggerTimeMillis - System.currentTimeMillis() < 10.minutes.inWholeMilliseconds) {
-                System.currentTimeMillis() + 500
-            } else {
-                triggerTimeMillis - 10.minutes.inWholeMilliseconds
-            }
-
-        AlarmManagerCompat.setExactAndAllowWhileIdle(
-            alarmManager,
-            0,
-            dismissalTriggerTime,
-            getUpcomingAlarmPendingIntent(alarm)
+            openAlarmTabIntent,
+            getAlarmIntent(alarm),
         )
     } catch (e: Exception) {
         showErrorToast(e)
+    }
+}
+
+fun Context.setupUpcomingAlarm(alarm: Alarm, triggerTimeMillis: Long) {
+    try {
+        // show a notification to allow dismissing the alarm 10 minutes before it actually triggers
+        val now = System.currentTimeMillis()
+        val tenMinutesMillis = 10.minutes.inWholeMilliseconds
+        val dismissalTriggerTime = if (triggerTimeMillis - now < tenMinutesMillis) {
+            now + UPCOMING_IMMEDIATE_DELAY_MS
+        } else {
+            triggerTimeMillis - tenMinutesMillis
+        }
+
+        AlarmManagerCompat.setExactAndAllowWhileIdle(
+            alarmManager,
+            AlarmManager.RTC_WAKEUP,
+            dismissalTriggerTime,
+            getUpcomingAlarmPendingIntent(alarm),
+        )
+    } catch (e: Exception) {
+        showErrorToast(e)
+    }
+}
+
+fun Context.cancelUpcomingAlarm() {
+    val intent = Intent(this, UpcomingAlarmReceiver::class.java)
+    val pendingIntent = PendingIntent.getBroadcast(
+        this,
+        UPCOMING_ALARM_INTENT_ID,
+        intent,
+        PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE,
+    )
+    if (pendingIntent != null) {
+        alarmManager.cancel(pendingIntent)
+        pendingIntent.cancel()
     }
 }
 
@@ -230,7 +271,7 @@ fun Context.getUpcomingAlarmPendingIntent(alarm: Alarm): PendingIntent {
 }
 
 fun Context.getOpenAlarmTabIntent(): PendingIntent {
-    val intent = getLaunchIntent() ?: Intent(this, SplashActivity::class.java)
+    val intent = Intent(this, SplashActivity::class.java)
     intent.putExtra(OPEN_TAB, TAB_ALARM)
     return PendingIntent.getActivity(
         this,
@@ -241,7 +282,7 @@ fun Context.getOpenAlarmTabIntent(): PendingIntent {
 }
 
 fun Context.getOpenTimerTabIntent(timerId: Int): PendingIntent {
-    val intent = getLaunchIntent() ?: Intent(this, SplashActivity::class.java)
+    val intent = Intent(this, SplashActivity::class.java)
     intent.putExtra(OPEN_TAB, TAB_TIMER)
     intent.putExtra(TIMER_ID, timerId)
     return PendingIntent.getActivity(
@@ -253,7 +294,7 @@ fun Context.getOpenTimerTabIntent(timerId: Int): PendingIntent {
 }
 
 fun Context.getOpenStopwatchTabIntent(): PendingIntent {
-    val intent = getLaunchIntent() ?: Intent(this, SplashActivity::class.java)
+    val intent = Intent(this, SplashActivity::class.java)
     intent.putExtra(OPEN_TAB, TAB_STOPWATCH)
     return PendingIntent.getActivity(
         this,
@@ -272,6 +313,10 @@ fun Context.getAlarmIntent(alarm: Alarm): PendingIntent {
         intent,
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
     )
+}
+
+fun Context.cancelAlarmClockOnly(alarm: Alarm) {
+    alarmManager.cancel(getAlarmIntent(alarm))
 }
 
 fun Context.cancelAlarmClock(alarm: Alarm) {
@@ -374,36 +419,40 @@ fun Context.formatTo12HourFormat(
     return "${formatTime(showSeconds, false, newHours, minutes, seconds)} $appendable"
 }
 
+private const val UPCOMING_IMMEDIATE_DELAY_MS = 500L
+private const val DAY_OF_WEEK_MONDAY_OFFSET = 5
+private const val DAYS_IN_WEEK = 7
+
+fun Context.formatAlarmTriggerTime(triggerTimeMillis: Long): String {
+    val calendar = Calendar.getInstance().apply { timeInMillis = triggerTimeMillis }
+    val dayOfWeekIndex = (calendar.get(Calendar.DAY_OF_WEEK) + DAY_OF_WEEK_MONDAY_OFFSET) % DAYS_IN_WEEK
+    val dayOfWeek = resources.getStringArray(org.fossify.commons.R.array.week_days_short)[dayOfWeekIndex]
+    val pattern = if (config.use24HourFormat) FORMAT_24H else FORMAT_12H
+    val formattedTime = SimpleDateFormat(pattern, Locale.getDefault()).format(calendar.time)
+    return "$dayOfWeek $formattedTime"
+}
+
+fun Context.getClosestEnabledAlarmStringSync(): String {
+    val enabledAlarms = dbHelper.getEnabledAlarms()
+    if (enabledAlarms.isEmpty()) return ""
+
+    val nowMillis = System.currentTimeMillis()
+    var closestMillis = Long.MAX_VALUE
+    for (alarm in enabledAlarms) {
+        val next = getTimeOfNextAlarm(alarm)?.timeInMillis ?: continue
+        if (next > nowMillis && next < closestMillis) {
+            closestMillis = next
+        }
+    }
+    return if (closestMillis == Long.MAX_VALUE) "" else formatAlarmTriggerTime(closestMillis)
+}
+
 fun Context.getClosestEnabledAlarmString(callback: (result: String) -> Unit) {
-    getEnabledAlarms { enabledAlarms ->
-        if (enabledAlarms.isNullOrEmpty()) {
-            callback("")
-            return@getEnabledAlarms
+    ensureBackgroundThread {
+        val formatted = getClosestEnabledAlarmStringSync()
+        Handler(Looper.getMainLooper()).post {
+            callback(formatted)
         }
-
-        val now = Calendar.getInstance()
-        val nextAlarmList = enabledAlarms
-            .mapNotNull(::getTimeOfNextAlarm)
-            .filter { it > now }
-
-        val closestAlarmTime = nextAlarmList.minOrNull()
-        if (closestAlarmTime == null) {
-            callback("")
-            return@getEnabledAlarms
-        }
-
-        val dayOfWeekIndex = (closestAlarmTime.get(Calendar.DAY_OF_WEEK) + 5) % 7
-        val dayOfWeek =
-            resources.getStringArray(org.fossify.commons.R.array.week_days_short)[dayOfWeekIndex]
-        val pattern = if (config.use24HourFormat) {
-            FORMAT_24H
-        } else {
-            FORMAT_12H
-        }
-
-        val formattedTime =
-            SimpleDateFormat(pattern, Locale.getDefault()).format(closestAlarmTime.time)
-        callback("$dayOfWeek $formattedTime")
     }
 }
 

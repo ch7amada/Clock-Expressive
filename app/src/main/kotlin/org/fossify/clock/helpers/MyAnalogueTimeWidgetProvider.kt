@@ -10,35 +10,49 @@ import android.os.Bundle
 import android.widget.RemoteViews
 import org.fossify.clock.R
 import org.fossify.clock.activities.SplashActivity
-import org.fossify.commons.extensions.getLaunchIntent
 
 class MyAnalogueTimeWidgetProvider : AppWidgetProvider() {
     override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
         super.onUpdate(context, appWidgetManager, appWidgetIds)
-        performUpdate(context)
+        performUpdate(context, appWidgetManager, appWidgetIds)
     }
 
-    private fun performUpdate(context: Context) {
-        val appWidgetManager = AppWidgetManager.getInstance(context) ?: return
-        appWidgetManager.getAppWidgetIds(getComponentName(context)).forEach {
+    private fun performUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
+        val ids = if (appWidgetIds.isNotEmpty()) {
+            appWidgetIds
+        } else {
+            appWidgetManager.getAppWidgetIds(getComponentName(context))
+        }
+        if (ids.isEmpty()) return
+
+        val openAppIntent = createAppOpenIntent(context)
+        ids.forEach { widgetId ->
             RemoteViews(context.packageName, R.layout.widget_analogue).apply {
-                setupAppOpenIntent(context, this)
-                appWidgetManager.updateAppWidget(it, this)
+                setOnClickPendingIntent(R.id.widget_date_time_holder, openAppIntent)
+                appWidgetManager.updateAppWidget(widgetId, this)
             }
         }
     }
 
     private fun getComponentName(context: Context) = ComponentName(context, this::class.java)
 
-    private fun setupAppOpenIntent(context: Context, views: RemoteViews) {
-        (context.getLaunchIntent() ?: Intent(context, SplashActivity::class.java)).apply {
-            val pendingIntent = PendingIntent.getActivity(context, OPEN_APP_INTENT_ID, this, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-            views.setOnClickPendingIntent(R.id.widget_date_time_holder, pendingIntent)
-        }
+    private fun createAppOpenIntent(context: Context): PendingIntent {
+        val intent = Intent(context, SplashActivity::class.java)
+        return PendingIntent.getActivity(
+            context,
+            OPEN_APP_INTENT_ID,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
     }
 
-    override fun onAppWidgetOptionsChanged(context: Context, appWidgetManager: AppWidgetManager, appWidgetId: Int, newOptions: Bundle?) {
+    override fun onAppWidgetOptionsChanged(
+        context: Context,
+        appWidgetManager: AppWidgetManager,
+        appWidgetId: Int,
+        newOptions: Bundle?,
+    ) {
         super.onAppWidgetOptionsChanged(context, appWidgetManager, appWidgetId, newOptions)
-        performUpdate(context)
+        performUpdate(context, appWidgetManager, intArrayOf(appWidgetId))
     }
 }
