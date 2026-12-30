@@ -1,6 +1,7 @@
 package org.fossify.clock.helpers
 
 import android.content.Context
+import android.database.sqlite.SQLiteException
 import android.os.SystemClock
 import org.fossify.clock.extensions.getOpenTimerTabIntent
 import org.fossify.clock.extensions.getTimerNotification
@@ -26,20 +27,23 @@ class TimerHelper(val context: Context) {
     private val timerDao by lazy { context.timerDb }
 
     fun getTimers(callback: (timers: List<Timer>) -> Unit) = inBackground {
-        callback(timerDao.getTimers())
+        callback(orElse(emptyList()) { timerDao.getTimers() })
     }
 
     fun tryGetTimer(timerId: Int, callback: (timer: Timer?) -> Unit) = inBackground {
-        callback(timerDao.getTimer(timerId))
+        callback(orElse(null) { timerDao.getTimer(timerId) })
     }
 
     fun findTimers(seconds: Int, label: String, callback: (timers: List<Timer>) -> Unit) = inBackground {
-        callback(timerDao.findTimers(seconds, label))
+        callback(orElse(emptyList()) { timerDao.findTimers(seconds, label) })
     }
 
-    /** Stores the settings of [timer]. An existing timer keeps its state, which may have changed since it was read. */
+    /**
+     * Stores the settings of [timer]. An existing timer keeps its state, which may have changed since it was read.
+     * The id is -1 if that failed.
+     */
     fun insertOrUpdateTimer(timer: Timer, callback: (id: Long) -> Unit = {}) = inBackground {
-        val id = synchronized(lock) {
+        val id = write(-1L) {
             val existing = timer.id?.let(timerDao::getTimer)
             val id = timerDao.insertOrUpdateTimer(
                 when {
@@ -64,7 +68,7 @@ class TimerHelper(val context: Context) {
     fun resetTimer(id: Int) = changeState(id) { _, _ -> TimerState.Idle }
 
     fun deleteTimer(id: Int) = inBackground {
-        synchronized(lock) {
+        write(Unit) {
             timerDao.deleteTimer(id)
             finishDueTimers()
         }
@@ -73,7 +77,7 @@ class TimerHelper(val context: Context) {
 
     /** Finishes timers that are due and schedules the next wake-up. Safe to call at any time. */
     fun reconcile() = inBackground {
-        val changed = synchronized(lock) { finishDueTimers() }
+        val changed = write(false) { finishDueTimers() }
         if (changed) {
             EventBus.getDefault().post(TimerEvent.Refresh)
         }
@@ -82,13 +86,13 @@ class TimerHelper(val context: Context) {
     private fun changeState(id: Int, change: (TimerState, TimerClock) -> TimerState) {
         val clock = context.readTimerClock()
         inBackground {
-            val changed = synchronized(lock) {
-                val timer = timerDao.getTimer(id) ?: return@synchronized false
+            val changed = write(false) {
+                val timer = timerDao.getTimer(id) ?: return@write false
                 val state = change(timer.state, clock)
                 when {
                     timer.oneShot && state is TimerState.Idle -> timerDao.deleteTimer(id)
                     state != timer.state -> timerDao.updateState(id, state)
-                    else -> return@synchronized false
+                    else -> return@write false
                 }
                 if (timer.state is TimerState.Finished) {
                     context.hideNotification(id)
@@ -113,12 +117,12 @@ class TimerHelper(val context: Context) {
             if (running.remaining(clock) == 0L) {
                 // Ring before storing the result, so that a timer is rather repeated than lost if the process dies.
                 showFinishedNotification(timer, id)
-                timerDao.updateState(id, TimerState.Finished)
+                orElse(Unit) { timerDao.updateState(id, TimerState.Finished) }
                 changed = true
             } else {
                 nextEnd = minOf(nextEnd ?: Long.MAX_VALUE, running.endsAtElapsed)
                 if (running != state) {
-                    timerDao.updateState(id, running)
+                    orElse(Unit) { timerDao.updateState(id, running) }
                     changed = true
                 }
             }
@@ -127,6 +131,16 @@ class TimerHelper(val context: Context) {
         if (nextEnd?.let { it <= SystemClock.elapsedRealtime() } == true) return finishDueTimers()
         TimerWakeUp.schedule(context, nextEnd)
         return changed
+    }
+
+    private inline fun <T> write(fallback: T, block: () -> T): T = orElse(fallback) { synchronized(lock, block) }
+
+    /** A database that is damaged or has no space left must neither end the app nor keep other timers from ringing. */
+    private inline fun <T> orElse(fallback: T, block: () -> T): T = try {
+        block()
+    } catch (e: SQLiteException) {
+        context.showErrorToast(e)
+        fallback
     }
 
     private fun showFinishedNotification(timer: Timer, id: Int) {
