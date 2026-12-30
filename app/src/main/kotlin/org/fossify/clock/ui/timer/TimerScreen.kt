@@ -3,8 +3,10 @@ package org.fossify.clock.ui.timer
 import android.animation.ValueAnimator
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.VectorConverter
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.scaleIn
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -50,9 +52,13 @@ import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.currentStateAsState
 import kotlinx.coroutines.flow.collectLatest
 import org.fossify.clock.R
 import org.fossify.clock.ui.components.ConnectedRow
@@ -67,6 +73,7 @@ import org.fossify.clock.ui.components.connectedGroup
 import org.fossify.clock.ui.components.itemMotion
 import org.fossify.clock.ui.components.noHeightOnExit
 import org.fossify.clock.ui.components.numerals
+import org.fossify.clock.ui.components.springState
 import org.fossify.clock.ui.components.step
 import org.fossify.clock.ui.components.supportingContentColor
 import org.fossify.clock.ui.components.swap
@@ -187,7 +194,7 @@ internal fun TimerScreen(
                         val isHero = index == heroIndex
                         val gapAbove = if (isHero && index > 0) HeroGap else 0.dp
                         val gapBelow = if (isHero && index < items.lastIndex) HeroGap else 0.dp
-                        val drawnGap = animateDpAsState(gapAbove, motion.defaultSpatialSpec(), label = "Hero gap")
+                        val drawnGap = springState(gapAbove, Dp.VectorConverter, motion.defaultSpatialSpec())
                         val group = connectedGroup(index, items.size, heroIndex)
                         ConnectedRow(
                             index = index - group.first,
@@ -402,6 +409,8 @@ private fun RowControls(timer: TimerListItem, enabled: Boolean, onToggle: () -> 
 @Composable
 private fun TimerProgress(progress: () -> Float?, running: Boolean) {
     val color = LocalContentColor.current
+    // The pages beside the selected tab stay composed, but nobody sees what moves there.
+    val visible = LocalLifecycleOwner.current.lifecycle.currentStateAsState().value == Lifecycle.State.RESUMED
     val amplitude by animateFloatAsState(
         targetValue = if (running) 1f else 0f,
         animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
@@ -410,9 +419,9 @@ private fun TimerProgress(progress: () -> Float?, running: Boolean) {
     // Each tick moves the target once and the spring glides there, without recomposing anything.
     val currentProgress by rememberUpdatedState(progress)
     val fraction = remember { Animatable(progress() ?: 0f) }
-    LaunchedEffect(fraction) {
+    LaunchedEffect(fraction, visible) {
         snapshotFlow { currentProgress() ?: 0f }.collectLatest {
-            fraction.animateTo(it, ProgressIndicatorDefaults.ProgressAnimationSpec)
+            fraction.animateTo(it, if (visible) ProgressIndicatorDefaults.ProgressAnimationSpec else snap())
         }
     }
     LinearWavyProgressIndicator(
@@ -421,6 +430,6 @@ private fun TimerProgress(progress: () -> Float?, running: Boolean) {
         color = color,
         trackColor = color.copy(alpha = 0.24f),
         amplitude = { amplitude },
-        waveSpeed = if (running && ValueAnimator.areAnimatorsEnabled()) 24.dp else 0.dp,
+        waveSpeed = if (running && visible && ValueAnimator.areAnimatorsEnabled()) 24.dp else 0.dp,
     )
 }

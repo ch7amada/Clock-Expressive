@@ -7,7 +7,9 @@ import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationSpec
-import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.AnimationVector
+import androidx.compose.animation.core.TwoWayConverter
+import androidx.compose.animation.core.VectorConverter
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -17,11 +19,13 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MotionScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
@@ -104,12 +108,46 @@ internal fun Modifier.attentionPulse(active: Boolean): Modifier {
     }
 }
 
+/**
+ * Follows [target] like the `animate*AsState` functions, but without a coroutine and an animation for each of them
+ * until the target changes. A list row has several and hardly ever needs one.
+ */
+@Composable
+internal fun <T, V : AnimationVector> springState(
+    target: T,
+    converter: TwoWayConverter<T, V>,
+    spec: AnimationSpec<T>,
+): State<T> {
+    val scope = rememberCoroutineScope()
+    val state = remember { SpringState(target, converter, scope) }
+    SideEffect { state.moveTo(target, spec) }
+    return state
+}
+
+private class SpringState<T, V : AnimationVector>(
+    private var target: T,
+    private val converter: TwoWayConverter<T, V>,
+    private val scope: CoroutineScope,
+) : State<T> {
+    private val start = target
+    private var animation by mutableStateOf<Animatable<T, V>?>(null)
+
+    override val value get() = animation.let { if (it == null) start else it.value }
+
+    fun moveTo(newTarget: T, spec: AnimationSpec<T>) {
+        if (newTarget == target) return
+        target = newTarget
+        val running = animation ?: Animatable(start, converter).also { animation = it }
+        scope.launch { running.animateTo(newTarget, spec) }
+    }
+}
+
 /** Rounded corners that spring to their new radius. */
 @Composable
 internal fun springCornerShape(top: Dp, bottom: Dp = top, height: SpringHeight? = null): Shape {
     val spec = MaterialTheme.motionScheme.fastSpatialSpec<Dp>()
-    val topCorner = animateDpAsState(top, spec, label = "Top corner")
-    val bottomCorner = animateDpAsState(bottom, spec, label = "Bottom corner")
+    val topCorner = springState(top, Dp.VectorConverter, spec)
+    val bottomCorner = springState(bottom, Dp.VectorConverter, spec)
     return remember(topCorner, bottomCorner, height) { SpringCornerShape(topCorner, bottomCorner, height) }
 }
 
@@ -135,25 +173,24 @@ private class SpringCornerShape(
  */
 @Stable
 internal class SpringHeight(private val scope: CoroutineScope, private val spec: AnimationSpec<Float>) {
-    // Observable, because a reused row may ask for its outline before it is measured.
-    private var height by mutableStateOf<Animatable<Float, *>?>(null)
+    private var measured = Float.NaN
+    private var spring by mutableStateOf<Animatable<Float, *>?>(null)
 
-    /** The height to draw, or [measured] as long as this row has none of its own. */
-    fun drawn(measured: Float) = height?.value ?: measured
+    /** The height to draw instead of [actual], which it is as long as the row has kept its size. */
+    fun drawn(actual: Float) = spring?.value ?: actual
 
     val modifier = Modifier.layout { measurable, constraints ->
         val placeable = measurable.measure(constraints)
-        val target = placeable.height.toFloat()
-        // Measuring only starts the spring. It must not run again for each of its steps.
-        Snapshot.withoutReadObservation {
-            val current = height
-            if (current == null) {
-                height = Animatable(target)
-            } else if (current.targetValue != target) {
-                scope.launch { current.animateTo(target, spec) }
-            }
-        }
+        val before = measured
+        measured = placeable.height.toFloat()
+        if (!before.isNaN() && before != measured) follow(before, measured)
         layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+    }
+
+    // Measuring only starts the spring. It must not run again for each of its steps.
+    private fun follow(from: Float, to: Float) = Snapshot.withoutReadObservation {
+        val height = spring ?: Animatable(from).also { spring = it }
+        scope.launch { height.animateTo(to, spec) }
     }
 }
 

@@ -1,9 +1,9 @@
 package org.fossify.clock.ui.components
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.VectorConverter
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.VectorConverter
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -44,6 +44,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.colorspace.ColorSpaces
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -67,6 +68,8 @@ import org.fossify.commons.R as CommonsR
 internal val ConnectedRowGap = 2.dp
 private val ConnectedRowOuterCorner = 20.dp
 private val ConnectedRowInnerCorner = 4.dp
+
+internal val ColorConverter = Color.VectorConverter(ColorSpaces.Srgb)
 
 /** Quieter text on a neutral row. An accented row has one readable content colour, so there it stays the same. */
 @Composable
@@ -113,8 +116,8 @@ internal fun ConnectedRowSurface(
         bottom = if (lifted || last) ConnectedRowOuterCorner else ConnectedRowInnerCorner,
         height = height,
     )
-    val drawnColor = animateColorAsState(color, motion.defaultEffectsSpec(), label = "Row color")
-    val scale = animateFloatAsState(if (dragging) 1.03f else 1f, motion.fastSpatialSpec(), label = "Row lift")
+    val drawnColor = springState(color, ColorConverter, motion.defaultEffectsSpec())
+    val scale = springState(if (dragging) 1.03f else 1f, Float.VectorConverter, motion.fastSpatialSpec())
     CompositionLocalProvider(LocalContentColor provides contentColor) {
         Box(
             modifier = modifier

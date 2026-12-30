@@ -1,7 +1,6 @@
 package org.fossify.clock.ui.alarm
 
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateIntAsState
+import androidx.compose.animation.core.VectorConverter
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -37,6 +36,7 @@ import androidx.compose.ui.unit.sp
 import kotlin.math.roundToInt
 import org.fossify.clock.R
 import org.fossify.clock.ui.components.ClockSwitch
+import org.fossify.clock.ui.components.ColorConverter
 import org.fossify.clock.ui.components.ConnectedRow
 import org.fossify.clock.ui.components.DragHandle
 import org.fossify.clock.ui.components.EmptyList
@@ -44,6 +44,7 @@ import org.fossify.clock.ui.components.ListScreen
 import org.fossify.clock.ui.components.TimeText
 import org.fossify.clock.ui.components.itemMotion
 import org.fossify.clock.ui.components.numerals
+import org.fossify.clock.ui.components.springState
 import org.fossify.clock.ui.components.step
 import org.fossify.clock.ui.components.supportingContentColor
 import sh.calvin.reorderable.ReorderableItem
@@ -147,15 +148,15 @@ internal fun AlarmScreen(
 private fun RowScope.AlarmContent(alarm: AlarmListItem) {
     val supporting = supportingContentColor()
     val motion = MaterialTheme.motionScheme
-    val color by animateColorAsState(
-        targetValue = if (alarm.enabled) LocalContentColor.current else supporting,
-        animationSpec = motion.defaultEffectsSpec(),
-        label = "Alarm color",
+    val color by springState(
+        target = if (alarm.enabled) LocalContentColor.current else supporting,
+        converter = ColorConverter,
+        spec = motion.defaultEffectsSpec(),
     )
-    val weight by animateIntAsState(
-        targetValue = if (alarm.enabled) FontWeight.Medium.weight else FontWeight.Light.weight,
-        animationSpec = motion.defaultEffectsSpec(),
-        label = "Alarm weight",
+    val weight by springState(
+        target = if (alarm.enabled) FontWeight.Medium.weight else FontWeight.Light.weight,
+        converter = Int.VectorConverter,
+        spec = motion.defaultEffectsSpec(),
     )
     // The system font has a face for every hundredth weight; stopping only at those lays the text out twice.
     val fontWeight by remember { derivedStateOf { FontWeight((weight / 100f).roundToInt() * 100) } }
