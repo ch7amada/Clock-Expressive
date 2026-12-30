@@ -2,8 +2,10 @@ package org.fossify.clock.models
 
 import androidx.annotation.Keep
 import kotlinx.serialization.Transient
+import kotlin.math.abs
 
 private const val NOT_ANCHORED = 0
+private const val MAX_WALL_DRIFT = 1000L // small enough to ignore, so that it causes no writes
 
 /**
  * A running timer is stored once, with the moment it ends, and its remaining time is derived from that.
@@ -20,7 +22,7 @@ sealed class TimerState {
      * @param duration full length of the timer
      * @param tick time that was left at the last start, or when a row without an end was written
      * @param endsAtElapsed end on the monotonic clock, which is valid during boot [bootCount] only
-     * @param endsAtWall end on the wall clock, used only after a reboot
+     * @param endsAtWall end on the wall clock, used only after a reboot and corrected when that clock is changed
      *
      * The end only makes sense on this device, so backups omit it and keep their original format.
      */
@@ -34,18 +36,20 @@ sealed class TimerState {
         @Transient val bootCount: Int = NOT_ANCHORED,
     ) : TimerState() {
         fun remaining(clock: TimerClock): Long = when (bootCount) {
-            clock.bootCount -> remaining(clock.elapsed)
-            NOT_ANCHORED -> tick.coerceAtLeast(0)
+            clock.bootCount, NOT_ANCHORED -> remaining(clock.elapsed)
             else -> (endsAtWall - clock.wall).coerceAtMost(tick).coerceAtLeast(0)
         }
 
         /** Remaining time of a timer that was anchored during the current boot. */
         fun remaining(elapsed: Long): Long =
-            if (bootCount == NOT_ANCHORED) tick else (endsAtElapsed - elapsed).coerceAtMost(tick).coerceAtLeast(0)
+            (if (bootCount == NOT_ANCHORED) tick else endsAtElapsed - elapsed).coerceAtMost(tick).coerceAtLeast(0)
 
-        /** Fixes the end of rows from older versions, backups and previous boots. */
+        /** Fixes the end of rows from older versions, backups and previous boots, or after a wall clock change. */
         fun anchored(clock: TimerClock): Running {
-            if (bootCount == clock.bootCount) return this
+            if (bootCount == clock.bootCount) {
+                val wall = clock.wall + endsAtElapsed - clock.elapsed
+                return if (abs(wall - endsAtWall) < MAX_WALL_DRIFT) this else copy(endsAtWall = wall)
+            }
             val remaining = remaining(clock)
             return Running(
                 duration = duration,
@@ -86,5 +90,5 @@ sealed class TimerState {
 /** Time until a countdown, which shows started seconds in full, changes its text. */
 fun millisToNextSecond(remaining: Long): Long = if (remaining > 0) (remaining - 1) % 1000 + 1 else 1000
 
-/** One reading of the clocks a timer can be measured with. [bootCount] tells which boot [elapsed] belongs to. */
+/** One reading of the clocks a timer can be measured with. [bootCount], never 0, tells the boot of [elapsed]. */
 data class TimerClock(val elapsed: Long, val wall: Long, val bootCount: Int)
