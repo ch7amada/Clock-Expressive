@@ -1,11 +1,14 @@
 package org.fossify.clock.activities
 
+import android.content.Context
 import android.content.Intent
+import android.media.AudioManager
 import android.os.Bundle
 import android.os.SystemClock
 import android.provider.AlarmClock
 import android.view.WindowManager
 import androidx.activity.ComponentDialog
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -16,6 +19,8 @@ import kotlinx.coroutines.launch
 import org.fossify.clock.extensions.alarmController
 import org.fossify.clock.extensions.config
 import org.fossify.clock.extensions.getFormattedTime
+import org.fossify.clock.helpers.ALARM_ID
+import org.fossify.clock.helpers.MAX_SNOOZE_MINUTES
 import org.fossify.clock.helpers.getPassedSeconds
 import org.fossify.clock.models.Alarm
 import org.fossify.clock.services.AlarmService
@@ -26,6 +31,16 @@ import org.fossify.clock.ui.dialogs.showReminderDurationDialog
 import org.fossify.clock.ui.theme.ClockTheme
 import org.fossify.commons.helpers.MINUTE_SECONDS
 import org.fossify.commons.helpers.isOreoMr1Plus
+
+/**
+ * Shows the alarm that rings, if there is one. For the app this is the only way to stop it when notifications are
+ * blocked.
+ */
+internal fun Context.openRingingAlarm() {
+    if (AlarmService.ringing.value.active != null) {
+        startActivity(Intent(this, AlarmActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
+}
 
 /** Shows the alarm [AlarmService] is ringing for, then the next one, and closes when none is left. */
 class AlarmActivity : SimpleActivity() {
@@ -41,10 +56,16 @@ class AlarmActivity : SimpleActivity() {
         super.onCreate(savedInstanceState)
         WindowCompat.setDecorFitsSystemWindows(window, false)
         showOverLockscreen()
+        volumeControlStream = AudioManager.STREAM_ALARM
         lifecycleScope.launch {
             AlarmService.ringing.collect(::showRingingAlarm)
         }
+        if (savedInstanceState?.getInt(ALARM_ID) == alarm?.id && AlarmService.ringing.value.audible == null) {
+            snoozeAlarm()
+        }
         setContent {
+            // Leaving would hide the alarm but not stop it.
+            BackHandler {}
             ClockTheme(window = window) {
                 alarm?.let { alarm ->
                     RingingAlarmScreen(
@@ -71,8 +92,15 @@ class AlarmActivity : SimpleActivity() {
         }
     }
 
-    override fun onDestroy() {
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
         if (snoozeDialog != null) {
+            alarm?.let { outState.putInt(ALARM_ID, it.id) }
+        }
+    }
+
+    override fun onDestroy() {
+        if (snoozeDialog != null && !isChangingConfigurations) {
             alarm?.let { alarmController.resumeAlarm(it.id) }
         }
         super.onDestroy()
@@ -110,11 +138,12 @@ class AlarmActivity : SimpleActivity() {
     private fun snoozeAlarm() {
         val alarmId = alarm?.id ?: return
         if (config.useSameSnooze) {
-            snoozeAlarmFor(config.snoozeTime)
+            snoozeAlarmFor(config.snoozeMinutes)
         } else if (snoozeDialog == null) {
             alarmController.silenceAlarm(alarmId)
             snoozeDialog = showReminderDurationDialog(
-                curSeconds = config.snoozeTime * MINUTE_SECONDS,
+                curSeconds = config.snoozeMinutes * MINUTE_SECONDS,
+                maxSeconds = MAX_SNOOZE_MINUTES * MINUTE_SECONDS,
                 cancelCallback = {
                     snoozeDialog = null
                     alarmController.resumeAlarm(alarmId)
@@ -128,7 +157,9 @@ class AlarmActivity : SimpleActivity() {
         }
     }
 
-    private fun snoozeAlarmFor(minutes: Int) = handleAlarm { alarmController.snoozeAlarm(it, minutes) }
+    private fun snoozeAlarmFor(minutes: Int) = handleAlarm {
+        alarmController.snoozeAlarm(it, minutes.coerceIn(1, MAX_SNOOZE_MINUTES))
+    }
 
     private fun handleAlarm(action: (alarmId: Int) -> Unit) {
         val alarmId = alarm?.id ?: return

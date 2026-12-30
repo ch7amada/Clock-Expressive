@@ -99,6 +99,7 @@ import org.fossify.clock.helpers.TAB_TIMER
 import org.fossify.clock.helpers.TAB_TIMER_INDEX
 import org.fossify.clock.helpers.TIMER_ID
 import org.fossify.clock.helpers.TOGGLE_STOPWATCH
+import org.fossify.clock.services.AlarmService
 import org.fossify.clock.ui.components.ClockTopBar
 import org.fossify.clock.ui.components.ListSelection
 import org.fossify.clock.ui.components.LocalListSelection
@@ -144,7 +145,9 @@ class MainActivity : SimpleActivity() {
             notifyUiIfUnchanged = false,
             preserveOverrides = true,
         ) { summary ->
-            if (!isFinishing && !isDestroyed && summary.hasEnabledAlarms) {
+            // The question would cover the ringing screen. It can wait for the next start.
+            val isRinging = AlarmService.ringing.value.active != null
+            if (!isFinishing && !isDestroyed && summary.hasEnabledAlarms && !isRinging) {
                 handleFullScreenNotificationsPermission { granted ->
                     if (!granted) {
                         toast(org.fossify.commons.R.string.notifications_disabled)
@@ -185,6 +188,7 @@ class MainActivity : SimpleActivity() {
 
     override fun onResume() {
         super.onResume()
+        openRingingAlarm()
         if (config.preventPhoneFromSleeping) {
             window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         }

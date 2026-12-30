@@ -28,10 +28,12 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemGestures
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -78,12 +80,15 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.max
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.lerp
 import androidx.graphics.shapes.Morph
+import kotlin.math.max
 import kotlin.math.roundToInt
 import org.fossify.clock.R
 import org.fossify.clock.ui.components.RowChevron
@@ -115,7 +120,7 @@ fun RingingAlarmScreen(
             contentAlignment = Alignment.TopCenter,
         ) {
             val sideBySide = maxWidth >= 600.dp && maxWidth > maxHeight
-            val gutter = if (maxWidth >= 600.dp) 24.dp else 16.dp
+            val gutter = max(if (maxWidth >= 600.dp) 24.dp else 16.dp, backGestureWidth())
 
             // Only time and label scroll. However long the label or large the font, the controls stay in reach.
             if (sideBySide) {
@@ -174,6 +179,15 @@ fun RingingAlarmScreen(
             }
         }
     }
+}
+
+/** How far from the edges a swipe goes back, 0 with navigation buttons. No slide should have to start there. */
+@Composable
+private fun backGestureWidth(): Dp {
+    val insets = WindowInsets.systemGestures
+    val density = LocalDensity.current
+    val direction = LocalLayoutDirection.current
+    return with(density) { max(insets.getLeft(this, direction), insets.getRight(this, direction)).toDp() }
 }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
@@ -333,6 +347,7 @@ private fun SlideToDismissBar(
     Surface(
         modifier = modifier
             .height(trackHeight)
+            .systemGestureExclusion()
             .focusable(enabled = enabled, interactionSource = interactionSource)
             .onKeyEvent { it.type == KeyEventType.KeyUp && it.key in ActivationKeys && dismiss() }
             // One named button. Merging instead would leave it nameless next to a copy of its label.

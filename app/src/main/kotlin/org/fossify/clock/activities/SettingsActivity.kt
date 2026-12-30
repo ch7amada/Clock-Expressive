@@ -132,6 +132,7 @@ class SettingsActivity : SimpleActivity() {
 
     override fun onResume() {
         super.onResume()
+        openRingingAlarm()
         refreshSettings()
     }
 
