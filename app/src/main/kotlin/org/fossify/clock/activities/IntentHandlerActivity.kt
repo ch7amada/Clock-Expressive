@@ -51,6 +51,7 @@ class IntentHandlerActivity : SimpleActivity() {
     private var updateEditorSound: ((AlarmSound) -> Unit)? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        val incoming = takeIntent()
         super.onCreate(savedInstanceState)
         when {
             savedInstanceState != null -> {
@@ -59,12 +60,12 @@ class IntentHandlerActivity : SimpleActivity() {
             }
 
             // Opened from the recent apps, which must not set another timer.
-            intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0 -> {
+            incoming.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0 -> {
                 startActivity(Intent(this, MainActivity::class.java))
                 finish()
             }
 
-            else -> handleRequest(intent)
+            else -> handleRequest(incoming)
         }
     }
 
