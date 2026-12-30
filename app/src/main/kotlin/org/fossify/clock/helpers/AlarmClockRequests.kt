@@ -1,12 +1,13 @@
 package org.fossify.clock.helpers
 
 import android.provider.AlarmClock
+import androidx.core.os.bundleOf
 import org.fossify.clock.models.Alarm
+import java.util.Calendar
 
 private const val NOON = 12
 private const val DAY_HOURS = 24
 private const val HOUR_MINUTES = 60
-private const val MAX_SNOOZE_MINUTES = DAY_MINUTES
 
 /**
  * Extras of an [AlarmClock] intent. They come from other apps, so each of them can be missing, out of range, of
@@ -30,13 +31,30 @@ internal class RequestExtras(private val read: (key: String) -> Any?) {
     val snoozeMinutes
         get() = get<Int>(AlarmClock.EXTRA_ALARM_SNOOZE_DURATION)?.takeIf { it in 1..MAX_SNOOZE_MINUTES }
 
-    /** The days an alarm repeats on, 0 for a one-time alarm. */
-    val days
+    private val calendarDays
         get() = when (val days = get<Any>(AlarmClock.EXTRA_DAYS)) {
             is Iterable<*> -> days.filterIsInstance<Int>()
             is IntArray -> days.asIterable()
             else -> emptyList()
-        }.fold(0) { bits, day -> bits or getBitForCalendarDay(day) }
+        }.filterTo(sortedSetOf()) { it in Calendar.SUNDAY..Calendar.SATURDAY }
+
+    /** The days an alarm repeats on, 0 for a one-time alarm. */
+    val days get() = calendarDays.fold(0) { bits, day -> bits or getBitForCalendarDay(day) }
+
+    /** Only what was understood. A request that still needs the user must not go on without them afterwards. */
+    fun toBundle() = bundleOf(
+        AlarmClock.EXTRA_HOUR to hour,
+        AlarmClock.EXTRA_MINUTES to minutes,
+        AlarmClock.EXTRA_IS_PM to isPm,
+        AlarmClock.EXTRA_MESSAGE to message,
+        AlarmClock.EXTRA_RINGTONE to ringtone,
+        AlarmClock.EXTRA_VIBRATE to vibrate,
+        AlarmClock.EXTRA_DAYS to calendarDays.toIntArray(),
+        AlarmClock.EXTRA_LENGTH to timerSeconds,
+        AlarmClock.EXTRA_SKIP_UI to (skipUi && (timeOfDay != null || timerSeconds != null)),
+        AlarmClock.EXTRA_ALARM_SEARCH_MODE to searchMode?.take(MAX_TEXT_LENGTH),
+        AlarmClock.EXTRA_ALARM_SNOOZE_DURATION to snoozeMinutes,
+    )
 
     private fun isGiven(key: String) = get<Any>(key) != null
 
@@ -59,7 +77,7 @@ internal fun findSameAlarm(
 ): Alarm? {
     val days = extras.days
     val same = alarms.filter { alarm ->
-        val canBeUsed = !alarm.isSnoozed() && (alarm.isRecurring() || ringing.none { it.id == alarm.id })
+        val canBeUsed = alarm.snoozedUntil == 0L && (alarm.isRecurring() || ringing.none { it.id == alarm.id })
         val sameDays = if (days > 0) alarm.days == days else !alarm.isRecurring()
         canBeUsed && sameDays && alarm.timeInMinutes == extras.timeOfDay && alarm.hasSettings(extras, soundUri)
     }

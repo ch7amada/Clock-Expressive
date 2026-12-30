@@ -24,8 +24,7 @@ import org.fossify.clock.helpers.PICK_AUDIO_FILE_INTENT_ID
 import org.fossify.clock.helpers.RequestExtras
 import org.fossify.clock.helpers.findAlarmsToDismiss
 import org.fossify.clock.helpers.findSameAlarm
-import org.fossify.clock.helpers.getTimeOfNextAlarm
-import org.fossify.clock.helpers.updateNonRecurringAlarmDay
+import org.fossify.clock.helpers.getNextRing
 import org.fossify.clock.models.Alarm
 import org.fossify.clock.models.Timer
 import org.fossify.clock.models.TimerState
@@ -39,6 +38,7 @@ import org.fossify.commons.extensions.toast
 import org.fossify.commons.helpers.SILENT
 import org.fossify.commons.helpers.ensureBackgroundThread
 import org.fossify.commons.models.AlarmSound
+import java.time.ZoneId
 import org.fossify.commons.R as CommonsR
 
 /**
@@ -86,10 +86,13 @@ class IntentHandlerActivity : SimpleActivity() {
         }
     }
 
-    private fun handleRequest(request: Intent) {
-        requests.add(request)
+    private fun handleRequest(incoming: Intent) {
         @Suppress("DEPRECATION") // the type is checked afterwards
-        val extras = RequestExtras { key -> request.extras?.get(key) }
+        val extras = RequestExtras { key -> incoming.extras?.get(key) }
+        // Kept while the app is in the background, for which the original could be too large.
+        val request = Intent(incoming.action, incoming.data?.let { "$URI_SCHEME:${incoming.dataId}".toUri() })
+            .putExtras(extras.toBundle())
+        requests.add(request)
         when (request.action) {
             AlarmClock.ACTION_SET_ALARM -> setAlarm(request, extras)
             AlarmClock.ACTION_SET_TIMER -> setTimer(request, extras)
@@ -141,7 +144,6 @@ class IntentHandlerActivity : SimpleActivity() {
             alarmController.setAlarmEnabled(same.id, true) { updated -> finishSaving(request, updated) }
         } else {
             alarm.oneShot = !alarm.isRecurring()
-            updateNonRecurringAlarmDay(alarm)
             alarmController.saveAlarm(alarm) { id -> finishSaving(request, id != -1) }
         }
     }
@@ -245,9 +247,10 @@ class IntentHandlerActivity : SimpleActivity() {
         val found = if (request.data != null) {
             AlarmsToDismiss(active.filter { it.id == request.dataId }, certain = true)
         } else {
-            val nextTrigger = alarmController.getNextScheduledTriggerMillis()
-            val nextIds = active.filter { it.isEnabled && getTimeOfNextAlarm(it)?.timeInMillis == nextTrigger }
-            findAlarmsToDismiss(active, extras, ringing.active, nextIds.mapTo(HashSet()) { it.id })
+            val now = System.currentTimeMillis()
+            val rings = active.filter { it.isEnabled }.associate { it.id to getNextRing(it, now, ZoneId.systemDefault()) }
+            val next = rings.values.filterNotNull().minOrNull()
+            findAlarmsToDismiss(active, extras, ringing.active, rings.filterValues { it != null && it == next }.keys)
         }
 
         fun dismiss(alarm: Alarm) {
@@ -282,7 +285,7 @@ class IntentHandlerActivity : SimpleActivity() {
 
     private fun snoozeAlarm(request: Intent, extras: RequestExtras) {
         AlarmService.ringing.value.active?.let { alarm ->
-            alarmController.snoozeAlarm(alarm.id, extras.snoozeMinutes ?: config.snoozeTime.coerceAtLeast(1))
+            alarmController.snoozeAlarm(alarm.id, extras.snoozeMinutes ?: config.snoozeMinutes)
         }
         done(request)
     }
