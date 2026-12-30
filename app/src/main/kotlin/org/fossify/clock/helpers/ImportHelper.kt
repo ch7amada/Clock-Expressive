@@ -53,7 +53,9 @@ class ImportHelper(
         val known = ArrayList<Timer>()
         timerHelper.getTimers(known::addAll)
         var insertedCount = 0
-        timers.filterNot { isTimerAlreadyInserted(it, known) }.forEach { timer ->
+        timers.forEach { timer ->
+            if (isTimerAlreadyInserted(timer, known)) return@forEach
+            known += timer
             timerHelper.insertOrUpdateTimer(timer) { id ->
                 if (id != -1L) insertedCount++
             }
