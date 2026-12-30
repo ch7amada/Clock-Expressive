@@ -33,6 +33,8 @@ import org.fossify.clock.extensions.getSelectedTimeZones
 import org.fossify.clock.models.AlarmEvent
 import org.fossify.clock.models.MyTimeZone
 import org.fossify.clock.ui.clock.ClockScreen
+import org.fossify.clock.ui.components.Deletion
+import org.fossify.clock.ui.components.UndoBar
 import org.fossify.clock.ui.theme.ClockTheme
 import org.greenrobot.eventbus.EventBus
 import org.greenrobot.eventbus.Subscribe
@@ -47,6 +49,7 @@ class ClockFragment : Fragment() {
     private var nextAlarm by mutableStateOf("")
     private var timeZones by mutableStateOf(emptyList<MyTimeZone>())
     private var selectedIds by mutableStateOf(emptySet<Int>())
+    private var deletion by mutableStateOf<Deletion?>(null)
     private var ticker: Job? = null
     private var alarmJob: Job? = null
     private var reloadOnResume = false
@@ -104,6 +107,7 @@ class ClockFragment : Fragment() {
                         onDelete = ::deleteSelectedZones,
                         onClearSelection = ::clearSelection,
                     )
+                    UndoBar(deletion, onDone = { deletion = null })
                 }
             }
         }
@@ -155,6 +159,7 @@ class ClockFragment : Fragment() {
         alarmJob?.cancel()
         alarmJob = null
         clearSelection()
+        deletion = null
         nextAlarm = ""
         super.onDestroyView()
     }
@@ -238,8 +243,14 @@ class ClockFragment : Fragment() {
 
     private fun deleteSelectedZones() {
         val config = context?.config ?: return
-        config.selectedTimeZones = config.selectedTimeZones - selectedIds.map(Int::toString).toSet()
+        val ids = selectedIds.map(Int::toString).toSet()
+        val text = timeZones.filter { it.id in selectedIds }.joinToString { it.title }
+        config.selectedTimeZones = config.selectedTimeZones - ids
         updateTimeZones()
+        deletion = Deletion(text) {
+            config.selectedTimeZones = config.selectedTimeZones + ids
+            updateTimeZones()
+        }
     }
 
     @Subscribe(threadMode = ThreadMode.MAIN)

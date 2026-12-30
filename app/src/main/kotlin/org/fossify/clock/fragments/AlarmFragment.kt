@@ -41,6 +41,8 @@ import org.fossify.clock.models.Alarm
 import org.fossify.clock.models.AlarmEvent
 import org.fossify.clock.ui.alarm.AlarmListItem
 import org.fossify.clock.ui.alarm.AlarmScreen
+import org.fossify.clock.ui.components.Deletion
+import org.fossify.clock.ui.components.UndoBar
 import org.fossify.clock.ui.dialogs.showFirstAlarmWarning
 import org.fossify.clock.ui.theme.ClockTheme
 import org.fossify.commons.extensions.getSelectedDaysString
@@ -59,6 +61,7 @@ class AlarmFragment : Fragment() {
     private var alarms: List<Alarm> = emptyList()
     private var rows by mutableStateOf<List<AlarmListItem>?>(null)
     private var selectedIds by mutableStateOf(emptySet<Int>())
+    private var deletion by mutableStateOf<Deletion?>(null)
     private var alarmLoad: Job? = null
     private var reloadOnResume = false
     private var currentEditAlarmDialog: EditAlarmDialog? = null
@@ -89,6 +92,7 @@ class AlarmFragment : Fragment() {
                     onDelete = ::deleteSelectedAlarms,
                     onClearSelection = ::clearSelection,
                 )
+                UndoBar(deletion, onDone = { deletion = null })
             }
         }
     }
@@ -110,6 +114,7 @@ class AlarmFragment : Fragment() {
 
     override fun onDestroyView() {
         clearSelection()
+        deletion = null
         super.onDestroyView()
     }
 
@@ -255,6 +260,7 @@ class AlarmFragment : Fragment() {
 
     private fun openEditAlarm(alarm: Alarm) {
         val activity = activity as? SimpleActivity ?: return
+        if (currentEditAlarmDialog != null) return
         currentEditAlarmDialog = EditAlarmDialog(
             activity = activity,
             alarm = alarm,
@@ -269,10 +275,28 @@ class AlarmFragment : Fragment() {
         val toDelete = alarms.filter { it.id in selectedIds }
         if (toDelete.isEmpty()) return
 
+        val times = rows.orEmpty().filter { it.id in selectedIds }.joinToString { it.time }
         alarmLoad?.cancel()
         publishAlarms(alarms.filterNot { it.id in selectedIds })
         clearSelection()
         activity.applicationContext.alarmController.deleteAlarms(toDelete, notifyUi = true)
+        deletion = Deletion(times) { restoreAlarms(toDelete) }
+    }
+
+    /** The alarms get new ids, everything else is as it was. */
+    private fun restoreAlarms(deleted: List<Alarm>) {
+        val context = context?.applicationContext ?: return
+        deleted.forEach { alarm ->
+            val restored = alarm.copy(id = 0)
+            if (!restored.isSnoozed()) updateNonRecurringAlarmDay(restored)
+            context.alarmController.saveAlarm(restored, showToasts = false) { id ->
+                if (id == -1) context.toast(CommonsR.string.unknown_error_occurred)
+                val order = context.config.alarmsCustomSorting.split(", ")
+                context.config.alarmsCustomSorting =
+                    order.joinToString { if (it == alarm.id.toString()) id.toString() else it }
+                setupAlarms()
+            }
+        }
     }
 
     private fun moveAlarm(fromId: Int, toId: Int) {
