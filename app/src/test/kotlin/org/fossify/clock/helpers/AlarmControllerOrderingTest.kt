@@ -1,6 +1,8 @@
 package org.fossify.clock.helpers
 
 import org.fossify.clock.models.Alarm
+import org.fossify.clock.services.RingingState
+import org.fossify.clock.services.mutableRinging
 import org.fossify.commons.helpers.EVERY_DAY_BIT
 import org.fossify.commons.helpers.FRIDAY_BIT
 import org.fossify.commons.helpers.SATURDAY_BIT
@@ -25,6 +27,7 @@ class AlarmControllerOrderingTest {
     @After
     fun tearDown() {
         executorsToClose.forEach { it.shutdownNow() }
+        mutableRinging.value = RingingState()
     }
 
     private fun sampleAlarm(
@@ -179,7 +182,9 @@ class AlarmControllerOrderingTest {
 
         override fun showRemainingTimeToast(toastRequest: Int, remainingMillis: Long) = Unit
 
-        override fun sendServiceAction(action: String, alarmId: Int) = Unit
+        override fun sendServiceAction(action: String, alarmId: Int) {
+            events.add("${action.substringAfterLast('.')}:$alarmId")
+        }
 
         override fun isRinging(alarmId: Int) = false
 
@@ -445,6 +450,25 @@ class AlarmControllerOrderingTest {
         assertNull(store.getAlarmWithId(5))
         assertNull(scheduler.scheduledAlarms[5])
         assertNull(scheduler.upcomingAlarm)
+    }
+
+    @Test
+    fun `switching off or deleting an alarm stops it if it rings`() {
+        val alarms = (1..3).map { sampleAlarm(id = it) }
+        val scheduler = FakeSchedulerGateway()
+        val (controller, executor) = newController(FakeAlarmStore(alarms), scheduler, { 1L }) { 2L }
+        fun stops() = scheduler.events.filter { it.startsWith("STOP_ALARM") }
+
+        mutableRinging.value = RingingState().start(alarms[0]).start(alarms[1])
+        controller.setAlarmEnabled(1, enabled = true)
+        controller.deleteAlarms(listOf(alarms[2]))
+        awaitIdle(executor)
+        assertEquals(emptyList<String>(), stops())
+
+        controller.setAlarmEnabled(1, enabled = false)
+        controller.deleteAlarms(listOf(alarms[1]))
+        awaitIdle(executor)
+        assertEquals(listOf("STOP_ALARM:1", "STOP_ALARM:2"), stops())
     }
 
     private companion object {

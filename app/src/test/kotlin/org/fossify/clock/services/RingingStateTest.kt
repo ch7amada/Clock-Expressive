@@ -4,6 +4,7 @@ import org.fossify.clock.models.Alarm
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
+import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.seconds
 
 class RingingStateTest {
@@ -122,6 +123,15 @@ class RingingStateTest {
         assertEquals(limit, ringing.timeout(limit))
         assertEquals(RingingState.MAX_SILENCE, ringing.silence(first.id).timeout(limit))
         assertEquals(limit, ringing.silence(first.id).resume(first.id).timeout(limit))
+    }
+
+    @Test
+    fun `a call neither uses up a short limit nor extends silence`() {
+        val ringing = RingingState().start(first)
+
+        assertEquals(RingingState.MIN_LIMIT_IN_CALL, ringing.timeout(10.seconds, inCall = true))
+        assertEquals(2.hours, ringing.timeout(2.hours, inCall = true))
+        assertEquals(RingingState.MAX_SILENCE, ringing.silence(first.id).timeout(10.seconds, inCall = true))
     }
 
     private fun alarm(id: Int) = Alarm(

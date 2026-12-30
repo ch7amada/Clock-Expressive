@@ -8,6 +8,7 @@ import org.fossify.clock.extensions.alarmController
 import org.fossify.clock.extensions.goAsync
 import org.fossify.clock.extensions.timerHelper
 import org.fossify.clock.helpers.RestoreAgent
+import org.fossify.clock.services.updateRunningTimers
 
 /**
  * Receiver responsible for rescheduling alarms and running timers in background.
@@ -23,6 +24,7 @@ class RescheduleAlarmsReceiver : BroadcastReceiver() {
         goAsync {
             context.alarmController.rescheduleEnabledAlarms(clockChanged)
             context.timerHelper.reconcile()
+            updateRunningTimers(context)
         }
     }
 }

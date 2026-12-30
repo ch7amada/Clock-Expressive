@@ -23,6 +23,13 @@ import org.fossify.commons.extensions.notificationManager
  */
 class AlarmNotificationHelper(private val context: Context) {
 
+    /** False if the user blocked the notification of ringing alarms, and with it the ringing screen. */
+    fun canShowActiveAlarm(): Boolean {
+        val manager = context.notificationManager
+        val importance = manager.getNotificationChannel(ALARM_NOTIFICATION_CHANNEL_ID)?.importance
+        return manager.areNotificationsEnabled() && importance != NotificationManager.IMPORTANCE_NONE
+    }
+
     /**
      * Builds and returns the active alarm notification to be shown in the foreground service.
      */

@@ -8,6 +8,7 @@ import kotlinx.coroutines.launch
 import org.fossify.clock.extensions.alarmController
 import org.fossify.clock.extensions.config
 import org.fossify.clock.helpers.ALARM_ID
+import org.fossify.clock.helpers.MAX_SNOOZE_MINUTES
 import org.fossify.clock.services.AlarmService
 import org.fossify.clock.ui.dialogs.showReminderDurationDialog
 import org.fossify.commons.helpers.MINUTE_SECONDS
@@ -40,7 +41,8 @@ class SnoozeReminderActivity : AppCompatActivity() {
         }
         alarmController.silenceAlarm(alarmId)
         showReminderDurationDialog(
-            curSeconds = config.snoozeTime * MINUTE_SECONDS,
+            curSeconds = config.snoozeMinutes * MINUTE_SECONDS,
+            maxSeconds = MAX_SNOOZE_MINUTES * MINUTE_SECONDS,
             cancelCallback = ::finishActivity,
         ) {
             config.snoozeTime = it / MINUTE_SECONDS

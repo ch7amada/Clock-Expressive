@@ -19,6 +19,7 @@ import org.fossify.clock.extensions.updateWidgets
 import org.fossify.clock.models.Alarm
 import org.fossify.clock.models.AlarmEvent
 import org.fossify.clock.services.AlarmService
+import org.fossify.clock.services.mutableRinging
 import org.fossify.commons.extensions.showErrorToast
 import org.greenrobot.eventbus.EventBus
 import java.time.ZoneId
@@ -374,6 +375,9 @@ class AlarmController internal constructor(
                 ToggleOutcome(updated = true, triggerTimeMillis = trigger)
             }
 
+            if (outcome.updated && !enabled) {
+                stopRinging(listOf(alarmId))
+            }
             if (outcome.updated) {
                 maybeShowToast(toastRequest, outcome.triggerTimeMillis)
                 scheduler.notifyObservers(updateWidgets = true, refreshUi = true)
@@ -497,6 +501,7 @@ class AlarmController internal constructor(
                     refreshUpcomingAlarmLocked()
                 }
             }
+            stopRinging(toDelete.map { it.id })
             scheduler.notifyObservers(updateWidgets = true, refreshUi = notifyUi)
         }
     }
@@ -609,6 +614,12 @@ class AlarmController internal constructor(
             }
 
             scheduler.notifyObservers(updateWidgets = true, refreshUi = true)
+        }
+    }
+
+    private fun stopRinging(alarmIds: List<Int>) {
+        mutableRinging.value.alarms.filter { it.id in alarmIds }.forEach {
+            scheduler.sendServiceAction(AlarmService.ACTION_STOP_ALARM, it.id)
         }
     }
 

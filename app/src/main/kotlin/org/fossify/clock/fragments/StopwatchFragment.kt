@@ -20,13 +20,11 @@ import org.fossify.clock.activities.SimpleActivity
 import org.fossify.clock.extensions.config
 import org.fossify.clock.helpers.Stopwatch
 import org.fossify.clock.models.Lap
-import org.fossify.clock.ui.dialogs.showPermissionExplanation
 import org.fossify.clock.ui.stopwatch.StopwatchLap
 import org.fossify.clock.ui.stopwatch.StopwatchScreen
 import org.fossify.clock.ui.stopwatch.StopwatchUiState
 import org.fossify.clock.ui.theme.ClockTheme
 import org.fossify.commons.extensions.flipBit
-import org.fossify.commons.extensions.openNotificationSettings
 import org.fossify.commons.helpers.SORT_DESCENDING
 
 class StopwatchFragment : Fragment() {
@@ -84,16 +82,11 @@ class StopwatchFragment : Fragment() {
 
     private fun togglePlayPause() {
         val activity = activity as? SimpleActivity ?: return
-        activity.handleNotificationPermission { granted ->
-            if (granted) {
-                Stopwatch.toggle()
-            } else {
-                showPermissionExplanation(
-                    activity,
-                    org.fossify.commons.R.string.allow_notifications_reminders,
-                    activity::openNotificationSettings,
-                )
-            }
+        if (Stopwatch.state == Stopwatch.State.RUNNING) {
+            Stopwatch.toggle()
+        } else {
+            // Only wanted for the notification in the background. The stopwatch works without it.
+            activity.handleNotificationPermission { Stopwatch.toggle() }
         }
     }
 
