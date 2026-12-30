@@ -1,73 +1,61 @@
 package org.fossify.clock.helpers
 
 import android.os.SystemClock
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.isActive
-import kotlinx.coroutines.launch
 import org.fossify.clock.models.Lap
 import java.util.concurrent.CopyOnWriteArraySet
 
-private const val UPDATE_INTERVAL_MS = 100L
-
+/**
+ * The stopwatch only keeps the moments it was started at. Whoever shows a time reads [totalTime] and [lapTime] as
+ * often as needed, so a running stopwatch does no work by itself.
+ */
 object Stopwatch {
+    internal var now: () -> Long = SystemClock::elapsedRealtime // replaced in tests
     private var startTime = 0L
     private var accumulatedTime = 0L
     private var lapStartTime = 0L
     private var accumulatedLapTime = 0L
     private var currentLap = 1
 
-    private val updateListeners = CopyOnWriteArraySet<UpdateListener>()
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    private var updateJob: Job? = null
+    private val stateListeners = CopyOnWriteArraySet<StateListener>()
 
     val laps = ArrayList<Lap>()
     var state = State.STOPPED
         private set(value) {
             field = value
-            updateListeners.forEach {
+            stateListeners.forEach {
                 it.onStateChanged(value)
             }
         }
 
+    val totalTime get() = accumulatedTime + if (state == State.RUNNING) now() - startTime else 0
+
+    val lapTime get() = accumulatedLapTime + if (state == State.RUNNING) now() - lapStartTime else 0
+
     fun reset() {
-        cancelUpdateJob()
-        state = State.STOPPED
         accumulatedTime = 0L
-        lapStartTime = 0L
         accumulatedLapTime = 0L
         currentLap = 1
         laps.clear()
-        notifyListeners(totalTime = 0, lapTime = 0, useLongerMSFormat = false)
+        state = State.STOPPED
     }
 
     fun toggle() {
-        val now = SystemClock.elapsedRealtime()
+        val now = now()
         if (state != State.RUNNING) {
-            state = State.RUNNING
             startTime = now
             lapStartTime = now
-            startUpdateJob()
+            state = State.RUNNING
         } else {
-            state = State.PAUSED
-            cancelUpdateJob()
             accumulatedTime += now - startTime
             accumulatedLapTime += now - lapStartTime
-            notifyListeners(
-                totalTime = accumulatedTime,
-                lapTime = accumulatedLapTime,
-                useLongerMSFormat = true
-            )
+            state = State.PAUSED
         }
     }
 
     fun lap() {
         if (state != State.RUNNING) return
 
-        val now = SystemClock.elapsedRealtime()
+        val now = now()
         val lapDuration = accumulatedLapTime + (now - lapStartTime)
         val totalDuration = accumulatedTime + (now - startTime)
 
@@ -78,69 +66,17 @@ object Stopwatch {
     }
 
     /**
-     * Add a update listener to the stopwatch. The listener gets the current state
-     * immediately after adding. To avoid memory leaks the listener should be removed
-     * from the stopwatch.
-     * @param updateListener the listener
+     * Adds a listener, which gets the current state immediately. To avoid memory leaks it should be removed again.
      */
-    fun addUpdateListener(updateListener: UpdateListener) {
-        updateListeners.add(updateListener)
-        val totalDuration: Long
-        val lapDuration: Long
-        if (state == State.RUNNING) {
-            val now = SystemClock.elapsedRealtime()
-            totalDuration = accumulatedTime + (now - startTime)
-            lapDuration = accumulatedLapTime + (now - lapStartTime)
-        } else {
-            totalDuration = accumulatedTime
-            lapDuration = accumulatedLapTime
-        }
-
-        updateListener.onUpdate(
-            totalTime = totalDuration,
-            lapTime = lapDuration,
-            useLongerMSFormat = state != State.STOPPED
-        )
-        updateListener.onStateChanged(state)
+    fun addStateListener(listener: StateListener) {
+        stateListeners.add(listener)
+        listener.onStateChanged(state)
     }
 
-    /**
-     * Remove the listener from the stopwatch
-     * @param updateListener the listener
-     */
-    fun removeUpdateListener(updateListener: UpdateListener) {
-        updateListeners.remove(updateListener)
+    fun removeStateListener(listener: StateListener) {
+        stateListeners.remove(listener)
     }
 
-    private fun startUpdateJob() {
-        updateJob?.cancel()
-        updateJob = scope.launch {
-            while (isActive && state == State.RUNNING) {
-                val now = SystemClock.elapsedRealtime()
-                notifyListeners(
-                    totalTime = accumulatedTime + (now - startTime),
-                    lapTime = accumulatedLapTime + (now - lapStartTime),
-                    useLongerMSFormat = false
-                )
-                delay(UPDATE_INTERVAL_MS)
-            }
-        }
-    }
-
-    private fun cancelUpdateJob() {
-        updateJob?.cancel()
-        updateJob = null
-    }
-
-    private fun notifyListeners(totalTime: Long, lapTime: Long, useLongerMSFormat: Boolean) {
-        updateListeners.forEach {
-            it.onUpdate(
-                totalTime = totalTime,
-                lapTime = lapTime,
-                useLongerMSFormat = useLongerMSFormat
-            )
-        }
-    }
 
     enum class State {
         RUNNING,
@@ -148,8 +84,7 @@ object Stopwatch {
         STOPPED
     }
 
-    interface UpdateListener {
-        fun onUpdate(totalTime: Long, lapTime: Long, useLongerMSFormat: Boolean)
+    fun interface StateListener {
         fun onStateChanged(state: State)
     }
 }

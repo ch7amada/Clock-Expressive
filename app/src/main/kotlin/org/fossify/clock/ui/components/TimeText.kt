@@ -3,13 +3,23 @@ package org.fossify.clock.ui.components
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.layout.AlignmentLine
 import androidx.compose.ui.layout.FirstBaseline
 import androidx.compose.ui.layout.LastBaseline
+import androidx.compose.ui.layout.Measurable
+import androidx.compose.ui.layout.MeasureResult
+import androidx.compose.ui.layout.MeasureScope
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.node.LayoutModifierNode
+import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
@@ -21,8 +31,8 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.em
-import org.fossify.clock.ui.theme.tabular
 import kotlin.math.roundToInt
+import org.fossify.clock.ui.theme.tabular
 
 private const val DIGIT_ASCENT = 0.78f
 private const val DIGIT_DESCENT = 0.06f
@@ -48,22 +58,40 @@ private fun Modifier.trimToDigits(fontSize: TextUnit): Modifier = layout { measu
  * Lays the content out at its natural size and scales it down only when it does not fit.
  * Unlike auto-sized text, a ticking value is laid out once per change instead of once per size tried.
  */
-internal fun Modifier.scaleToFit(): Modifier = layout { measurable, constraints ->
-    val placeable = measurable.measure(Constraints())
-    val scale = minOf(
-        1f,
-        constraints.maxWidth.toFloat() / placeable.width.coerceAtLeast(1),
-        constraints.maxHeight.toFloat() / placeable.height.coerceAtLeast(1),
-    )
-    fun scaled(value: Int) = (value * scale).roundToInt()
-    val lines = listOf<AlignmentLine>(FirstBaseline, LastBaseline)
-        .filter { placeable[it] >= 0 }
-        .associateWith { scaled(placeable[it]) }
-    layout(scaled(placeable.width), scaled(placeable.height), lines) {
-        placeable.placeWithLayer(0, 0) {
-            scaleX = scale
-            scaleY = scale
-            transformOrigin = TransformOrigin(0f, 0f)
+internal fun Modifier.scaleToFit(): Modifier = this then ScaleToFitElement
+
+private data object ScaleToFitElement : ModifierNodeElement<ScaleToFitNode>() {
+    override fun create() = ScaleToFitNode()
+    override fun update(node: ScaleToFitNode) = Unit
+    override fun InspectorInfo.inspectableProperties() {
+        name = "scaleToFit"
+    }
+}
+
+private class ScaleToFitNode : Modifier.Node(), LayoutModifierNode {
+    private var scale by mutableFloatStateOf(1f)
+
+    // One instance for all placements: a new one would redraw the layer, and with it a second frame, on every tick.
+    private val layer: GraphicsLayerScope.() -> Unit = {
+        scaleX = scale
+        scaleY = scale
+        transformOrigin = TransformOrigin(0f, 0f)
+    }
+
+    override fun MeasureScope.measure(measurable: Measurable, constraints: Constraints): MeasureResult {
+        val placeable = measurable.measure(Constraints())
+        val fit = minOf(
+            1f,
+            constraints.maxWidth.toFloat() / placeable.width.coerceAtLeast(1),
+            constraints.maxHeight.toFloat() / placeable.height.coerceAtLeast(1),
+        )
+        scale = fit
+        fun scaled(value: Int) = (value * fit).roundToInt()
+        val lines = listOf<AlignmentLine>(FirstBaseline, LastBaseline)
+            .filter { placeable[it] >= 0 }
+            .associateWith { scaled(placeable[it]) }
+        return layout(scaled(placeable.width), scaled(placeable.height), lines) {
+            placeable.placeWithLayer(0, 0, layerBlock = layer)
         }
     }
 }

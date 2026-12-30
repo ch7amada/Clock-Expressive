@@ -12,6 +12,7 @@ import org.fossify.clock.extensions.getClosestEnabledAlarmStringSync
 import org.fossify.clock.extensions.getOpenAlarmTabIntent
 import org.fossify.clock.extensions.getSkipUpcomingAlarmPendingIntent
 import org.fossify.clock.extensions.goAsync
+import org.fossify.clock.extensions.timerHelper
 import org.fossify.clock.helpers.ALARM_ID
 import org.fossify.clock.helpers.UPCOMING_ALARM_CHANNEL_ID
 import org.fossify.clock.helpers.UPCOMING_ALARM_NOTIFICATION_ID
@@ -31,6 +32,8 @@ class UpcomingAlarmReceiver : BroadcastReceiver() {
 
         goAsync {
             showUpcomingAlarmNotification(context, alarmId)
+            // On old versions this alarm can delay the one of a timer, see needsAlarmClock.
+            context.timerHelper.reconcile()
         }
     }
 
