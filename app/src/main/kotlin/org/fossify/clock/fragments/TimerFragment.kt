@@ -50,6 +50,8 @@ import org.fossify.commons.R as CommonsR
 class TimerFragment : Fragment() {
     private var timers = emptyList<Timer>()
     private var rows by mutableStateOf<List<TimerListItem>?>(null)
+    private val times = mutableStateMapOf<Int, String>()
+    private val progress = mutableStateMapOf<Int, Float?>()
     private var selectedIds by mutableStateOf(emptySet<Int>())
     private var timerIdToScrollTo by mutableStateOf<Int?>(null)
     private var animatePlacement by mutableStateOf(true)
@@ -84,6 +86,8 @@ class TimerFragment : Fragment() {
             ClockTheme {
                 TimerScreen(
                     timers = rows,
+                    time = { times[it].orEmpty() },
+                    progress = { progress[it] },
                     pendingResetIds = pendingResets.keys.toSet(),
                     selectedIds = selectedIds,
                     timerIdToScrollTo = timerIdToScrollTo,
@@ -203,21 +207,20 @@ class TimerFragment : Fragment() {
                 is TimerState.Paused -> state.tick.getFormattedDuration()
                 is TimerState.Running -> state.tick.getFormattedDuration()
             }
-            val progress = when (val state = timer.state) {
+            val id = checkNotNull(timer.id)
+            times[id] = time
+            progress[id] = when (val state = timer.state) {
                 is TimerState.Running -> remainingProgress(state.tick, state.duration)
                 is TimerState.Paused -> remainingProgress(state.tick, state.duration)
                 is TimerState.Finished -> 0f
                 is TimerState.Idle -> null
             }
             TimerListItem(
-                id = checkNotNull(timer.id),
-                time = time,
+                id = id,
                 label = timer.label,
                 running = timer.state is TimerState.Running,
                 paused = timer.state is TimerState.Paused,
                 finished = timer.state is TimerState.Finished,
-                canReset = timer.state !is TimerState.Idle,
-                progress = progress,
             )
         }
     }

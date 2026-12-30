@@ -17,6 +17,8 @@
     <string name="stopwatch_reset">Reset</string>
     <string name="stopwatch_lap_time">Lap time</string>
     <string name="stopwatch_total_time">Total time</string>
+    <string name="fastest_lap">Fastest lap</string>
+    <string name="slowest_lap">Slowest lap</string>
     <string name="stopwatch_stopped">Stopwatch has been stopped</string>
     <string name="timer_stopped">Timer has been stopped</string>
     <string name="max_reminder_duration">Max reminder duration</string>
@@ -73,7 +75,7 @@
 
     <!-- FAQ -->
     <string name="faq_1_title">How can I change lap sorting at the stopwatch tab?</string>
-    <string name="faq_1_text">Just click on any of the columns, that will make the laps be sorted by the given column. With additional clicks you can toggle between ascending and descending sorting.</string>
+    <string name="faq_1_text">Just click on any of the column titles, that will make the laps be sorted by the given column. With additional clicks you can toggle between ascending and descending sorting.</string>
     <!--
         Haven't found some strings? There's more at
         https://github.com/FossifyOrg/Commons/tree/master/commons/src/main/res

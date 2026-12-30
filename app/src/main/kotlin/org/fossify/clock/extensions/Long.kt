@@ -17,21 +17,10 @@ fun Long.formatStopwatchTime(useLongerMSFormat: Boolean): String {
         ms /= 100
     }
 
-    return when {
-        hours > 0 -> {
-            val format = "%02d:%02d:%02d.$MSFormat"
-            String.format(format, hours, minutes, seconds, ms)
-        }
-
-        minutes > 0 -> {
-            val format = "%02d:%02d.$MSFormat"
-            String.format(format, minutes, seconds, ms)
-        }
-
-        else -> {
-            val format = "%d.$MSFormat"
-            String.format(format, seconds, ms)
-        }
+    return if (hours > 0) {
+        String.format(Locale.getDefault(), "%02d:%02d:%02d.$MSFormat", hours, minutes, seconds, ms)
+    } else {
+        String.format(Locale.getDefault(), "%02d:%02d.$MSFormat", minutes, seconds, ms)
     }
 }
 

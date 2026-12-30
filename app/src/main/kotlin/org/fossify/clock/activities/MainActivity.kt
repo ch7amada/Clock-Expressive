@@ -11,74 +11,53 @@ import android.os.Looper
 import android.view.ViewTreeObserver
 import android.view.WindowManager
 import androidx.activity.compose.setContent
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkHorizontally
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.border
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
-import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.only
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBars
-import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.text.TextAutoSize
-
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.FloatingToolbarDefaults
-import androidx.compose.material3.HorizontalFloatingToolbar
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationItemIconPosition
-
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.ShortNavigationBar
-import androidx.compose.material3.ShortNavigationBarArrangement
 import androidx.compose.material3.ShortNavigationBarItem
-import androidx.compose.material3.ShortNavigationBarItemDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.DpOffset
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.FragmentManager
 import androidx.fragment.app.commitNow
@@ -113,6 +92,11 @@ import org.fossify.clock.helpers.TAB_TIMER
 import org.fossify.clock.helpers.TAB_TIMER_INDEX
 import org.fossify.clock.helpers.TIMER_ID
 import org.fossify.clock.helpers.TOGGLE_STOPWATCH
+import org.fossify.clock.ui.components.ClockTopBar
+import org.fossify.clock.ui.components.ListSelection
+import org.fossify.clock.ui.components.LocalListSelection
+import org.fossify.clock.ui.components.SelectionBar
+import org.fossify.clock.ui.components.scaleToFit
 import org.fossify.clock.ui.theme.ClockTheme
 import org.fossify.commons.extensions.appLaunched
 import org.fossify.commons.extensions.applyColorFilter
@@ -268,85 +252,91 @@ class MainActivity : SimpleActivity() {
         LaunchedEffect(pagerState.settledPage) {
             deliverTabRequest()
         }
+        val configuration = LocalConfiguration.current
+        val useRail = configuration.screenWidthDp >= 600 ||
+            configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+        val selections = remember { List(TABS_COUNT) { mutableStateOf<ListSelection?>(null) } }
+        val selectTab: (Int) -> Unit = { page ->
+            if (page != pagerState.currentPage || pagerState.isScrollInProgress) {
+                scope.launch { pagerState.animateScrollToPage(page) }
+            }
+        }
         Surface(color = MaterialTheme.colorScheme.surface) {
-            Column(Modifier.fillMaxSize()) {
-                MainHeader()
-                HorizontalPager(
-                    state = pagerState,
-                    modifier = Modifier.weight(1f),
-                    beyondViewportPageCount = if (mountAllTabs) TABS_COUNT - 1 else 0,
-                    // AndroidFragment derives its container ID from the composition key.
-                    key = { MainTab.entries[it].name },
-                ) { page ->
-                    val maxLifecycle = if (page == selectedTab) Lifecycle.State.RESUMED else Lifecycle.State.STARTED
-                    val modifier = Modifier.fillMaxSize()
-                    when (page) {
-                        TAB_CLOCK_INDEX -> AndroidFragment<ClockFragment>(modifier, maxLifecycle = maxLifecycle)
-                        TAB_ALARM_INDEX -> AndroidFragment<AlarmFragment>(modifier, maxLifecycle = maxLifecycle)
-                        TAB_STOPWATCH_INDEX -> AndroidFragment<StopwatchFragment>(
-                            modifier, maxLifecycle = maxLifecycle, onUpdate = { deliverTabRequest() },
-                        )
-                        TAB_TIMER_INDEX -> AndroidFragment<TimerFragment>(
-                            modifier, maxLifecycle = maxLifecycle, onUpdate = { deliverTabRequest() },
-                        )
+            Row(Modifier.fillMaxSize()) {
+                if (useRail) MainNavigationRail(selectTab)
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .then(
+                            // The host is already padded for a navigation bar on the side.
+                            if (useRail) {
+                                Modifier.windowInsetsPadding(
+                                    WindowInsets.navigationBars.only(WindowInsetsSides.Bottom),
+                                )
+                            } else {
+                                Modifier
+                            },
+                        ),
+                ) {
+                    MainHeader(selections[pagerState.targetPage].value, horizontalPadding = if (useRail) 8.dp else 0.dp)
+                    HorizontalPager(
+                        state = pagerState,
+                        modifier = Modifier.weight(1f),
+                        beyondViewportPageCount = if (mountAllTabs) TABS_COUNT - 1 else 0,
+                        // AndroidFragment derives its container ID from the composition key.
+                        key = { MainTab.entries[it].name },
+                    ) { page ->
+                        val maxLifecycle = if (page == selectedTab) Lifecycle.State.RESUMED else Lifecycle.State.STARTED
+                        val modifier = Modifier.fillMaxSize()
+                        CompositionLocalProvider(LocalListSelection provides selections[page]) {
+                            when (page) {
+                                TAB_CLOCK_INDEX -> AndroidFragment<ClockFragment>(modifier, maxLifecycle = maxLifecycle)
+                                TAB_ALARM_INDEX -> AndroidFragment<AlarmFragment>(modifier, maxLifecycle = maxLifecycle)
+                                TAB_STOPWATCH_INDEX -> AndroidFragment<StopwatchFragment>(
+                                    modifier, maxLifecycle = maxLifecycle, onUpdate = { deliverTabRequest() },
+                                )
+                                TAB_TIMER_INDEX -> AndroidFragment<TimerFragment>(
+                                    modifier, maxLifecycle = maxLifecycle, onUpdate = { deliverTabRequest() },
+                                )
+                            }
+                        }
                     }
-                }
-                MainNavigation { page ->
-                    if (page != pagerState.currentPage || pagerState.isScrollInProgress) {
-                        scope.launch { pagerState.animateScrollToPage(page) }
-                    }
+                    if (!useRail) MainNavigationBar(selectTab)
                 }
             }
         }
     }
 
     @Composable
-    private fun MainHeader() {
-        val tab = MainTab.entries[pagerState.targetPage]
-        val hasSort = tab == MainTab.ALARM || tab == MainTab.TIMER
-        val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+    private fun MainHeader(selection: ListSelection?, horizontalPadding: Dp) {
         val motion = MaterialTheme.motionScheme
-        val colors = MaterialTheme.colorScheme
-        val headerInsets = WindowInsets.statusBars.union(WindowInsets.displayCutout)
-            .union(WindowInsets.navigationBars.only(WindowInsetsSides.Horizontal))
-            .only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)
-
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .windowInsetsPadding(headerInsets)
-                .padding(start = 24.dp, end = 24.dp, bottom = if (landscape) 2.dp else 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.End,
-        ) {
-            HorizontalFloatingToolbar(
-                expanded = true,
-                colors = FloatingToolbarDefaults.standardFloatingToolbarColors(
-                    toolbarContainerColor = colors.surfaceContainerHigh,
-                    toolbarContentColor = colors.onSurface,
-                ),
-                contentPadding = PaddingValues(horizontal = 4.dp),
-                shape = CircleShape,
-                expandedShadowElevation = 2.dp,
-                collapsedShadowElevation = 2.dp,
-                leadingContent = {
-                    AnimatedVisibility(
-                        visible = hasSort,
-                        enter = expandHorizontally(motion.fastSpatialSpec(), expandFrom = Alignment.End) +
-                            fadeIn(motion.fastEffectsSpec()),
-                        exit = shrinkHorizontally(motion.fastSpatialSpec(), shrinkTowards = Alignment.End) +
-                            fadeOut(motion.fastEffectsSpec()),
-                    ) {
-                        IconButton(onClick = ::showSortDialog, enabled = hasSort) {
-                            Icon(
-                                painter = painterResource(org.fossify.commons.R.drawable.ic_sort_vector),
-                                contentDescription = stringResource(org.fossify.commons.R.string.sort_by),
-                            )
+        AnimatedContent(
+            targetState = selection,
+            transitionSpec = {
+                fadeIn(motion.fastEffectsSpec()) togetherWith fadeOut(motion.fastEffectsSpec())
+            },
+            contentKey = { it != null },
+            label = "Header",
+        ) { current ->
+            if (current != null) {
+                SelectionBar(current, horizontalPadding)
+            } else {
+                val tab = MainTab.entries[pagerState.targetPage]
+                ClockTopBar(
+                    title = tab.label,
+                    horizontalPadding = horizontalPadding,
+                    actions = {
+                        if (tab == MainTab.ALARM || tab == MainTab.TIMER) {
+                            IconButton(onClick = ::showSortDialog) {
+                                Icon(
+                                    painter = painterResource(org.fossify.commons.R.drawable.ic_sort_vector),
+                                    contentDescription = stringResource(org.fossify.commons.R.string.sort_by),
+                                )
+                            }
                         }
-                    }
-                },
-            ) {
-                MainOverflowMenu()
+                        MainOverflowMenu()
+                    },
+                )
             }
         }
     }
@@ -364,16 +354,9 @@ class MainActivity : SimpleActivity() {
             DropdownMenu(
                 expanded = expanded,
                 onDismissRequest = { expanded = false },
-                modifier = Modifier.widthIn(min = 200.dp),
-                offset = DpOffset(0.dp, 12.dp),
-                shape = MaterialTheme.shapes.extraLarge,
-                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                shape = MaterialTheme.shapes.large,
             ) {
-                val itemModifier = Modifier.heightIn(min = 56.dp)
-                val itemPadding = PaddingValues(horizontal = 20.dp)
                 DropdownMenuItem(
-                    modifier = itemModifier,
-                    contentPadding = itemPadding,
                     leadingIcon = {
                         Icon(
                             painter = painterResource(org.fossify.commons.R.drawable.ic_settings_cog_vector),
@@ -387,8 +370,6 @@ class MainActivity : SimpleActivity() {
                     },
                 )
                 DropdownMenuItem(
-                    modifier = itemModifier,
-                    contentPadding = itemPadding,
                     leadingIcon = {
                         Icon(
                             painter = painterResource(org.fossify.commons.R.drawable.ic_info_vector),
@@ -403,8 +384,6 @@ class MainActivity : SimpleActivity() {
                 )
                 if (resources.getBoolean(org.fossify.commons.R.bool.is_google_play_build)) {
                     DropdownMenuItem(
-                        modifier = itemModifier,
-                        contentPadding = itemPadding,
                         leadingIcon = {
                             Icon(
                                 painter = painterResource(org.fossify.commons.R.drawable.ic_apps_vector),
@@ -430,69 +409,35 @@ class MainActivity : SimpleActivity() {
     }
 
     @Composable
-    private fun MainNavigation(onTabClick: (Int) -> Unit) {
-        val colors = MaterialTheme.colorScheme
-        val configuration = LocalConfiguration.current
-        val landscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
-        val largeText = LocalDensity.current.fontScale > 1.3f
-        val dockShape = CircleShape
-        val bottomInsets = WindowInsets.navigationBars.union(WindowInsets.ime)
-            .union(WindowInsets.displayCutout).only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal)
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .windowInsetsPadding(bottomInsets)
-                .padding(
-                    horizontal = if (largeText || configuration.screenWidthDp < 360) 8.dp else 24.dp,
-                    vertical = if (landscape) 4.dp else 12.dp,
-                ),
-            contentAlignment = Alignment.Center,
-        ) {
-            val activeTab = pagerState.targetPage
-            ShortNavigationBar(
-                modifier = Modifier
-                    .widthIn(max = if (landscape && largeText) 720.dp else 560.dp)
-                    .fillMaxWidth()
-                    .shadow(6.dp, dockShape)
-                    .clip(dockShape)
-                    .border(BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.24f)), dockShape)
-                    // Keep the width bounded without passing a full-width minimum to each item.
-                    .wrapContentWidth(),
-                containerColor = colors.surfaceContainerHighest,
-                contentColor = colors.onSurface,
-                windowInsets = WindowInsets(0),
-                arrangement = ShortNavigationBarArrangement.EqualWeight,
+    private fun MainNavigationBar(onTabClick: (Int) -> Unit) {
+        ShortNavigationBar {
+            MainTab.entries.forEachIndexed { index, tab ->
+                val selected = index == pagerState.targetPage
+                ShortNavigationBarItem(
+                    selected = selected,
+                    onClick = { onTabClick(index) },
+                    icon = { TabIcon(tab, selected) },
+                    label = { TabLabel(tab) },
+                )
+            }
+        }
+    }
+
+    @Composable
+    private fun MainNavigationRail(onTabClick: (Int) -> Unit) {
+        // The host is already padded for side navigation bars and cutouts.
+        NavigationRail(windowInsets = WindowInsets.systemBars.only(WindowInsetsSides.Vertical)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 MainTab.entries.forEachIndexed { index, tab ->
-                    val selected = index == activeTab
-                    val (containerColor, contentColor) = tabAccent(tab)
-                    ShortNavigationBarItem(
+                    val selected = index == pagerState.targetPage
+                    NavigationRailItem(
                         selected = selected,
                         onClick = { onTabClick(index) },
-                        icon = {
-                            Icon(
-                                painter = painterResource(if (selected) tab.filledIcon else tab.outlineIcon),
-                                contentDescription = null,
-                            )
-                        },
-                        label = {
-                            Text(
-                                text = stringResource(tab.label),
-                                textAlign = TextAlign.Center,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                autoSize = TextAutoSize.StepBased(minFontSize = 9.sp, maxFontSize = 12.sp),
-                            )
-                        },
-                        iconPosition = if (landscape) NavigationItemIconPosition.Start else NavigationItemIconPosition.Top,
-                        colors = ShortNavigationBarItemDefaults.colors(
-                            selectedIconColor = contentColor,
-                            selectedTextColorTopIconPosition = colors.onSurface,
-                            selectedTextColorStartIconPosition = contentColor,
-                            selectedIndicatorColor = containerColor,
-                            unselectedIconColor = colors.onSurfaceVariant,
-                            unselectedTextColor = colors.onSurfaceVariant,
-                        ),
+                        icon = { TabIcon(tab, selected) },
+                        label = { TabLabel(tab, Modifier.widthIn(max = 72.dp)) },
                     )
                 }
             }
@@ -500,13 +445,21 @@ class MainActivity : SimpleActivity() {
     }
 
     @Composable
-    private fun tabAccent(tab: MainTab) = with(MaterialTheme.colorScheme) {
-        when (tab) {
-            MainTab.CLOCK -> primary to onPrimary
-            MainTab.ALARM -> secondary to onSecondary
-            MainTab.STOPWATCH -> secondary to onSecondary
-            MainTab.TIMER -> tertiary to onTertiary
-        }
+    private fun TabIcon(tab: MainTab, selected: Boolean) {
+        Icon(painterResource(if (selected) tab.filledIcon else tab.outlineIcon), contentDescription = null)
+    }
+
+    @Composable
+    private fun TabLabel(tab: MainTab, modifier: Modifier = Modifier) {
+        val style = LocalTextStyle.current
+        val cappedScale = (1.3f / LocalDensity.current.fontScale).coerceAtMost(1f)
+        Text(
+            text = stringResource(tab.label),
+            modifier = modifier.scaleToFit(),
+            fontSize = style.fontSize * cappedScale,
+            maxLines = 1,
+            softWrap = false,
+        )
     }
 
     override fun onNewIntent(intent: Intent) {

@@ -5,6 +5,7 @@ import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.ComposeView
@@ -13,7 +14,6 @@ import androidx.fragment.app.Fragment
 import org.fossify.clock.R
 import org.fossify.clock.activities.SimpleActivity
 import org.fossify.clock.extensions.config
-import org.fossify.clock.helpers.STOPWATCH_LIVE_LAP_ID
 import org.fossify.clock.helpers.Stopwatch
 import org.fossify.clock.models.Lap
 import org.fossify.clock.ui.dialogs.showPermissionExplanation
@@ -27,7 +27,8 @@ import org.fossify.commons.helpers.SORT_DESCENDING
 
 class StopwatchFragment : Fragment() {
     private var uiState by mutableStateOf(StopwatchUiState())
-    private var latestLapTime = 0L
+    private var totalTime by mutableLongStateOf(0L)
+    private var currentLapTime by mutableLongStateOf(0L)
 
     override fun onCreateView(
         inflater: LayoutInflater,
@@ -40,6 +41,8 @@ class StopwatchFragment : Fragment() {
             ClockTheme {
                 StopwatchScreen(
                     state = uiState,
+                    totalTime = { totalTime },
+                    currentLapTime = { currentLapTime },
                     onToggle = ::togglePlayPause,
                     onReset = Stopwatch::reset,
                     onLap = ::recordLap,
@@ -90,9 +93,9 @@ class StopwatchFragment : Fragment() {
     private fun recordLap() {
         if (Stopwatch.state != Stopwatch.State.RUNNING) return
         Stopwatch.lap()
-        latestLapTime = 0
-        val totalTime = Stopwatch.laps.first().totalTime
-        publishSnapshot(totalTime)
+        currentLapTime = 0
+        totalTime = Stopwatch.laps.first().totalTime
+        publishState()
     }
 
     private fun changeSorting(column: Int) {
@@ -103,39 +106,24 @@ class StopwatchFragment : Fragment() {
         }
         Lap.sorting = sorting
         requireContext().config.stopwatchLapsSort = sorting
-        publishSnapshot()
+        publishState()
     }
 
-    private fun publishSnapshot(
-        totalTime: Long = uiState.totalTime,
-        useLongerMSFormat: Boolean = uiState.useLongerMSFormat,
-    ) {
-        val state = Stopwatch.state
-        val recordedLaps = Stopwatch.laps
-        val laps = if (state == Stopwatch.State.STOPPED || recordedLaps.isEmpty()) {
-            emptyList()
-        } else {
-            val live = Lap(STOPWATCH_LIVE_LAP_ID, latestLapTime, totalTime)
-            (recordedLaps + live).sorted().map { lap ->
-                StopwatchLap(
-                    id = lap.id,
-                    number = if (lap === live) recordedLaps.size + 1 else lap.id,
-                    lapTime = lap.lapTime,
-                    totalTime = lap.totalTime,
-                )
-            }
-        }
-        uiState = StopwatchUiState(state, totalTime, useLongerMSFormat, Lap.sorting, laps)
+    private fun publishState(status: Stopwatch.State = Stopwatch.state) {
+        val laps = if (status == Stopwatch.State.STOPPED) emptyList() else Stopwatch.laps.sorted()
+        uiState = StopwatchUiState(
+            status = status,
+            sorting = Lap.sorting,
+            laps = laps.map { StopwatchLap(it.id, it.lapTime, it.totalTime) },
+        )
     }
 
     private val updateListener = object : Stopwatch.UpdateListener {
         override fun onUpdate(totalTime: Long, lapTime: Long, useLongerMSFormat: Boolean) {
-            latestLapTime = lapTime
-            publishSnapshot(totalTime, useLongerMSFormat)
+            this@StopwatchFragment.totalTime = totalTime
+            currentLapTime = lapTime
         }
 
-        override fun onStateChanged(state: Stopwatch.State) {
-            uiState = uiState.copy(status = state)
-        }
+        override fun onStateChanged(state: Stopwatch.State) = publishState(state)
     }
 }
