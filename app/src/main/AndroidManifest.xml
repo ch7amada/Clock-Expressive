@@ -207,19 +207,6 @@
                 android:resource="@xml/widget_analogue_clock_info" />
         </receiver>
 
-        <receiver
-            android:name=".receivers.UpdateWidgetReceiver"
-            android:exported="true">
-
-            <intent-filter>
-                <action android:name="android.intent.action.TIME_SET" />
-                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
-                <action android:name="android.app.action.NEXT_ALARM_CLOCK_CHANGED" />
-                <action android:name="android.intent.action.UI_MODE_CHANGED" />
-                <action android:name="android.intent.action.WALLPAPER_CHANGED" />
-            </intent-filter>
-        </receiver>
-
         <activity-alias
             android:name=".activities.SplashActivity.Red"
             android:enabled="false"

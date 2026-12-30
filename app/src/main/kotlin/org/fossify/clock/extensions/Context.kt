@@ -12,8 +12,6 @@ import android.content.Intent
 import android.media.AudioAttributes
 import android.media.AudioManager.STREAM_ALARM
 import android.media.RingtoneManager
-import android.os.Handler
-import android.os.Looper
 import android.text.SpannableString
 import android.text.style.RelativeSizeSpan
 import android.widget.Toast
@@ -21,8 +19,8 @@ import androidx.core.app.AlarmManagerCompat
 import androidx.core.app.NotificationCompat
 import androidx.core.net.toUri
 import org.fossify.clock.R
+import org.fossify.clock.activities.MainActivity
 import org.fossify.clock.activities.SnoozeReminderActivity
-import org.fossify.clock.activities.SplashActivity
 import org.fossify.clock.databases.AppDatabase
 import org.fossify.clock.helpers.ALARM_ID
 import org.fossify.clock.helpers.AlarmController
@@ -31,7 +29,6 @@ import org.fossify.clock.helpers.DBHelper
 import org.fossify.clock.helpers.EDITED_TIME_ZONE_SEPARATOR
 import org.fossify.clock.helpers.FORMAT_12H
 import org.fossify.clock.helpers.FORMAT_24H
-import org.fossify.clock.helpers.MyAnalogueTimeWidgetProvider
 import org.fossify.clock.helpers.MyDigitalTimeWidgetProvider
 import org.fossify.clock.helpers.NOTIFICATION_ID
 import org.fossify.clock.helpers.OPEN_ALARMS_TAB_INTENT_ID
@@ -79,7 +76,6 @@ import org.fossify.commons.helpers.SUNDAY_BIT
 import org.fossify.commons.helpers.THURSDAY_BIT
 import org.fossify.commons.helpers.TUESDAY_BIT
 import org.fossify.commons.helpers.WEDNESDAY_BIT
-import org.fossify.commons.helpers.ensureBackgroundThread
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
@@ -200,11 +196,6 @@ internal fun Context.createRemainingTimeToast(triggerInMillis: Long): Toast {
     )
 }
 
-fun Context.setupAlarmClock(alarm: Alarm, triggerTimeMillis: Long) {
-    setupAlarmClockOnly(alarm, triggerTimeMillis)
-    setupUpcomingAlarm(alarm, triggerTimeMillis)
-}
-
 fun Context.setupAlarmClockOnly(
     alarm: Alarm,
     triggerTimeMillis: Long,
@@ -272,7 +263,7 @@ fun Context.getUpcomingAlarmPendingIntent(alarm: Alarm): PendingIntent {
 }
 
 fun Context.getOpenAlarmTabIntent(): PendingIntent {
-    val intent = Intent(this, SplashActivity::class.java)
+    val intent = Intent(this, MainActivity::class.java)
     intent.putExtra(OPEN_TAB, TAB_ALARM)
     return PendingIntent.getActivity(
         this,
@@ -283,7 +274,7 @@ fun Context.getOpenAlarmTabIntent(): PendingIntent {
 }
 
 fun Context.getOpenTimerTabIntent(timerId: Int): PendingIntent {
-    val intent = Intent(this, SplashActivity::class.java)
+    val intent = Intent(this, MainActivity::class.java)
     intent.putExtra(OPEN_TAB, TAB_TIMER)
     intent.putExtra(TIMER_ID, timerId)
     return PendingIntent.getActivity(
@@ -295,7 +286,7 @@ fun Context.getOpenTimerTabIntent(timerId: Int): PendingIntent {
 }
 
 fun Context.getOpenStopwatchTabIntent(): PendingIntent {
-    val intent = Intent(this, SplashActivity::class.java)
+    val intent = Intent(this, MainActivity::class.java)
     intent.putExtra(OPEN_TAB, TAB_STOPWATCH)
     return PendingIntent.getActivity(
         this,
@@ -320,44 +311,20 @@ fun Context.cancelAlarmClockOnly(alarm: Alarm) {
     alarmManager.cancel(getAlarmIntent(alarm))
 }
 
-fun Context.cancelAlarmClock(alarm: Alarm) {
-    val alarmManager = alarmManager
-    alarmManager.cancel(getAlarmIntent(alarm))
-    alarmManager.cancel(getUpcomingAlarmPendingIntent(alarm))
-}
-
 fun Context.hideNotification(id: Int) {
     notificationManager.cancel(id)
 }
 
 fun Context.hideTimerNotification(timerId: Int) = hideNotification(timerId)
 
+/** Shows the next alarm. Everything else in the widgets, like time and theme, follows the system by itself. */
 fun Context.updateWidgets() {
-    updateDigitalWidgets()
-    updateAnalogueWidgets()
-}
-
-fun Context.updateDigitalWidgets() {
     val component = ComponentName(applicationContext, MyDigitalTimeWidgetProvider::class.java)
     val widgetIds = AppWidgetManager.getInstance(applicationContext)
         ?.getAppWidgetIds(component) ?: return
 
     if (widgetIds.isNotEmpty()) {
         Intent(applicationContext, MyDigitalTimeWidgetProvider::class.java).apply {
-            action = AppWidgetManager.ACTION_APPWIDGET_UPDATE
-            putExtra(AppWidgetManager.EXTRA_APPWIDGET_IDS, widgetIds)
-            sendBroadcast(this)
-        }
-    }
-}
-
-fun Context.updateAnalogueWidgets() {
-    val component = ComponentName(applicationContext, MyAnalogueTimeWidgetProvider::class.java)
-    val widgetIds = AppWidgetManager.getInstance(applicationContext)
-        ?.getAppWidgetIds(component) ?: return
-
-    if (widgetIds.isNotEmpty()) {
-        Intent(applicationContext, MyAnalogueTimeWidgetProvider::class.java).apply {
             action = AppWidgetManager.ACTION_APPWIDGET_UPDATE
             putExtra(AppWidgetManager.EXTRA_APPWIDGET_IDS, widgetIds)
             sendBroadcast(this)
@@ -460,24 +427,6 @@ fun Context.syncCommonsAutoThemeColors() {
     if (cfg.backgroundColor != backgroundColor) cfg.backgroundColor = backgroundColor
 }
 
-fun Context.getClosestEnabledAlarmString(callback: (result: String) -> Unit) {
-    ensureBackgroundThread {
-        val formatted = getClosestEnabledAlarmStringSync()
-        Handler(Looper.getMainLooper()).post {
-            callback(formatted)
-        }
-    }
-}
-
-fun Context.getEnabledAlarms(callback: (result: List<Alarm>?) -> Unit) {
-    ensureBackgroundThread {
-        val alarms = dbHelper.getEnabledAlarms()
-        Handler(Looper.getMainLooper()).post {
-            callback(alarms)
-        }
-    }
-}
-
 fun Context.getTimerNotification(timer: Timer, pendingIntent: PendingIntent): Notification {
     var soundUri = timer.soundUri
     if (soundUri == SILENT) {
@@ -486,9 +435,9 @@ fun Context.getTimerNotification(timer: Timer, pendingIntent: PendingIntent): No
         grantReadUriPermission(soundUri)
     }
 
-    val channelId =
-        timer.channelId ?: "simple_timer_channel_${soundUri}_${System.currentTimeMillis()}"
-    timerHelper.insertOrUpdateTimer(timer.copy(channelId = channelId))
+    val channelId = timer.channelId ?: "simple_timer_channel_${soundUri}_${System.currentTimeMillis()}".also {
+        timerHelper.insertOrUpdateTimer(timer.copy(channelId = it))
+    }
 
     try {
         notificationManager.deleteNotificationChannel(channelId)
