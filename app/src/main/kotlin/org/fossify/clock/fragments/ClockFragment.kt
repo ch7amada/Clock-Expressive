@@ -30,9 +30,13 @@ import org.fossify.clock.dialogs.EditTimeZoneDialog
 import org.fossify.clock.extensions.config
 import org.fossify.clock.extensions.getClosestEnabledAlarmStringSync
 import org.fossify.clock.extensions.getSelectedTimeZones
+import org.fossify.clock.models.AlarmEvent
 import org.fossify.clock.models.MyTimeZone
 import org.fossify.clock.ui.clock.ClockScreen
 import org.fossify.clock.ui.theme.ClockTheme
+import org.greenrobot.eventbus.EventBus
+import org.greenrobot.eventbus.Subscribe
+import org.greenrobot.eventbus.ThreadMode
 import java.util.TimeZone
 
 class ClockFragment : Fragment() {
@@ -45,6 +49,7 @@ class ClockFragment : Fragment() {
     private var selectedIds by mutableStateOf(emptySet<Int>())
     private var ticker: Job? = null
     private var alarmJob: Job? = null
+    private var reloadOnResume = false
     private val timeChangeReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             localTimeZone = TimeZone.getDefault()
@@ -58,29 +63,48 @@ class ClockFragment : Fragment() {
         override fun handleOnBackPressed() = clearSelection()
     }
 
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        EventBus.getDefault().register(this)
+    }
+
+    override fun onDestroy() {
+        EventBus.getDefault().unregister(this)
+        super.onDestroy()
+    }
+
     override fun onCreateView(
         inflater: LayoutInflater,
         container: ViewGroup?,
         savedInstanceState: Bundle?,
-    ): View = ComposeView(requireContext()).apply {
-        id = R.id.clock_fragment
-        setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
-        setContent {
-            ClockTheme {
-                ClockScreen(
-                    clockTime = clockTime,
-                    clockMinute = clockMinute,
-                    localTimeZone = localTimeZone,
-                    use24HourFormat = use24HourFormat,
-                    nextAlarm = nextAlarm,
-                    timeZones = timeZones,
-                    selectedIds = selectedIds,
-                    onAdd = ::addTimeZones,
-                    onClick = ::onTimeZoneClick,
-                    onLongClick = ::toggleSelection,
-                    onDelete = ::deleteSelectedZones,
-                    onClearSelection = ::clearSelection,
-                )
+    ): View {
+        val ctx = requireContext()
+        use24HourFormat = ctx.config.use24HourFormat
+        localTimeZone = TimeZone.getDefault()
+        timeZones = ctx.getSelectedTimeZones(ctx.config.selectedTimeZones)
+        val now = System.currentTimeMillis()
+        clockTime.longValue = now
+        clockMinute = Math.floorDiv(now, MILLIS_PER_MINUTE)
+        return ComposeView(ctx).apply {
+            id = R.id.clock_fragment
+            setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
+            setContent {
+                ClockTheme {
+                    ClockScreen(
+                        clockTime = clockTime,
+                        clockMinute = clockMinute,
+                        localTimeZone = localTimeZone,
+                        use24HourFormat = use24HourFormat,
+                        nextAlarm = nextAlarm,
+                        timeZones = timeZones,
+                        selectedIds = selectedIds,
+                        onAdd = ::addTimeZones,
+                        onClick = ::onTimeZoneClick,
+                        onLongClick = ::toggleSelection,
+                        onDelete = ::deleteSelectedZones,
+                        onClearSelection = ::clearSelection,
+                    )
+                }
             }
         }
     }
@@ -101,6 +125,8 @@ class ClockFragment : Fragment() {
             filter,
             ContextCompat.RECEIVER_NOT_EXPORTED,
         )
+        reloadOnResume = false
+        refreshClockState()
     }
 
     override fun onStop() {
@@ -110,12 +136,17 @@ class ClockFragment : Fragment() {
 
     override fun onResume() {
         super.onResume()
-        refreshClock()
+        if (reloadOnResume) {
+            reloadOnResume = false
+            refreshClockState()
+        }
+        startTicker()
     }
 
     override fun onPause() {
         stopTicker()
         clearSelection()
+        reloadOnResume = true
         super.onPause()
     }
 
@@ -128,13 +159,19 @@ class ClockFragment : Fragment() {
         super.onDestroyView()
     }
 
-    private fun refreshClock() {
+    private fun refreshClockState() {
         val context = context ?: return
-        val owner = viewLifecycleOwnerLiveData.value ?: return
         use24HourFormat = context.config.use24HourFormat
         localTimeZone = TimeZone.getDefault()
+        val now = System.currentTimeMillis()
+        clockTime.longValue = now
+        clockMinute = Math.floorDiv(now, MILLIS_PER_MINUTE)
         updateTimeZones()
         updateAlarm()
+    }
+
+    private fun startTicker() {
+        val owner = viewLifecycleOwnerLiveData.value ?: return
         stopTicker()
         ticker = owner.lifecycleScope.launch {
             while (true) {
@@ -203,6 +240,11 @@ class ClockFragment : Fragment() {
         val config = context?.config ?: return
         config.selectedTimeZones = config.selectedTimeZones - selectedIds.map(Int::toString).toSet()
         updateTimeZones()
+    }
+
+    @Subscribe(threadMode = ThreadMode.MAIN)
+    fun onMessageEvent(@Suppress("unused") event: AlarmEvent.Refresh) {
+        updateAlarm()
     }
 
     private companion object {

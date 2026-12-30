@@ -7,6 +7,8 @@ import android.content.res.Configuration
 import android.graphics.drawable.Icon
 import android.graphics.drawable.LayerDrawable
 import android.os.Bundle
+import android.os.Looper
+import android.view.ViewTreeObserver
 import android.view.WindowManager
 import androidx.activity.compose.setContent
 import androidx.compose.animation.AnimatedVisibility
@@ -85,12 +87,12 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import org.fossify.clock.BuildConfig
 import org.fossify.clock.R
 import org.fossify.clock.extensions.alarmController
 import org.fossify.clock.extensions.config
 import org.fossify.clock.extensions.handleFullScreenNotificationsPermission
+import org.fossify.clock.extensions.syncCommonsAutoThemeColors
 import org.fossify.clock.fragments.AlarmFragment
 import org.fossify.clock.fragments.ClockFragment
 import org.fossify.clock.fragments.StopwatchFragment
@@ -125,6 +127,7 @@ import java.util.Locale
 class MainActivity : SimpleActivity() {
     private lateinit var pagerState: PagerState
     private val selectedTab get() = pagerState.settledPage
+    private var mountAllTabs by mutableStateOf(false)
     private var pendingTab: TabRequest? = null
     private val tabLifecycleCallbacks = object : FragmentManager.FragmentLifecycleCallbacks() {
         override fun onFragmentResumed(fm: FragmentManager, fragment: Fragment) {
@@ -146,24 +149,47 @@ class MainActivity : SimpleActivity() {
         // Commons pads the host horizontally for side navigation bars and cutouts.
         setupEdgeToEdge()
 
-        window.decorView.post {
-            if (isFinishing || isDestroyed) return@post
-            appLaunched(BuildConfig.APPLICATION_ID)
-            migrateFirstDayOfWeek()
-            lifecycleScope.launch {
-                val summary = withContext(Dispatchers.IO) {
-                    alarmController.rescheduleEnabledAlarms(notifyUiIfUnchanged = false)
-                }
-                if (isFinishing || isDestroyed) return@launch
-                if (summary.hasEnabledAlarms) {
-                    handleFullScreenNotificationsPermission {
-                        if (!it) {
-                            toast(org.fossify.commons.R.string.notifications_disabled)
-                        }
+        alarmController.rescheduleEnabledAlarmsAsync(
+            notifyUiIfUnchanged = false,
+            preserveOverrides = true,
+        ) { summary ->
+            if (!isFinishing && !isDestroyed && summary.hasEnabledAlarms) {
+                handleFullScreenNotificationsPermission { granted ->
+                    if (!granted) {
+                        toast(org.fossify.commons.R.string.notifications_disabled)
                     }
                 }
             }
         }
+        schedulePostFirstFrameWork()
+    }
+
+    private fun schedulePostFirstFrameWork() {
+        val decorView = window.decorView
+        val onDrawListener = object : ViewTreeObserver.OnDrawListener {
+            private var scheduled = false
+
+            override fun onDraw() {
+                if (scheduled) return
+                scheduled = true
+                decorView.post {
+                    if (decorView.viewTreeObserver.isAlive) {
+                        decorView.viewTreeObserver.removeOnDrawListener(this)
+                    }
+                    if (isFinishing || isDestroyed) return@post
+                    Looper.myQueue().addIdleHandler {
+                        if (!isFinishing && !isDestroyed) {
+                            mountAllTabs = true
+                        }
+                        false
+                    }
+                    syncCommonsAutoThemeColors()
+                    appLaunched(BuildConfig.APPLICATION_ID)
+                    migrateFirstDayOfWeek()
+                }
+            }
+        }
+        decorView.viewTreeObserver.addOnDrawListener(onDrawListener)
     }
 
     override fun onResume() {
@@ -248,7 +274,7 @@ class MainActivity : SimpleActivity() {
                 HorizontalPager(
                     state = pagerState,
                     modifier = Modifier.weight(1f),
-                    beyondViewportPageCount = 0,
+                    beyondViewportPageCount = if (mountAllTabs) TABS_COUNT - 1 else 0,
                     // AndroidFragment derives its container ID from the composition key.
                     key = { MainTab.entries[it].name },
                 ) { page ->
