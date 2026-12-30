@@ -102,6 +102,12 @@ internal fun ClockScreen(
             }
             val direction = LocalLayoutDirection.current
             val start = contentPadding.calculateStartPadding(direction)
+            val listStart = if (sideBySide) 24.dp else start
+            val listEnd = contentPadding.calculateEndPadding(direction)
+            val rowWidth = (if (sideBySide) maxWidth / 2 else maxWidth) - listStart - listEnd
+            val fontScale = LocalDensity.current.fontScale
+            // The city and its time share a line only while the offset still fits beside the time.
+            val stacked = fontScale >= 1.5f || rowWidth < 240.dp * fontScale
             Row {
                 if (sideBySide) {
                     Box(
@@ -114,9 +120,9 @@ internal fun ClockScreen(
                 LazyColumn(
                     modifier = Modifier.weight(1f).fillMaxHeight(),
                     contentPadding = PaddingValues(
-                        start = if (sideBySide) 24.dp else start,
+                        start = listStart,
                         top = contentPadding.calculateTopPadding(),
-                        end = contentPadding.calculateEndPadding(direction),
+                        end = listEnd,
                         bottom = contentPadding.calculateBottomPadding(),
                     ),
                     verticalArrangement = Arrangement.spacedBy(2.dp),
@@ -140,7 +146,7 @@ internal fun ClockScreen(
                             onLongClick = { onLongClick(zone.id) },
                             modifier = Modifier.animateItem(placementSpec = placement),
                         ) {
-                            ZoneContent(zone, minuteTime, localTimeZone, use24HourFormat)
+                            ZoneContent(zone, minuteTime, localTimeZone, use24HourFormat, stacked)
                         }
                     }
                 }
@@ -219,7 +225,13 @@ private fun Seconds(clockTime: LongState, style: TextStyle) {
 }
 
 @Composable
-private fun ZoneContent(zone: MyTimeZone, minuteTime: Long, localTimeZone: TimeZone, use24HourFormat: Boolean) {
+private fun ZoneContent(
+    zone: MyTimeZone,
+    minuteTime: Long,
+    localTimeZone: TimeZone,
+    use24HourFormat: Boolean,
+    stacked: Boolean,
+) {
     val context = LocalContext.current
     val locale = LocalConfiguration.current.locales[0]
     val (time, details) = remember(context, locale, zone.zoneName, minuteTime, localTimeZone, use24HourFormat) {
@@ -248,7 +260,7 @@ private fun ZoneContent(zone: MyTimeZone, minuteTime: Long, localTimeZone: TimeZ
         }
     }
     val timeStyle = MaterialTheme.typography.displaySmall.numerals(36.sp, FontWeight.Normal)
-    if (LocalDensity.current.fontScale >= 1.5f) {
+    if (stacked) {
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             label(Modifier)
             TimeText(time, timeStyle)
