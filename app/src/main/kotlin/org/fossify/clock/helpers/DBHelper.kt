@@ -3,16 +3,11 @@ package org.fossify.clock.helpers
 import android.annotation.SuppressLint
 import android.content.ContentValues
 import android.content.Context
-import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
-import android.text.TextUtils
 import org.fossify.clock.extensions.cancelAlarmClock
 import org.fossify.clock.extensions.createNewAlarm
 import org.fossify.clock.models.Alarm
-import org.fossify.commons.extensions.getIntValue
-import org.fossify.commons.extensions.getLongValue
-import org.fossify.commons.extensions.getStringValue
 import org.fossify.commons.helpers.FRIDAY_BIT
 import org.fossify.commons.helpers.MONDAY_BIT
 import org.fossify.commons.helpers.SATURDAY_BIT
@@ -26,24 +21,47 @@ class DBHelper private constructor(
     val context: Context,
 ) : SQLiteOpenHelper(context, DB_NAME, null, DB_VERSION) {
 
-    private val ALARMS_TABLE_NAME = "contacts"  // wrong table name, ignore it
-    private val COL_ID = "id"
-    private val COL_TIME_IN_MINUTES = "time_in_minutes"
-    private val COL_DAYS = "days"
-    private val COL_IS_ENABLED = "is_enabled"
-    private val COL_VIBRATE = "vibrate"
-    private val COL_SOUND_TITLE = "sound_title"
-    private val COL_SOUND_URI = "sound_uri"
-    private val COL_LABEL = "label"
-    private val COL_ONE_SHOT = "one_shot"
-    private val COL_DAYS_SAVED_ON = "days_saved_on"  // epoch day, gives TODAY_BIT and TOMORROW_BIT a date
-    private val COL_SNOOZED_UNTIL = "snoozed_until"  // epoch millis
+    data class RescheduleCandidate(
+        val alarm: Alarm,
+        val wasEnabledInDb: Boolean,
+        val hadPendingSnoozeInDb: Boolean,
+    )
 
-    private val mDb = writableDatabase
+    private val mDb: SQLiteDatabase by lazy { writableDatabase }
+
+    init {
+        setWriteAheadLoggingEnabled(true)
+    }
 
     companion object {
         private const val DB_VERSION = 4
         const val DB_NAME = "alarms.db"
+        private const val ALARMS_TABLE_NAME = "contacts"  // wrong table name, ignore it
+        private const val COL_ID = "id"
+        private const val COL_TIME_IN_MINUTES = "time_in_minutes"
+        private const val COL_DAYS = "days"
+        private const val COL_IS_ENABLED = "is_enabled"
+        private const val COL_VIBRATE = "vibrate"
+        private const val COL_SOUND_TITLE = "sound_title"
+        private const val COL_SOUND_URI = "sound_uri"
+        private const val COL_LABEL = "label"
+        private const val COL_ONE_SHOT = "one_shot"
+        private const val COL_DAYS_SAVED_ON = "days_saved_on"  // epoch day, gives TODAY_BIT and TOMORROW_BIT a date
+        private const val COL_SNOOZED_UNTIL = "snoozed_until"  // epoch millis
+        private const val SQL_IN_CHUNK_SIZE = 500
+        private val ALARM_COLUMNS = arrayOf(
+            COL_ID,
+            COL_TIME_IN_MINUTES,
+            COL_DAYS,
+            COL_IS_ENABLED,
+            COL_VIBRATE,
+            COL_SOUND_TITLE,
+            COL_SOUND_URI,
+            COL_LABEL,
+            COL_ONE_SHOT,
+            COL_DAYS_SAVED_ON,
+            COL_SNOOZED_UNTIL,
+        )
 
         @SuppressLint("StaticFieldLeak")
         @Volatile
@@ -123,20 +141,40 @@ class DBHelper private constructor(
         mDb.update(ALARMS_TABLE_NAME, values, "$COL_ID = ?", arrayOf(id.toString()))
     }
 
+    fun disableAlarms(ids: Collection<Int>): Int {
+        if (ids.isEmpty()) return 0
+        val values = ContentValues().apply {
+            put(COL_IS_ENABLED, false)
+            put(COL_SNOOZED_UNTIL, 0)
+        }
+        var updated = 0
+        ids.chunked(SQL_IN_CHUNK_SIZE).forEach { chunk ->
+            val placeholders = chunk.joinToString(",") { "?" }
+            val args = Array(chunk.size) { chunk[it].toString() }
+            updated += mDb.update(ALARMS_TABLE_NAME, values, "$COL_ID IN ($placeholders)", args)
+        }
+        return updated
+    }
+
     fun deleteAlarms(alarms: ArrayList<Alarm>) {
+        if (alarms.isEmpty()) return
         // A snooze can still be pending for an alarm that is already off.
         alarms.forEach {
             context.cancelAlarmClock(it)
         }
 
-        val args = TextUtils.join(", ", alarms.map { it.id.toString() })
-        val selection = "$ALARMS_TABLE_NAME.$COL_ID IN ($args)"
-        mDb.delete(ALARMS_TABLE_NAME, selection, null)
+        alarms.chunked(SQL_IN_CHUNK_SIZE).forEach { chunk ->
+            val placeholders = chunk.joinToString(",") { "?" }
+            val args = Array(chunk.size) { chunk[it].id.toString() }
+            mDb.delete(ALARMS_TABLE_NAME, "$COL_ID IN ($placeholders)", args)
+        }
     }
 
-    fun getAlarmWithId(id: Int) = getAlarms().firstOrNull { it.id == id }
+    fun getAlarmWithId(id: Int): Alarm? =
+        queryAlarms(selection = "$COL_ID = ?", selectionArgs = arrayOf(id.toString()), limit = "1").firstOrNull()
 
-    fun getAlarmsWithUri(uri: String) = getAlarms().filter { it.soundUri == uri }
+    fun getAlarmsWithUri(uri: String): List<Alarm> =
+        queryAlarms(selection = "$COL_SOUND_URI = ?", selectionArgs = arrayOf(uri))
 
     private fun fillAlarmContentValues(alarm: Alarm): ContentValues {
         return ContentValues().apply {
@@ -153,63 +191,86 @@ class DBHelper private constructor(
         }
     }
 
-    fun getEnabledAlarms() = getAlarms().filter { it.isEnabled }
+    fun getEnabledAlarms(): List<Alarm> =
+        queryAlarms(selection = "$COL_IS_ENABLED = 1").filter { it.isEnabled }
 
-    fun getAlarms(): ArrayList<Alarm> {
-        val alarms = ArrayList<Alarm>()
-        val cols = arrayOf(
-            COL_ID,
-            COL_TIME_IN_MINUTES,
-            COL_DAYS,
-            COL_IS_ENABLED,
-            COL_VIBRATE,
-            COL_SOUND_TITLE,
-            COL_SOUND_URI,
-            COL_LABEL,
-            COL_ONE_SHOT,
-            COL_DAYS_SAVED_ON,
-            COL_SNOOZED_UNTIL
-        )
-        val today = LocalDate.now().toEpochDay()
-        var cursor: Cursor? = null
-        try {
-            cursor = mDb.query(ALARMS_TABLE_NAME, cols, null, null, null, null, null)
-            if (cursor?.moveToFirst() == true) {
-                do {
-                    try {
-                        val id = cursor.getIntValue(COL_ID)
-                        val timeInMinutes = cursor.getIntValue(COL_TIME_IN_MINUTES)
-                        val days = cursor.getIntValue(COL_DAYS)
-                        val isEnabled = cursor.getIntValue(COL_IS_ENABLED) == 1
-                        val vibrate = cursor.getIntValue(COL_VIBRATE) == 1
-                        val soundTitle = cursor.getStringValue(COL_SOUND_TITLE)
-                        val soundUri = cursor.getStringValue(COL_SOUND_URI)
-                        val label = cursor.getStringValue(COL_LABEL)
-                        val oneShot = cursor.getIntValue(COL_ONE_SHOT) == 1
+    fun getAlarmsForReschedule(): List<RescheduleCandidate> =
+        queryRescheduleCandidates(selection = "$COL_IS_ENABLED = 1 OR $COL_SNOOZED_UNTIL > 0")
 
-                        val alarm = Alarm(
-                            id = id,
-                            timeInMinutes = timeInMinutes,
-                            days = days,
-                            isEnabled = isEnabled,
-                            vibrate = vibrate,
-                            soundTitle = soundTitle,
-                            soundUri = soundUri,
-                            label = label,
-                            oneShot = oneShot,
-                            snoozedUntil = cursor.getLongValue(COL_SNOOZED_UNTIL)
-                        )
-                        refreshNonRecurringAlarm(alarm, today - cursor.getIntValue(COL_DAYS_SAVED_ON))
-                        alarms.add(alarm)
-                    } catch (e: Exception) {
-                        continue
-                    }
-                } while (cursor.moveToNext())
-            }
-        } finally {
-            cursor?.close()
+    fun getAlarms(): ArrayList<Alarm> = queryAlarms()
+
+    private fun queryAlarms(
+        selection: String? = null,
+        selectionArgs: Array<String>? = null,
+        limit: String? = null,
+    ): ArrayList<Alarm> {
+        val candidates = queryRescheduleCandidates(selection, selectionArgs, limit)
+        val alarms = ArrayList<Alarm>(candidates.size)
+        for (candidate in candidates) {
+            alarms.add(candidate.alarm)
         }
-
         return alarms
+    }
+
+    private fun queryRescheduleCandidates(
+        selection: String? = null,
+        selectionArgs: Array<String>? = null,
+        limit: String? = null,
+    ): ArrayList<RescheduleCandidate> {
+        val result = ArrayList<RescheduleCandidate>()
+        val today = LocalDate.now().toEpochDay()
+        mDb.query(
+            ALARMS_TABLE_NAME,
+            ALARM_COLUMNS,
+            selection,
+            selectionArgs,
+            null,
+            null,
+            null,
+            limit,
+        ).use { cursor ->
+            if (!cursor.moveToFirst()) return result
+            val idIdx = cursor.getColumnIndex(COL_ID)
+            val timeIdx = cursor.getColumnIndex(COL_TIME_IN_MINUTES)
+            val daysIdx = cursor.getColumnIndex(COL_DAYS)
+            val enabledIdx = cursor.getColumnIndex(COL_IS_ENABLED)
+            val vibrateIdx = cursor.getColumnIndex(COL_VIBRATE)
+            val soundTitleIdx = cursor.getColumnIndex(COL_SOUND_TITLE)
+            val soundUriIdx = cursor.getColumnIndex(COL_SOUND_URI)
+            val labelIdx = cursor.getColumnIndex(COL_LABEL)
+            val oneShotIdx = cursor.getColumnIndex(COL_ONE_SHOT)
+            val daysSavedOnIdx = cursor.getColumnIndex(COL_DAYS_SAVED_ON)
+            val snoozedUntilIdx = cursor.getColumnIndex(COL_SNOOZED_UNTIL)
+
+            do {
+                try {
+                    val wasEnabledInDb = cursor.getInt(enabledIdx) == 1
+                    val snoozedUntil = cursor.getLong(snoozedUntilIdx)
+                    val alarm = Alarm(
+                        id = cursor.getInt(idIdx),
+                        timeInMinutes = cursor.getInt(timeIdx),
+                        days = cursor.getInt(daysIdx),
+                        isEnabled = wasEnabledInDb,
+                        vibrate = cursor.getInt(vibrateIdx) == 1,
+                        soundTitle = cursor.getString(soundTitleIdx) ?: "",
+                        soundUri = cursor.getString(soundUriIdx) ?: "",
+                        label = cursor.getString(labelIdx) ?: "",
+                        oneShot = cursor.getInt(oneShotIdx) == 1,
+                        snoozedUntil = snoozedUntil,
+                    )
+                    refreshNonRecurringAlarm(alarm, today - cursor.getLong(daysSavedOnIdx))
+                    result.add(
+                        RescheduleCandidate(
+                            alarm = alarm,
+                            wasEnabledInDb = wasEnabledInDb,
+                            hadPendingSnoozeInDb = snoozedUntil > 0L,
+                        ),
+                    )
+                } catch (_: Exception) {
+                    continue
+                }
+            } while (cursor.moveToNext())
+        }
+        return result
     }
 }
