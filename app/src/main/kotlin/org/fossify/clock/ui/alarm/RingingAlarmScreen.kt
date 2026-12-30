@@ -6,10 +6,13 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -313,6 +316,8 @@ private fun SlideToDismissBar(
     val density = LocalDensity.current
     val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val dismissLabel = stringResource(CommonsR.string.dismiss)
+    val interactionSource = remember { MutableInteractionSource() }
+    val focused by interactionSource.collectIsFocusedAsState()
 
     val trackHeight = if (compact) 64.dp else 72.dp
     val trackPadding = 6.dp
@@ -328,7 +333,7 @@ private fun SlideToDismissBar(
     Surface(
         modifier = modifier
             .height(trackHeight)
-            .focusable(enabled = enabled)
+            .focusable(enabled = enabled, interactionSource = interactionSource)
             .onKeyEvent { it.type == KeyEventType.KeyUp && it.key in ActivationKeys && dismiss() }
             // One named button. Merging instead would leave it nameless next to a copy of its label.
             .clearAndSetSemantics {
@@ -339,6 +344,7 @@ private fun SlideToDismissBar(
         shape = CircleShape,
         color = colors.surfaceContainerHigh,
         contentColor = colors.onSurface,
+        border = if (focused) BorderStroke(3.dp, colors.secondary) else null,
     ) {
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
             val travel = with(density) { (maxWidth - trackHeight).toPx() }.coerceAtLeast(1f)
