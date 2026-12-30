@@ -127,7 +127,8 @@ class TimerStateTest {
         assertSame(Idle, load("Idle"))
         assertSame(Finished, load("Finished"))
         assertEquals(Paused(5_000, 700), load("Paused", ""","duration":5000,"tick":700"""))
-        assertEquals(700, (load("Running", ""","duration":5000,"tick":700""") as Running).anchored(start).remaining(start))
+        val running = load("Running", ""","duration":5000,"tick":700""") as Running
+        assertEquals(700, running.anchored(start).remaining(start))
     }
 
     @Test
