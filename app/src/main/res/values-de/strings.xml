@@ -39,7 +39,6 @@
     <string name="timer_single_notification_label_msg">Timer für %s läuft</string>
     <string name="new_timer">Neuer Timer</string>
     <string name="timer_finished">Abgelaufen</string>
-    <string name="timer_duration_range">0–%1$d eingeben</string>
     <plurals name="timer_notification_msg">
         <item quantity="one">%d Timer wird ausgeführt</item>
         <item quantity="other">%d Timer werden ausgeführt</item>

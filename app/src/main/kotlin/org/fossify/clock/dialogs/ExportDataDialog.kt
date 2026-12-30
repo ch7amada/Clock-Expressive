@@ -50,6 +50,8 @@ import org.fossify.clock.helpers.DATA_EXPORT_EXTENSION
 import org.fossify.clock.ui.dialogs.DialogActionRow
 import org.fossify.clock.ui.dialogs.DialogSurface
 import org.fossify.clock.ui.dialogs.DialogTitle
+import org.fossify.clock.ui.dialogs.openDialog
+import org.fossify.clock.ui.dialogs.showAs
 import org.fossify.clock.ui.theme.ClockTheme
 import org.fossify.commons.activities.BaseSimpleActivity
 import org.fossify.commons.extensions.getCurrentFormattedDateTime
@@ -66,12 +68,17 @@ class ExportDataDialog(
     private val callback: (file: File) -> Unit,
 ) {
     companion object {
+        private const val DIALOG = "export"
         private const val EXPORT_FILE_NAME = "alarms_and_timers"
     }
 
     private val realPath = path.ifEmpty { activity.internalStoragePath }
 
     init {
+        if (activity.openDialog(DIALOG) == null) showDialog()
+    }
+
+    private fun showDialog() {
         val dialog = ComponentDialog(activity, android.R.style.Theme_DeviceDefault_Dialog)
         var submitting by mutableStateOf(false)
         var validationJob: Job? = null
@@ -133,7 +140,7 @@ class ExportDataDialog(
                 }
             }
         })
-        dialog.show()
+        dialog.showAs(DIALOG)
     }
 }
 

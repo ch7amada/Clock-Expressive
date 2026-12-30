@@ -63,6 +63,8 @@ import org.fossify.clock.ui.theme.ClockTheme
 import com.google.android.material.R as MaterialR
 import org.fossify.commons.R as CommonsR
 
+private const val DIALOG = "time"
+
 private val MIN_DIAL_HEIGHT = 180.dp
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -73,6 +75,7 @@ internal fun showAlarmTimePicker(
     is24Hour: Boolean,
     onTimePicked: (Int, Int) -> Unit,
 ) {
+    if (activity.openDialog(DIALOG) != null) return
     val dialog = ComponentDialog(activity, android.R.style.Theme_DeviceDefault_NoActionBar)
     val dismissOnDestroy = object : DefaultLifecycleObserver {
         override fun onDestroy(owner: LifecycleOwner) {
@@ -117,7 +120,7 @@ internal fun showAlarmTimePicker(
         }
     })
 
-    dialog.show()
+    dialog.showAs(DIALOG)
     dialog.window?.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
 }
 

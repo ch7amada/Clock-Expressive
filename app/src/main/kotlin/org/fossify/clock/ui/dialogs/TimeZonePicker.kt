@@ -39,12 +39,15 @@ import org.fossify.clock.ui.components.ConnectedRowGap
 import org.fossify.clock.ui.theme.ClockTheme
 import org.fossify.commons.R as CommonsR
 
+private const val DIALOG = "time_zones"
+
 internal fun showTimeZonePicker(
     activity: SimpleActivity,
     timeZones: List<MyTimeZone>,
     selectedIds: Set<String>,
     onConfirm: (Set<String>) -> Unit,
 ) {
+    if (activity.openDialog(DIALOG) != null) return
     val dialog = ComponentDialog(activity, android.R.style.Theme_DeviceDefault_Dialog)
     val dismissOnDestroy = object : DefaultLifecycleObserver {
         override fun onDestroy(owner: LifecycleOwner) {
@@ -78,7 +81,7 @@ internal fun showTimeZonePicker(
             }
         }
     })
-    dialog.show()
+    dialog.showAs(DIALOG)
 }
 
 @Composable

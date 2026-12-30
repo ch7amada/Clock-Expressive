@@ -29,6 +29,8 @@ import org.fossify.clock.ui.theme.ClockTheme
 import org.fossify.commons.activities.BaseSimpleActivity
 import org.fossify.commons.R as CommonsR
 
+private const val DIALOG = "sort"
+
 internal data class SortOption(val value: Int, @StringRes val label: Int)
 
 internal fun showSortDialog(
@@ -37,6 +39,7 @@ internal fun showSortDialog(
     currentSort: Int,
     onConfirm: (Int) -> Unit,
 ) {
+    if (activity.openDialog(DIALOG) != null) return
     val dialog = ComponentDialog(activity, android.R.style.Theme_DeviceDefault_Dialog)
     val dismissOnDestroy = object : DefaultLifecycleObserver {
         override fun onDestroy(owner: LifecycleOwner) {
@@ -66,7 +69,7 @@ internal fun showSortDialog(
             }
         }
     })
-    dialog.show()
+    dialog.showAs(DIALOG)
 }
 
 @Composable
