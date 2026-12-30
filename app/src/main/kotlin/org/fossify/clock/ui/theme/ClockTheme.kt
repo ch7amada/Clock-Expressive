@@ -11,6 +11,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -55,7 +56,7 @@ fun ClockTheme(window: Window? = null, content: @Composable () -> Unit) {
         if (!preview && context.isCredentialStorageAvailable) context.config else null
     }
     var appearance by remember(config) { mutableStateOf(config?.appearance ?: ClockAppearance()) }
-    var resumeCount by remember { mutableStateOf(0) }
+    var resumeCount by remember { mutableIntStateOf(0) }
 
     if (config != null) {
         DisposableEffect(config) {

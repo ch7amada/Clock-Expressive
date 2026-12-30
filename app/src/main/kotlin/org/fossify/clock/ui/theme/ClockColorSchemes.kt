@@ -21,10 +21,19 @@ fun Context.resolveClockColorScheme(): ColorScheme {
     return clockColorScheme(appearance.palette, appearance.mode.isDark(systemDark))
 }
 
+/**
+ * From Android 14 on, the system roles follow the contrast setting, and Android's built-in values (used while the
+ * system has no wallpaper colours applied) are medium contrast too: light containers are then mid-dark with white
+ * content. So text on a container must use that container's own content role, never a surface role.
+ */
 internal fun Context.clockColorScheme(palette: ClockPalette, darkTheme: Boolean): ColorScheme {
     if (palette == ClockPalette.System && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
         return if (darkTheme) dynamicDarkColorScheme(this) else dynamicLightColorScheme(this)
     }
+    return curatedColorScheme(palette, darkTheme)
+}
+
+internal fun curatedColorScheme(palette: ClockPalette, darkTheme: Boolean): ColorScheme {
     val base = when {
         palette == ClockPalette.Plum -> plumSurfaces(darkTheme)
         darkTheme -> harmonizedDarkSurfaces(Color(palette.tones.primary.tone80))
