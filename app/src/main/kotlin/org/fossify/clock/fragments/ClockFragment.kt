@@ -30,6 +30,8 @@ import org.fossify.clock.dialogs.EditTimeZoneDialog
 import org.fossify.clock.extensions.config
 import org.fossify.clock.extensions.getClosestEnabledAlarmStringSync
 import org.fossify.clock.extensions.getSelectedTimeZones
+import org.fossify.clock.extensions.whileTabVisible
+import org.fossify.clock.helpers.TAB_CLOCK_INDEX
 import org.fossify.clock.models.AlarmEvent
 import org.fossify.clock.models.MyTimeZone
 import org.fossify.clock.ui.clock.ClockScreen
@@ -47,30 +49,16 @@ class ClockFragment : Fragment() {
     private var nextAlarm by mutableStateOf("")
     private var timeZones by mutableStateOf(emptyList<MyTimeZone>())
     private var selectedIds by mutableStateOf(emptySet<Int>())
-    private var ticker: Job? = null
     private var alarmJob: Job? = null
-    private var reloadOnResume = false
     private val timeChangeReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             localTimeZone = TimeZone.getDefault()
-            val now = System.currentTimeMillis()
-            clockTime.longValue = now
-            clockMinute = Math.floorDiv(now, MILLIS_PER_MINUTE)
+            updateTime()
             updateAlarm()
         }
     }
     private val selectionBackCallback = object : OnBackPressedCallback(false) {
         override fun handleOnBackPressed() = clearSelection()
-    }
-
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        EventBus.getDefault().register(this)
-    }
-
-    override fun onDestroy() {
-        EventBus.getDefault().unregister(this)
-        super.onDestroy()
     }
 
     override fun onCreateView(
@@ -82,9 +70,7 @@ class ClockFragment : Fragment() {
         use24HourFormat = ctx.config.use24HourFormat
         localTimeZone = TimeZone.getDefault()
         timeZones = ctx.getSelectedTimeZones(ctx.config.selectedTimeZones)
-        val now = System.currentTimeMillis()
-        clockTime.longValue = now
-        clockMinute = Math.floorDiv(now, MILLIS_PER_MINUTE)
+        updateTime()
         return ComposeView(ctx).apply {
             id = R.id.clock_fragment
             setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
@@ -112,6 +98,7 @@ class ClockFragment : Fragment() {
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
         requireActivity().onBackPressedDispatcher.addCallback(viewLifecycleOwner, selectionBackCallback)
+        whileTabVisible(TAB_CLOCK_INDEX) { tick() }
     }
 
     override fun onStart() {
@@ -125,33 +112,22 @@ class ClockFragment : Fragment() {
             filter,
             ContextCompat.RECEIVER_NOT_EXPORTED,
         )
-        reloadOnResume = false
+        EventBus.getDefault().register(this)
         refreshClockState()
     }
 
     override fun onStop() {
+        EventBus.getDefault().unregister(this)
         requireContext().unregisterReceiver(timeChangeReceiver)
         super.onStop()
     }
 
-    override fun onResume() {
-        super.onResume()
-        if (reloadOnResume) {
-            reloadOnResume = false
-            refreshClockState()
-        }
-        startTicker()
-    }
-
     override fun onPause() {
-        stopTicker()
         clearSelection()
-        reloadOnResume = true
         super.onPause()
     }
 
     override fun onDestroyView() {
-        stopTicker()
         alarmJob?.cancel()
         alarmJob = null
         clearSelection()
@@ -163,35 +139,25 @@ class ClockFragment : Fragment() {
         val context = context ?: return
         use24HourFormat = context.config.use24HourFormat
         localTimeZone = TimeZone.getDefault()
-        val now = System.currentTimeMillis()
-        clockTime.longValue = now
-        clockMinute = Math.floorDiv(now, MILLIS_PER_MINUTE)
+        updateTime()
         updateTimeZones()
         updateAlarm()
     }
 
-    private fun startTicker() {
-        val owner = viewLifecycleOwnerLiveData.value ?: return
-        stopTicker()
-        ticker = owner.lifecycleScope.launch {
-            while (true) {
-                val now = System.currentTimeMillis()
-                clockTime.longValue = now
-                val minute = Math.floorDiv(now, MILLIS_PER_MINUTE)
-                if (minute != clockMinute) {
-                    clockMinute = minute
-                }
-                delay(MILLIS_PER_SECOND - Math.floorMod(now, MILLIS_PER_SECOND))
-            }
+    private suspend fun tick() {
+        while (true) {
+            updateTime()
+            delay(MILLIS_PER_SECOND - Math.floorMod(clockTime.longValue, MILLIS_PER_SECOND))
         }
     }
 
-    private fun stopTicker() {
-        ticker?.cancel()
-        ticker = null
+    private fun updateTime() {
+        val now = System.currentTimeMillis()
+        clockTime.longValue = now
+        clockMinute = Math.floorDiv(now, MILLIS_PER_MINUTE)
     }
 
-    fun updateAlarm() {
+    private fun updateAlarm() {
         val context = context ?: return
         val owner = viewLifecycleOwnerLiveData.value ?: return
         alarmJob?.cancel()

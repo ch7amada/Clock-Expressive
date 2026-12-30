@@ -13,12 +13,15 @@ import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.fossify.clock.R
 import org.fossify.clock.activities.SimpleActivity
 import org.fossify.clock.extensions.config
+import org.fossify.clock.extensions.whileTabVisible
 import org.fossify.clock.helpers.Stopwatch
+import org.fossify.clock.helpers.TAB_STOPWATCH_INDEX
 import org.fossify.clock.models.Lap
 import org.fossify.clock.ui.dialogs.showPermissionExplanation
 import org.fossify.clock.ui.stopwatch.StopwatchLap
@@ -58,22 +61,18 @@ class StopwatchFragment : Fragment() {
         }
     }
 
-    override fun onResume() {
-        super.onResume()
-        val config = requireContext().config
-        Lap.sorting = config.stopwatchLapsSort
-        Stopwatch.addStateListener(stateListener)
-
-        if (config.toggleStopwatch) {
-            config.toggleStopwatch = false
-            startStopWatch()
+    override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
+        super.onViewCreated(view, savedInstanceState)
+        Lap.sorting = requireContext().config.stopwatchLapsSort
+        whileTabVisible(TAB_STOPWATCH_INDEX) {
+            try {
+                Stopwatch.addStateListener(stateListener)
+                awaitCancellation()
+            } finally {
+                Stopwatch.removeStateListener(stateListener)
+                ticker?.cancel()
+            }
         }
-    }
-
-    override fun onPause() {
-        Stopwatch.removeStateListener(stateListener)
-        ticker?.cancel()
-        super.onPause()
     }
 
     fun startStopWatch() {
