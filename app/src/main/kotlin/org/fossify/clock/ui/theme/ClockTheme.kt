@@ -16,7 +16,6 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -27,17 +26,12 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.text.TextStyle
 import androidx.core.view.WindowCompat
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LifecycleEventEffect
 import org.fossify.clock.extensions.config
 import org.fossify.clock.helpers.ClockAppearance
 import org.fossify.clock.helpers.ClockThemeMode
 import org.fossify.commons.extensions.isCredentialStorageAvailable
 
 internal val LocalClockAppearance = compositionLocalOf { ClockAppearance() }
-
-@Volatile
-private var lastSyncedThemeMode: ClockThemeMode? = null
 
 /** Every time in the app uses equal-width digits so ticking or updated values never shift. */
 internal fun TextStyle.tabular(): TextStyle = copy(fontFeatureSettings = "tnum")
@@ -47,8 +41,6 @@ internal fun TextStyle.tabular(): TextStyle = copy(fontFeatureSettings = "tnum")
  * handed over to it. Android remembers that from version 12 on; before, it only lasts as long as the process.
  */
 internal fun Context.syncApplicationNightMode(mode: ClockThemeMode) {
-    if (lastSyncedThemeMode == mode) return
-    lastSyncedThemeMode = mode
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
         getSystemService(UiModeManager::class.java).setApplicationNightMode(
             when (mode) {
@@ -68,13 +60,20 @@ internal fun Context.syncApplicationNightMode(mode: ClockThemeMode) {
     }
 }
 
-/** Covers the time before the first Compose frame, and commons repainting the window in onResume. */
+/** Hands the choice over only where Android does not follow it yet, which saves a slow system call on most starts. */
+internal fun Context.ensureApplicationNightMode(mode: ClockThemeMode) {
+    val night = resources.configuration.isNight
+    if (mode.isDark(systemDark = night) != night) syncApplicationNightMode(mode)
+}
+
+/** Covers the time before the first Compose frame, and commons changing the system bars in onResume. */
 internal fun ComponentActivity.applyResolvedWindowSurface() {
     val appearance = if (isCredentialStorageAvailable) config.appearance else ClockAppearance()
-    val nightMode = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
-    val darkTheme = appearance.mode.isDark(systemDark = nightMode == Configuration.UI_MODE_NIGHT_YES)
-    window.applySurface(clockColorScheme(appearance.palette, darkTheme).surface, darkTheme)
+    val darkTheme = appearance.mode.isDark(systemDark = resources.configuration.isNight)
+    window.applySurface(activeColorScheme(appearance.palette, darkTheme).surface, darkTheme)
 }
+
+private val Configuration.isNight get() = uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
 
 private fun Window.applySurface(surface: Color, darkTheme: Boolean) {
     // Shows beside the content where the host is padded for a cutout or a side navigation bar.
@@ -95,22 +94,17 @@ fun ClockTheme(window: Window? = null, content: @Composable () -> Unit) {
         if (!preview && context.isCredentialStorageAvailable) context.config else null
     }
     var appearance by remember(config) { mutableStateOf(config?.appearance ?: ClockAppearance()) }
-    var resumeCount by remember { mutableIntStateOf(0) }
 
     if (config != null) {
         DisposableEffect(config) {
             val stopObserving = config.observeAppearance { appearance = it }
             onDispose(stopObserving)
         }
-        LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
-            appearance = config.appearance
-            resumeCount++
-        }
     }
 
     val darkTheme = appearance.mode.isDark(systemDark)
-    val scheme = remember(context, configuration, darkTheme, appearance.palette, resumeCount) {
-        context.clockColorScheme(appearance.palette, darkTheme)
+    val scheme = remember(context, configuration, darkTheme, appearance.palette) {
+        context.activeColorScheme(appearance.palette, darkTheme)
     }
     if (window != null) {
         SideEffect { window.applySurface(scheme.surface, darkTheme) }
