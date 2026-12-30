@@ -52,5 +52,4 @@
     <string name="missed_alarm">Perdita alarmo</string>
     <string name="alarm_timed_out">Alarmo elĉerpiĝis</string>
     <string name="not_scheduled">Ne planita</string>
-    <string name="replaced_by_another_alarm">Anstataŭigita de alia alarmo</string>
 </resources>

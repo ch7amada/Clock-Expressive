@@ -1,9 +1,14 @@
 package org.fossify.clock.ui.components
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.slideInVertically
+import androidx.compose.foundation.layout.Row
 import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -117,6 +122,33 @@ internal fun TimeText(
         style = style,
         color = color,
     )
+}
+
+/** [Digits] of which only those that change roll into view. */
+@Composable
+internal fun RollingDigits(text: String, style: TextStyle, modifier: Modifier = Modifier) {
+    val motion = MaterialTheme.motionScheme
+    Row(modifier.fixedBaseline()) {
+        text.forEachIndexed { index, char ->
+            // Counted from the end, so that the minutes stay where they are when 9:59 turns into 10:00.
+            key(text.length - index) {
+                AnimatedContent(
+                    targetState = char,
+                    transitionSpec = { motion.swap(slideInVertically(motion.defaultSpatialSpec()) { it / 2 }) },
+                    label = "Digit",
+                ) { Digits(AnnotatedString(it.toString()), style) }
+            }
+        }
+    }
+}
+
+/** Keeps neighbours aligned to digits at rest while some of them are moving. */
+private fun Modifier.fixedBaseline(): Modifier = layout { measurable, constraints ->
+    val placeable = measurable.measure(constraints)
+    val baseline = (placeable.height * DIGIT_ASCENT / (DIGIT_ASCENT + DIGIT_DESCENT)).roundToInt()
+    layout(placeable.width, placeable.height, mapOf(FirstBaseline to baseline, LastBaseline to baseline)) {
+        placeable.place(0, 0)
+    }
 }
 
 /** One unbroken line of digits, as tall as the digits themselves. */

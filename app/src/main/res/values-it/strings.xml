@@ -52,6 +52,5 @@
     <string name="sort_by_timer_duration">Durata del timer</string>
     <string name="not_scheduled">Non in programma</string>
     <string name="missed_alarm">Sveglia mancata</string>
-    <string name="replaced_by_another_alarm">Sostituita da un\'altra sveglia</string>
     <string name="alarm_timed_out">Sveglia scaduta</string>
 </resources>

@@ -17,8 +17,6 @@
     <string name="stopwatch_reset">Reset</string>
     <string name="stopwatch_lap_time">Lap time</string>
     <string name="stopwatch_total_time">Total time</string>
-    <string name="fastest_lap">Fastest lap</string>
-    <string name="slowest_lap">Slowest lap</string>
     <string name="stopwatch_stopped">Stopwatch has been stopped</string>
     <string name="timer_stopped">Timer has been stopped</string>
     <string name="max_reminder_duration">Max reminder duration</string>
@@ -48,7 +46,6 @@
     <string name="upcoming_alarm">Upcoming alarm</string>
     <string name="not_scheduled">Not scheduled</string>
     <string name="missed_alarm">Missed alarm</string>
-    <string name="replaced_by_another_alarm">Replaced by another alarm</string>
     <string name="alarm_timed_out">Alarm timed out</string>
 
     <!-- Timer -->

@@ -1,5 +1,6 @@
 package org.fossify.clock.services
 
+import android.app.Notification
 import android.app.Service
 import android.content.Intent
 import android.media.AudioAttributes
@@ -11,8 +12,9 @@ import android.os.Looper
 import android.os.VibrationEffect
 import android.os.Vibrator
 import androidx.core.net.toUri
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import org.fossify.clock.BuildConfig
-import org.fossify.clock.activities.AlarmActivity
 import org.fossify.clock.extensions.alarmController
 import org.fossify.clock.extensions.config
 import org.fossify.clock.extensions.dbHelper
@@ -20,29 +22,38 @@ import org.fossify.clock.helpers.ALARM_ID
 import org.fossify.clock.helpers.ALARM_NOTIFICATION_ID
 import org.fossify.clock.helpers.AlarmNotificationHelper
 import org.fossify.clock.models.Alarm
+import org.fossify.commons.extensions.notificationManager
 import org.fossify.commons.helpers.SILENT
+import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 
 /**
- * Service responsible for sounding the alarms and vibrations.
- * It also shows a notification with actions to dismiss or snooze an alarm.
- * Totally based on the previous implementation in the [AlarmActivity].
+ * Sounds and vibrates for the first of the [ringing] alarms and shows its notification, which can dismiss or
+ * snooze it and opens the ringing screen.
  */
 class AlarmService : Service() {
 
     companion object {
-        private const val DEFAULT_ALARM_VOLUME = 7
         private const val INCREASE_VOLUME_DELAY = 300L
         private const val MIN_ALARM_VOLUME_FOR_INCREASING_ALARMS = 1
         private const val VIBRATION_PATTERN_TIMING = 500L
         private const val VOLUME_INCREASE_STEP = 0.1f
 
+        /** Whoever falls asleep while choosing a snooze duration still has to be woken up. */
+        private val MAX_SILENCE = 1.minutes
+
         const val ACTION_START_ALARM = "${BuildConfig.APPLICATION_ID}.START_ALARM"
         const val ACTION_STOP_ALARM = "${BuildConfig.APPLICATION_ID}.STOP_ALARM"
+        const val ACTION_SILENCE_ALARM = "${BuildConfig.APPLICATION_ID}.SILENCE_ALARM"
+        const val ACTION_RESUME_ALARM = "${BuildConfig.APPLICATION_ID}.RESUME_ALARM"
+
+        private val mutableRinging = MutableStateFlow(RingingState())
+        internal val ringing = mutableRinging.asStateFlow()
     }
 
-    private var activeAlarm: Alarm? = null
-    private var initialAlarmVolume = DEFAULT_ALARM_VOLUME
+    private var lastStartId = 0
+    private var notificationId = ALARM_NOTIFICATION_ID
+    private var volumeToRestore: Int? = null
     private var mediaPlayer: MediaPlayer? = null
     private var vibrator: Vibrator? = null
 
@@ -50,6 +61,7 @@ class AlarmService : Service() {
     private lateinit var notificationHelper: AlarmNotificationHelper
 
     private val autoDismissHandler = Handler(Looper.getMainLooper())
+    private val silenceHandler = Handler(Looper.getMainLooper())
     private val increaseVolumeHandler = Handler(Looper.getMainLooper())
 
     override fun onCreate() {
@@ -59,54 +71,82 @@ class AlarmService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        val action = intent?.action ?: ACTION_START_ALARM
+        lastStartId = startId
         val alarmId = intent?.getIntExtra(ALARM_ID, -1) ?: -1
-        val newAlarm = applicationContext.dbHelper.getAlarmWithId(alarmId)
-        if (alarmId == -1 || newAlarm == null) {
-            stopSelfIfIdle()
-            return START_NOT_STICKY
+        val state = ringing.value
+        when (intent?.action) {
+            ACTION_START_ALARM -> startAlarm(alarmId)
+            ACTION_STOP_ALARM -> update(state.stop(alarmId))
+            ACTION_SILENCE_ALARM -> silence(alarmId)
+            ACTION_RESUME_ALARM -> update(state.resume(alarmId))
+            else -> update(state)
         }
 
-        when (action) {
-            ACTION_START_ALARM -> startNewAlarm(newAlarm)
-            ACTION_STOP_ALARM -> stopActiveAlarm(alarmId)
-            else -> throw IllegalArgumentException("Unknown action: $action")
-        }
-
-        return START_STICKY
+        // If the process dies while an alarm rings, the system replays the commands and it rings again.
+        return if (ringing.value.active != null) START_REDELIVER_INTENT else START_NOT_STICKY
     }
 
-    private fun startNewAlarm(newAlarm: Alarm) {
-        startForeground(
-            ALARM_NOTIFICATION_ID,
-            notificationHelper.buildActiveAlarmNotification(newAlarm)
-        )
+    private fun startAlarm(alarmId: Int) {
+        val state = ringing.value
+        val alarm = applicationContext.dbHelper.getAlarmWithId(alarmId)
+        if (alarm == null && state.active == null) {
+            // The alarm was deleted just before it was due. Android still crashes the app if a service started
+            // with startForegroundService() ends without having called startForeground().
+            startForeground(notificationId, notificationHelper.buildPlaceholderNotification())
+        }
+        update(if (alarm == null) state else state.start(alarm))
+    }
 
-        val currentAlarm = activeAlarm
-        activeAlarm = newAlarm
+    private fun silence(alarmId: Int) {
+        update(ringing.value.silence(alarmId))
+        silenceHandler.removeCallbacksAndMessages(null)
+        silenceHandler.postDelayed({ update(ringing.value.resume(alarmId)) }, MAX_SILENCE.inWholeMilliseconds)
+    }
 
-        if (currentAlarm?.id == newAlarm.id) {
-            // No action needed, same alarm
+    /** Brings notification, sound, vibration and auto-dismiss in line with [new]. */
+    private fun update(new: RingingState) {
+        val old = ringing.value
+        mutableRinging.value = new
+
+        if (new.audible?.id != old.audible?.id) {
+            stopAlarmEffects()
+        }
+
+        val active = new.active
+        if (active == null) {
+            autoDismissHandler.removeCallbacksAndMessages(null)
+            silenceHandler.removeCallbacksAndMessages(null)
+            hideNotification()
+            // A START that arrived in the meantime keeps the service alive.
+            stopSelf(lastStartId)
             return
         }
 
-        val replaceActiveAlarm = currentAlarm != null
-        if (replaceActiveAlarm) {
-            stopPlayerAndCleanup()
-            notificationHelper.postReplacedAlarmNotification(currentAlarm!!)
-            alarmController.stopAlarm(currentAlarm.id)
+        if (active.id != old.active?.id) {
+            // The next alarm needs an id of its own to alert, an update of the current notification stays silent.
+            val previousId = notificationId
+            notificationId = if (previousId == ALARM_NOTIFICATION_ID) previousId + 1 else ALARM_NOTIFICATION_ID
+            showNotification(notificationHelper.buildActiveAlarmNotification(active))
+            notificationManager.cancel(previousId)
+            startAutoDismiss(active)
         }
-
-        startAlarmEffects(newAlarm)
-        startAutoDismiss(config.alarmMaxReminderSecs)
+        if (new.audible != null && new.audible?.id != old.audible?.id) {
+            startAlarmEffects(active)
+        }
     }
 
-    private fun stopActiveAlarm(alarmIdToStop: Int) {
-        if (activeAlarm?.id == alarmIdToStop) {
-            stopSelf()
-        } else {
-            stopSelfIfIdle()
+    private fun showNotification(notification: Notification) {
+        try {
+            startForeground(notificationId, notification)
+        } catch (_: IllegalStateException) {
+            // Android 12+ may refuse this when it restarts the service after the process died. Ring anyway.
+            notificationManager.notify(notificationId, notification)
         }
+    }
+
+    private fun hideNotification() {
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        notificationManager.cancel(notificationId)
     }
 
     private fun startAlarmEffects(alarm: Alarm) {
@@ -126,11 +166,12 @@ class AlarmService : Service() {
                 }
 
                 if (config.increaseVolumeGradually) {
-                    initialAlarmVolume = audioManager.getStreamVolume(STREAM_ALARM)
+                    val volume = audioManager.getStreamVolume(STREAM_ALARM)
+                    volumeToRestore = volume
                     scheduleVolumeIncrease(
                         lastVolume = MIN_ALARM_VOLUME_FOR_INCREASING_ALARMS.toFloat(),
-                        maxVolume = initialAlarmVolume.toFloat(),
-                        delay = 0
+                        maxVolume = volume.toFloat(),
+                        delay = 0,
                     )
                 }
             } catch (e: Exception) {
@@ -141,11 +182,13 @@ class AlarmService : Service() {
         }
 
         if (alarm.vibrate) {
+            @Suppress("DEPRECATION")
             vibrator = getSystemService(VIBRATOR_SERVICE) as Vibrator
             vibrator?.vibrate(
                 VibrationEffect.createWaveform(
-                    longArrayOf(VIBRATION_PATTERN_TIMING, VIBRATION_PATTERN_TIMING), 0
-                )
+                    longArrayOf(VIBRATION_PATTERN_TIMING, VIBRATION_PATTERN_TIMING),
+                    0,
+                ),
             )
         }
     }
@@ -161,48 +204,29 @@ class AlarmService : Service() {
         }, delay)
     }
 
-    private fun resetVolumeToInitialValue() {
-        if (config.increaseVolumeGradually && initialAlarmVolume != DEFAULT_ALARM_VOLUME) {
-            audioManager.setStreamVolume(STREAM_ALARM, initialAlarmVolume, 0)
-        }
-
-        initialAlarmVolume = DEFAULT_ALARM_VOLUME
-    }
-
-    private fun startAutoDismiss(durationSecs: Int) {
-        val alarmId = activeAlarm?.id ?: return
+    private fun startAutoDismiss(alarm: Alarm) {
+        autoDismissHandler.removeCallbacksAndMessages(null)
         autoDismissHandler.postDelayed({
-            val missedAlarm = activeAlarm
-            if (missedAlarm?.id == alarmId) {
-                notificationHelper.postMissedAlarmNotification(missedAlarm)
-                alarmController.stopAlarm(alarmId)
-            }
-        }, durationSecs.seconds.inWholeMilliseconds)
+            notificationHelper.postMissedAlarmNotification(alarm)
+            alarmController.stopAlarm(alarm.id)
+            // Ends the sound even if the STOP sent above could not be delivered.
+            update(ringing.value.stop(alarm.id))
+        }, config.alarmMaxReminderSecs.seconds.inWholeMilliseconds)
     }
 
-    private fun stopPlayerAndCleanup() {
-        mediaPlayer?.stop()
+    private fun stopAlarmEffects() {
         mediaPlayer?.release()
         mediaPlayer = null
         vibrator?.cancel()
         vibrator = null
-
-        // Clear any scheduled volume changes or auto-dismiss messages
         increaseVolumeHandler.removeCallbacksAndMessages(null)
-        autoDismissHandler.removeCallbacksAndMessages(null)
-        resetVolumeToInitialValue()
-    }
-
-    private fun stopSelfIfIdle() {
-        if (activeAlarm == null) {
-            stopSelf()
-        }
+        volumeToRestore?.let { audioManager.setStreamVolume(STREAM_ALARM, it, 0) }
+        volumeToRestore = null
     }
 
     override fun onDestroy() {
         super.onDestroy()
-        stopForeground(STOP_FOREGROUND_REMOVE)
-        stopPlayerAndCleanup()
+        update(RingingState())
     }
 
     override fun onBind(intent: Intent?) = null

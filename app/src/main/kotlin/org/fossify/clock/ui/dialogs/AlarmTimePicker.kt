@@ -21,6 +21,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.TimeInput
 import androidx.compose.material3.TimePicker
@@ -30,26 +31,39 @@ import androidx.compose.material3.TimePickerState
 import androidx.compose.material3.isInputValid
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
-import com.google.android.material.R as MaterialR
+import kotlin.math.roundToInt
+import kotlinx.coroutines.flow.drop
+import org.fossify.clock.ui.components.step
 import org.fossify.clock.ui.theme.ClockTheme
+import com.google.android.material.R as MaterialR
 import org.fossify.commons.R as CommonsR
+
+private val MIN_DIAL_HEIGHT = 180.dp
 
 @OptIn(ExperimentalMaterial3Api::class)
 internal fun showAlarmTimePicker(
@@ -114,10 +128,9 @@ private fun AlarmTimePicker(
     onCancel: () -> Unit,
     onConfirm: () -> Unit,
 ) {
-    var useKeyboard by rememberSaveable { mutableStateOf(false) }
     val focusManager = LocalFocusManager.current
-    val colors = MaterialTheme.colorScheme
     val configuration = LocalConfiguration.current
+    val fontScale = LocalDensity.current.fontScale
     val compactHeight = configuration.screenHeightDp < 480
     val margin = when {
         compactHeight -> 6.dp
@@ -144,12 +157,26 @@ private fun AlarmTimePicker(
             DialogSurface(paneTitleText = title, maxWidth = dialogMaxWidth) {
                 BoxWithConstraints {
                     val availableWidth = this.maxWidth
+                    val availableHeight = this.maxHeight
                     val horizontalPadding = if (availableWidth < 336.dp) 12.dp else 20.dp
-                    val verticalPadding = if (compactHeight) 10.dp else 16.dp
+                    val verticalPadding = if (compactHeight) 8.dp else 16.dp
                     val layout = if (availableWidth >= 628.dp) {
                         TimePickerLayoutType.Horizontal
                     } else {
                         TimePickerLayoutType.Vertical
+                    }
+                    // Title, buttons and padding; what they leave decides how large the dial can be.
+                    val chromeHeight = verticalPadding * 2 +
+                        (if (compactHeight) 92.dp else 112.dp) * fontScale.coerceAtLeast(1f)
+                    val dialHeight = availableHeight - chromeHeight
+                    val preferKeyboard = compactHeight && dialHeight < MIN_DIAL_HEIGHT
+                    var useKeyboard by rememberSaveable(preferKeyboard) { mutableStateOf(preferKeyboard) }
+
+                    val haptics = LocalHapticFeedback.current
+                    LaunchedEffect(state, useKeyboard) {
+                        if (!useKeyboard) {
+                            snapshotFlow { state.hour to state.minute }.drop(1).collect { haptics.step() }
+                        }
                     }
 
                     Column(Modifier.padding(horizontal = horizontalPadding, vertical = verticalPadding)) {
@@ -169,18 +196,7 @@ private fun AlarmTimePicker(
                             if (useKeyboard) {
                                 TimeInput(state = state)
                             } else {
-                                TimePicker(
-                                    state = state,
-                                    shapes = TimePickerDefaults.shapes(timeFieldShape = MaterialTheme.shapes.large),
-                                    colors = TimePickerDefaults.colors(
-                                        clockDialColor = colors.surfaceContainerLow,
-                                        timeSelectorSelectedContainerColor = colors.primaryContainer,
-                                        timeSelectorSelectedContentColor = colors.onPrimaryContainer,
-                                        timeSelectorContainerColor = colors.surfaceContainerLow,
-                                        timeSelectorContentColor = colors.onSurface,
-                                    ),
-                                    layoutType = layout,
-                                )
+                                AlarmTimeDial(state, layout, maxHeight = dialHeight.coerceAtLeast(MIN_DIAL_HEIGHT))
                             }
                         }
                         DialogActionRow(
@@ -188,9 +204,9 @@ private fun AlarmTimePicker(
                             onConfirm = onConfirm,
                             onCancel = onCancel,
                             confirmEnabled = state.isInputValid,
-                            modifier = Modifier.padding(top = if (compactHeight) 4.dp else 8.dp),
+                            modifier = Modifier.padding(top = if (compactHeight) 2.dp else 8.dp),
                             leadingContent = {
-                                IconButton(onClick = {
+                                InputModeButton(useKeyboard) {
                                     focusManager.clearFocus()
                                     if (useKeyboard) {
                                         // Discard incomplete keypad entries when returning to the dial.
@@ -198,24 +214,57 @@ private fun AlarmTimePicker(
                                         state.minuteInput = state.minute
                                     }
                                     useKeyboard = !useKeyboard
-                                }) {
-                                    val icon = if (useKeyboard) {
-                                        MaterialR.drawable.ic_clock_black_24dp
-                                    } else {
-                                        MaterialR.drawable.ic_keyboard_black_24dp
-                                    }
-                                    val description = if (useKeyboard) {
-                                        MaterialR.string.material_timepicker_clock_mode_description
-                                    } else {
-                                        MaterialR.string.material_timepicker_text_input_mode_description
-                                    }
-                                    Icon(painterResource(icon), contentDescription = stringResource(description))
                                 }
                             },
                         )
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun InputModeButton(useKeyboard: Boolean, onClick: () -> Unit) {
+    val icon = if (useKeyboard) MaterialR.drawable.ic_clock_black_24dp else MaterialR.drawable.ic_keyboard_black_24dp
+    val description = if (useKeyboard) {
+        MaterialR.string.material_timepicker_clock_mode_description
+    } else {
+        MaterialR.string.material_timepicker_text_input_mode_description
+    }
+    IconButton(shapes = IconButtonDefaults.shapes(), onClick = onClick) {
+        Icon(painterResource(icon), contentDescription = stringResource(description))
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun AlarmTimeDial(state: TimePickerState, layout: TimePickerLayoutType, maxHeight: Dp) {
+    val colors = MaterialTheme.colorScheme
+    TimePicker(
+        state = state,
+        modifier = if (layout == TimePickerLayoutType.Horizontal) Modifier.fitWithinHeight(maxHeight) else Modifier,
+        shapes = TimePickerDefaults.shapes(timeFieldShape = MaterialTheme.shapes.large),
+        colors = TimePickerDefaults.colors(
+            clockDialColor = colors.surfaceContainerLow,
+            timeSelectorSelectedContainerColor = colors.primaryContainer,
+            timeSelectorSelectedContentColor = colors.onPrimaryContainer,
+            timeSelectorContainerColor = colors.surfaceContainerLow,
+            timeSelectorContentColor = colors.onSurface,
+        ),
+        layoutType = layout,
+    )
+}
+
+/** Scales the content down to [maxHeight], because the dial has a fixed size and would be cut off. */
+private fun Modifier.fitWithinHeight(maxHeight: Dp): Modifier = layout { measurable, constraints ->
+    val placeable = measurable.measure(constraints.copy(minHeight = 0, maxHeight = Constraints.Infinity))
+    val scale = (maxHeight.toPx() / placeable.height).coerceAtMost(1f)
+    layout((placeable.width * scale).roundToInt(), (placeable.height * scale).roundToInt()) {
+        placeable.placeWithLayer(0, 0) {
+            scaleX = scale
+            scaleY = scale
+            transformOrigin = TransformOrigin(0f, 0f)
         }
     }
 }

@@ -5,6 +5,7 @@ import android.os.Bundle
 import androidx.activity.compose.setContent
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -21,9 +22,11 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
@@ -35,21 +38,20 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.core.view.WindowCompat
 import org.fossify.clock.BuildConfig
 import org.fossify.clock.R
 import org.fossify.clock.ui.components.ClockTopBar
+import org.fossify.clock.ui.components.ConnectedRowSurface
+import org.fossify.clock.ui.components.RowChevron
 import org.fossify.clock.ui.theme.ClockTheme
-import org.fossify.clock.ui.theme.connectedRowShape
 import org.fossify.commons.activities.FAQActivity
 import org.fossify.commons.activities.LicenseActivity
 import org.fossify.commons.extensions.launchViewIntent
@@ -66,6 +68,7 @@ import org.fossify.commons.R as CommonsR
 class AboutActivity : SimpleActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        WindowCompat.setDecorFitsSystemWindows(window, false)
         val links = listOf(
             AboutLink(CommonsR.drawable.ic_code_vector, R.string.about_source) { launchViewIntent(FORK_URL) },
             AboutLink(CommonsR.drawable.ic_link_vector, R.string.about_releases) {
@@ -98,7 +101,6 @@ class AboutActivity : SimpleActivity() {
                 )
             }
         }
-        setupEdgeToEdge()
     }
 
     private fun openFaq() {
@@ -174,7 +176,11 @@ private fun AboutScreen(
         containerColor = colors.surface,
         contentWindowInsets = WindowInsets.navigationBars.union(WindowInsets.displayCutout)
             .only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal),
-        topBar = { ClockTopBar(CommonsR.string.about, onBack) },
+        topBar = {
+            Box(Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))) {
+                ClockTopBar(CommonsR.string.about, onBack)
+            }
+        },
     ) { contentPadding ->
         BoxWithConstraints(
             modifier = Modifier
@@ -266,17 +272,12 @@ private fun AboutScreen(
 @Composable
 private fun AboutLinkRow(link: AboutLink, first: Boolean, last: Boolean) {
     val colors = MaterialTheme.colorScheme
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = connectedRowShape(first = first, last = last, outerCorner = 20.dp, innerCorner = 4.dp),
-        color = colors.surfaceContainer,
-        contentColor = colors.onSurface,
-    ) {
+    ConnectedRowSurface(first = first, last = last, color = colors.surfaceContainer) { interactionSource ->
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = 56.dp)
-                .clickable(role = Role.Button, onClick = link.onClick)
+                .clickable(interactionSource, LocalIndication.current, role = Role.Button, onClick = link.onClick)
                 .padding(horizontal = 16.dp, vertical = 12.dp),
             horizontalArrangement = Arrangement.spacedBy(16.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -292,15 +293,7 @@ private fun AboutLinkRow(link: AboutLink, first: Boolean, last: Boolean) {
                 modifier = Modifier.weight(1f),
                 style = MaterialTheme.typography.titleMedium,
             )
-            val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
-            Icon(
-                painter = painterResource(CommonsR.drawable.ic_chevron_right_vector),
-                contentDescription = null,
-                modifier = Modifier
-                    .size(20.dp)
-                    .graphicsLayer { if (isRtl) scaleX = -1f },
-                tint = colors.onSurfaceVariant,
-            )
+            RowChevron()
         }
     }
 }

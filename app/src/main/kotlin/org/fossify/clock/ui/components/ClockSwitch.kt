@@ -7,6 +7,7 @@ import androidx.compose.material3.SwitchColors
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import org.fossify.commons.R as CommonsR
 
@@ -18,9 +19,15 @@ internal fun ClockSwitch(
     enabled: Boolean = true,
     colors: SwitchColors = SwitchDefaults.colors(),
 ) {
+    val haptics = LocalHapticFeedback.current
     Switch(
         checked = checked,
-        onCheckedChange = onCheckedChange,
+        onCheckedChange = onCheckedChange?.let { change ->
+            {
+                haptics.toggle(it)
+                change(it)
+            }
+        },
         modifier = modifier,
         enabled = enabled,
         colors = colors,

@@ -1,25 +1,27 @@
 package org.fossify.clock.ui.alarm
 
-import android.animation.ValueAnimator
-import androidx.annotation.DrawableRes
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
@@ -27,41 +29,74 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonColors
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.toPath
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Matrix
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.platform.LocalLocale
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.util.lerp
+import androidx.graphics.shapes.Morph
+import kotlin.math.roundToInt
 import org.fossify.clock.R
-import org.fossify.clock.ui.dialogs.formatHeroTime
+import org.fossify.clock.ui.components.RowChevron
+import org.fossify.clock.ui.components.TimeText
+import org.fossify.clock.ui.components.confirm
+import org.fossify.clock.ui.components.controlShape
+import org.fossify.clock.ui.components.numerals
 import org.fossify.commons.R as CommonsR
 
-private const val ALERT_PULSE_DURATION_MILLIS = 1_100
+private const val BREATH_DURATION_MILLIS = 1_600
+private const val DISMISS_SLIDE_THRESHOLD = 0.80f
+private val ActivationKeys = setOf(Key.Enter, Key.NumPadEnter, Key.Spacebar, Key.DirectionCenter)
 
 @Composable
 fun RingingAlarmScreen(
+    alarmId: Int,
     label: String,
     time: String,
     actionsEnabled: Boolean,
@@ -78,25 +113,27 @@ fun RingingAlarmScreen(
         ) {
             val sideBySide = maxWidth >= 600.dp && maxWidth > maxHeight
             val gutter = if (maxWidth >= 600.dp) 24.dp else 16.dp
-            val viewportHeight = maxHeight
 
+            // Only time and label scroll. However long the label or large the font, the controls stay in reach.
             if (sideBySide) {
                 Row(
                     modifier = Modifier
                         .widthIn(max = 880.dp)
-                        .fillMaxWidth()
-                        .verticalScroll(rememberScrollState())
-                        .heightIn(min = viewportHeight)
-                        .padding(horizontal = gutter, vertical = 20.dp),
+                        .fillMaxSize()
+                        .padding(horizontal = gutter),
                     horizontalArrangement = Arrangement.spacedBy(28.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     RingingAlarmHero(
                         time = time,
                         label = label,
-                        modifier = Modifier.weight(1.1f),
+                        modifier = Modifier
+                            .weight(1.1f)
+                            .verticalScroll(rememberScrollState())
+                            .padding(vertical = 20.dp),
                     )
                     RingingAlarmActions(
+                        alarmId = alarmId,
                         enabled = actionsEnabled,
                         onSnooze = onSnooze,
                         onDismiss = onDismiss,
@@ -105,32 +142,30 @@ fun RingingAlarmScreen(
                     )
                 }
             } else {
+                val compact = maxHeight < 400.dp
                 Column(
                     modifier = Modifier
                         .widthIn(max = 480.dp)
-                        .fillMaxWidth()
-                        .verticalScroll(rememberScrollState())
-                        .heightIn(min = viewportHeight)
-                        .padding(horizontal = gutter, vertical = 24.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.SpaceBetween,
+                        .fillMaxSize()
+                        .padding(horizontal = gutter),
                 ) {
-                    Spacer(Modifier.height(16.dp))
-                    RingingAlarmHero(
-                        time = time,
-                        label = label,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 24.dp),
-                    )
+                    Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                        RingingAlarmHero(
+                            time = time,
+                            label = label,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .verticalScroll(rememberScrollState())
+                                .padding(vertical = 24.dp),
+                        )
+                    }
                     RingingAlarmActions(
+                        alarmId = alarmId,
                         enabled = actionsEnabled,
                         onSnooze = onSnooze,
                         onDismiss = onDismiss,
-                        compact = false,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 16.dp),
+                        compact = compact,
+                        modifier = Modifier.padding(top = 16.dp, bottom = 24.dp),
                     )
                 }
             }
@@ -138,6 +173,7 @@ fun RingingAlarmScreen(
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun RingingAlarmHero(
     time: String,
@@ -145,64 +181,46 @@ private fun RingingAlarmHero(
     modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
-    val animatorsEnabled = ValueAnimator.areAnimatorsEnabled()
-    val pulseScale = if (animatorsEnabled) {
-        val transition = rememberInfiniteTransition(label = "Ringing alarm pulse")
-        val animated by transition.animateFloat(
-            initialValue = 1f,
-            targetValue = 1.08f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = ALERT_PULSE_DURATION_MILLIS),
-                repeatMode = RepeatMode.Reverse,
-            ),
-            label = "Alert badge scale",
-        )
-        animated
-    } else {
-        1f
-    }
+    // Repeating forever needs a fixed duration, so this is the one motion that is not a spring.
+    val breath = rememberInfiniteTransition(label = "Ringing alarm").animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(BREATH_DURATION_MILLIS), RepeatMode.Reverse),
+        label = "Breath",
+    )
+    val shapes = remember { Morph(MaterialShapes.Circle, MaterialShapes.Cookie9Sided) }
+    val path = remember { Path() }
 
     Column(
         modifier = modifier,
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        Surface(
-            modifier = Modifier.graphicsLayer {
-                scaleX = pulseScale
-                scaleY = pulseScale
+        Box(
+            modifier = Modifier.size(80.dp).drawBehind {
+                // The shapes fill a unit square.
+                val extent = size.minDimension * lerp(0.88f, 1f, breath.value)
+                shapes.toPath(breath.value, path)
+                path.transform(Matrix().apply { scale(extent, extent) })
+                translate((size.width - extent) / 2, (size.height - extent) / 2) {
+                    drawPath(path, colors.tertiaryContainer)
+                }
             },
-            shape = CircleShape,
-            color = colors.tertiaryContainer,
-            contentColor = colors.onTertiaryContainer,
+            contentAlignment = Alignment.Center,
         ) {
-            Box(Modifier.size(56.dp), contentAlignment = Alignment.Center) {
-                Icon(
-                    painter = painterResource(R.drawable.ic_alarm_filled_vector),
-                    contentDescription = null,
-                    modifier = Modifier.size(28.dp),
-                )
-            }
+            Icon(
+                painter = painterResource(R.drawable.ic_alarm_filled_vector),
+                contentDescription = null,
+                modifier = Modifier.size(32.dp),
+                tint = colors.onTertiaryContainer,
+            )
         }
 
-        val locale = LocalLocale.current.platformLocale
-        val timeStyle = MaterialTheme.typography.displayLarge.copy(
-            fontSize = 104.sp,
-            lineHeight = 1.12.em,
-            fontWeight = FontWeight.Normal,
-            letterSpacing = (-0.03).em,
-            fontFeatureSettings = "tnum",
-        )
-        Text(
-            text = formatHeroTime(time, locale),
-            style = timeStyle,
+        TimeText(
+            time = time,
+            style = MaterialTheme.typography.displayLarge.numerals(104.sp),
             color = colors.onSurface,
-            textAlign = TextAlign.Center,
-            maxLines = 1,
-            autoSize = TextAutoSize.StepBased(minFontSize = 32.sp, maxFontSize = timeStyle.fontSize),
-            modifier = Modifier
-                .fillMaxWidth()
-                .semantics { heading() },
+            modifier = Modifier.semantics { heading() },
         )
 
         if (label.isNotBlank()) {
@@ -211,16 +229,16 @@ private fun RingingAlarmHero(
                 style = MaterialTheme.typography.headlineSmall,
                 color = colors.onSurfaceVariant,
                 textAlign = TextAlign.Center,
-                maxLines = 3,
-                overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.padding(horizontal = 8.dp),
             )
         }
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun RingingAlarmActions(
+    alarmId: Int,
     enabled: Boolean,
     onSnooze: () -> Unit,
     onDismiss: () -> Unit,
@@ -228,72 +246,182 @@ private fun RingingAlarmActions(
     modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
+    val haptics = LocalHapticFeedback.current
     Column(
         modifier = modifier,
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+        verticalArrangement = Arrangement.spacedBy(20.dp),
     ) {
-        RingingActionButton(
-            text = stringResource(CommonsR.string.snooze),
-            icon = CommonsR.drawable.ic_snooze_vector,
-            onClick = onSnooze,
+        Button(
+            onClick = {
+                haptics.confirm()
+                onSnooze()
+            },
             enabled = enabled,
-            minHeight = if (compact) 64.dp else 72.dp,
-            colors = ButtonDefaults.buttonColors(
-                containerColor = colors.secondaryContainer,
-                contentColor = colors.onSecondaryContainer,
+            shapes = ButtonDefaults.shapes(
+                shape = CircleShape,
+                pressedShape = MaterialTheme.shapes.large,
             ),
-            modifier = Modifier.fillMaxWidth(),
-        )
-        RingingActionButton(
-            text = stringResource(CommonsR.string.dismiss),
-            icon = R.drawable.ic_alarm_off_vector,
-            onClick = onDismiss,
+            colors = ButtonDefaults.buttonColors(
+                containerColor = colors.primary,
+                contentColor = colors.onPrimary,
+            ),
+            contentPadding = PaddingValues(horizontal = 24.dp, vertical = 18.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .defaultMinSize(minHeight = if (compact) 68.dp else 80.dp),
+        ) {
+            Icon(
+                painter = painterResource(CommonsR.drawable.ic_snooze_vector),
+                contentDescription = null,
+                modifier = Modifier
+                    .padding(end = 12.dp)
+                    .size(26.dp),
+            )
+            Text(
+                text = stringResource(CommonsR.string.snooze),
+                style = MaterialTheme.typography.titleLarge,
+                textAlign = TextAlign.Center,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+
+        SlideToDismissBar(
+            alarmId = alarmId,
             enabled = enabled,
-            minHeight = if (compact) 68.dp else 76.dp,
-            colors = ButtonDefaults.buttonColors(
-                containerColor = colors.tertiary,
-                contentColor = colors.onTertiary,
-            ),
+            compact = compact,
+            onDismiss = onDismiss,
             modifier = Modifier.fillMaxWidth(),
         )
     }
 }
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+/**
+ * Deliberate slide-to-dismiss track so a half-asleep tap cannot end an alarm by accident.
+ * Exposes a standard click action and keyboard activation for accessibility services and switch access.
+ */
 @Composable
-private fun RingingActionButton(
-    text: String,
-    @DrawableRes icon: Int,
-    onClick: () -> Unit,
+private fun SlideToDismissBar(
+    alarmId: Int,
     enabled: Boolean,
-    minHeight: Dp,
-    colors: ButtonColors,
+    compact: Boolean,
+    onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Button(
-        onClick = onClick,
-        enabled = enabled,
-        shapes = ButtonDefaults.shapes(
-            shape = CircleShape,
-            pressedShape = MaterialTheme.shapes.large,
-        ),
-        colors = colors,
-        contentPadding = PaddingValues(horizontal = 24.dp, vertical = 16.dp),
-        modifier = modifier.defaultMinSize(minHeight = minHeight),
+    val colors = MaterialTheme.colorScheme
+    val haptics = LocalHapticFeedback.current
+    val density = LocalDensity.current
+    val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val dismissLabel = stringResource(CommonsR.string.dismiss)
+
+    val trackHeight = if (compact) 64.dp else 72.dp
+    val trackPadding = 6.dp
+    val thumbSize = trackHeight - trackPadding * 2
+
+    fun dismiss(): Boolean {
+        if (!enabled) return false
+        haptics.confirm()
+        onDismiss()
+        return true
+    }
+
+    Surface(
+        modifier = modifier
+            .height(trackHeight)
+            .focusable(enabled = enabled)
+            .onKeyEvent { it.type == KeyEventType.KeyUp && it.key in ActivationKeys && dismiss() }
+            // One named button. Merging instead would leave it nameless next to a copy of its label.
+            .clearAndSetSemantics {
+                contentDescription = dismissLabel
+                role = Role.Button
+                onClick(label = dismissLabel) { dismiss() }
+            },
+        shape = CircleShape,
+        color = colors.surfaceContainerHigh,
+        contentColor = colors.onSurface,
     ) {
-        Icon(
-            painter = painterResource(icon),
-            contentDescription = null,
-            modifier = Modifier
-                .padding(end = 12.dp)
-                .size(24.dp),
-        )
-        Text(
-            text = text,
-            style = MaterialTheme.typography.titleLarge,
-            textAlign = TextAlign.Center,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-        )
+        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+            val travel = with(density) { (maxWidth - trackHeight).toPx() }.coerceAtLeast(1f)
+            val threshold = travel * DISMISS_SLIDE_THRESHOLD
+            val fillColor = colors.tertiaryContainer
+            val springSpec = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
+            var offset by remember(alarmId) { mutableFloatStateOf(0f) }
+            val sliding by remember(alarmId) { derivedStateOf { offset > 0f } }
+            val dragState = rememberDraggableState { delta ->
+                val previous = offset
+                offset = (previous + delta).coerceIn(0f, travel)
+                if (previous < threshold && offset >= threshold) {
+                    haptics.performHapticFeedback(HapticFeedbackType.GestureThresholdActivate)
+                }
+            }
+
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .drawBehind {
+                        if (offset > 0f) {
+                            val width = size.height + offset
+                            drawRoundRect(
+                                color = fillColor,
+                                topLeft = Offset(if (isRtl) size.width - width else 0f, 0f),
+                                size = Size(width, size.height),
+                                cornerRadius = CornerRadius(size.height / 2f),
+                            )
+                        }
+                    }
+                    .draggable(
+                        state = dragState,
+                        orientation = Orientation.Horizontal,
+                        enabled = enabled,
+                        reverseDirection = isRtl,
+                        onDragStopped = {
+                            if (offset >= threshold) dismiss()
+                            // Springs back even then: if the alarm still rings, the control has to be usable.
+                            dragState.drag {
+                                animate(offset, 0f, animationSpec = springSpec) { value, _ -> dragBy(value - offset) }
+                            }
+                        },
+                    ),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .padding(horizontal = thumbSize + trackPadding * 2)
+                        .graphicsLayer {
+                            alpha = (1f - offset / threshold).coerceIn(0f, 1f)
+                        },
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = dismissLabel,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = colors.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    RowChevron()
+                }
+
+                Surface(
+                    modifier = Modifier
+                        .align(Alignment.CenterStart)
+                        .padding(start = trackPadding)
+                        .offset { IntOffset(offset.roundToInt(), 0) }
+                        .size(thumbSize),
+                    shape = controlShape(thumbSize, pressed = false, active = sliding),
+                    color = colors.tertiary,
+                    contentColor = colors.onTertiary,
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_alarm_off_vector),
+                            contentDescription = null,
+                            modifier = Modifier.size(26.dp),
+                        )
+                    }
+                }
+            }
+        }
     }
 }

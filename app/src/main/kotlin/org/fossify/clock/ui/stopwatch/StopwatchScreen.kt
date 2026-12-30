@@ -3,8 +3,10 @@ package org.fossify.clock.ui.stopwatch
 import androidx.annotation.StringRes
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -21,7 +23,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -39,8 +40,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -56,6 +60,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import java.text.NumberFormat
 import org.fossify.clock.R
 import org.fossify.clock.extensions.formatStopwatchTime
 import org.fossify.clock.helpers.SORT_BY_LAP
@@ -65,12 +70,15 @@ import org.fossify.clock.helpers.Stopwatch
 import org.fossify.clock.ui.components.Digits
 import org.fossify.clock.ui.components.PlaybackControls
 import org.fossify.clock.ui.components.SideAction
+import org.fossify.clock.ui.components.confirm
+import org.fossify.clock.ui.components.itemMotion
 import org.fossify.clock.ui.components.numerals
 import org.fossify.clock.ui.components.scaleToFit
-import org.fossify.clock.ui.theme.connectedRowShape
+import org.fossify.clock.ui.components.springCornerShape
+import org.fossify.clock.ui.components.springIn
+import org.fossify.clock.ui.components.tap
 import org.fossify.clock.ui.theme.tabular
 import org.fossify.commons.helpers.SORT_DESCENDING
-import java.text.NumberFormat
 import org.fossify.commons.R as CommonsR
 
 /** Everything about the stopwatch that does not change while it ticks. [laps] holds recorded laps only. */
@@ -175,11 +183,26 @@ private fun StopwatchTime(
             Stopwatch.State.RUNNING -> R.string.stopwatch_pause
         },
     )
+    val haptics = LocalHapticFeedback.current
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val scale = animateFloatAsState(
+        targetValue = if (pressed) 0.96f else 1f,
+        animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
+        label = "Pressed time",
+    )
     Box(
         modifier = modifier
             .fillMaxWidth()
             .clip(MaterialTheme.shapes.extraLarge)
-            .clickable(role = Role.Button, onClickLabel = label, onClick = onToggle),
+            .clickable(interactionSource, LocalIndication.current, role = Role.Button, onClickLabel = label) {
+                if (status == Stopwatch.State.RUNNING) haptics.tap() else haptics.confirm()
+                onToggle()
+            }
+            .graphicsLayer {
+                scaleX = scale.value
+                scaleY = scale.value
+            },
         contentAlignment = Alignment.Center,
     ) {
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
@@ -217,9 +240,6 @@ private fun LapTable(
 ) {
     val listState = rememberLazyListState()
     val laps = state.laps
-    val best = remember(laps) { laps.minByOrNull { it.lapTime } }
-    val worst = remember(laps) { laps.maxByOrNull { it.lapTime } }
-    val ranked = best != null && worst != null && best.lapTime < worst.lapTime
     // A new lap is always announced at the top; a rotation or a return to the tab keeps the position.
     var shownLaps by rememberSaveable { mutableIntStateOf(laps.size) }
     LaunchedEffect(laps.size) {
@@ -241,7 +261,7 @@ private fun LapTable(
                 item(key = "current_lap") {
                     LapRow(
                         number = laps.size + 1,
-                        shape = connectedRowShape(first = true, last = false),
+                        shape = springCornerShape(top = 20.dp, bottom = 4.dp),
                         color = MaterialTheme.colorScheme.primaryContainer,
                     ) {
                         LapTime(R.string.stopwatch_lap_time, { currentLapTime().formatStopwatchTime(false) })
@@ -250,24 +270,14 @@ private fun LapTable(
                 }
             }
             itemsIndexed(laps, key = { _, lap -> lap.id }) { index, lap ->
-                val isBest = ranked && lap.id == best.id
-                val accent = if (isBest) MaterialTheme.colorScheme.primary else Color.Unspecified
                 LapRow(
                     number = lap.id,
-                    shape = connectedRowShape(first = false, last = index == laps.lastIndex),
-                    modifier = Modifier.animateItem(),
-                    marker = when {
-                        isBest -> LapMarker("▼", R.string.fastest_lap)
-                        ranked && lap.id == worst.id -> LapMarker("▲", R.string.slowest_lap)
-                        else -> null
-                    },
-                    markerColor = accent,
+                    shape = springCornerShape(top = 4.dp, bottom = if (index == laps.lastIndex) 20.dp else 4.dp),
+                    modifier = itemMotion().springIn(animate = lap.id > shownLaps),
                 ) {
                     LapTime(
                         label = R.string.stopwatch_lap_time,
                         text = { lap.lapTime.formatStopwatchTime(false) },
-                        color = accent,
-                        fontWeight = if (isBest) FontWeight.Bold else FontWeight.Normal,
                     )
                     LapTime(R.string.stopwatch_total_time, { lap.totalTime.formatStopwatchTime(false) })
                 }
@@ -318,25 +328,18 @@ private fun RowScope.SortHeader(label: Int, column: Int, sorting: Int, align: Te
     }
 }
 
-private class LapMarker(val symbol: String, @param:StringRes val description: Int)
-
-/** Read out as one item: the lap, its rank if it has one, and both times with their column names. */
+/** Read out as one item: the lap number and both times with their column names. */
 @Composable
 private fun LapRow(
     number: Int,
-    shape: RoundedCornerShape,
+    shape: Shape,
     modifier: Modifier = Modifier,
     color: Color = MaterialTheme.colorScheme.surfaceContainer,
-    marker: LapMarker? = null,
-    markerColor: Color = Color.Unspecified,
     times: @Composable RowScope.() -> Unit,
 ) {
     val locale = LocalConfiguration.current.locales[0]
     val numberText = remember(number, locale) { NumberFormat.getIntegerInstance(locale).format(number) }
-    val description = listOfNotNull(
-        "${stringResource(R.string.lap)} $numberText",
-        marker?.let { stringResource(it.description) },
-    ).joinToString()
+    val description = "${stringResource(R.string.lap)} $numberText"
     Surface(
         modifier = modifier.fillMaxWidth().semantics(mergeDescendants = true) {},
         shape = shape,
@@ -348,18 +351,13 @@ private fun LapRow(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(Modifier.weight(1f)) {
-                Row(
+                Text(
+                    text = numberText,
                     modifier = Modifier
                         .clearAndSetSemantics { contentDescription = description }
                         .scaleToFit(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(numberText, style = MaterialTheme.typography.titleMedium.tabular())
-                    if (marker != null) {
-                        Text(marker.symbol, color = markerColor, style = MaterialTheme.typography.labelSmall)
-                    }
-                }
+                    style = MaterialTheme.typography.titleMedium.tabular(),
+                )
             }
             times()
         }

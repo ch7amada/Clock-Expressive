@@ -51,5 +51,4 @@
     <string name="not_scheduled">未排定</string>
     <string name="alarm_timed_out">鬧鐘已逾時</string>
     <string name="missed_alarm">錯過的鬧鐘</string>
-    <string name="replaced_by_another_alarm">已被其他鬧鐘取代</string>
 </resources>

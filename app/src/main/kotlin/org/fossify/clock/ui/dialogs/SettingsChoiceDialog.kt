@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -17,6 +18,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
+import org.fossify.clock.ui.components.ConnectedRadioRow
+import org.fossify.clock.ui.components.ConnectedRowGap
 import org.fossify.commons.R as CommonsR
 
 internal data class SettingsChoice(val value: Int, @StringRes val label: Int)
@@ -42,7 +45,7 @@ internal fun SettingsChoiceDialog(
                         .weight(1f, fill = false)
                         .verticalScroll(rememberScrollState())
                         .selectableGroup(),
-                    verticalArrangement = Arrangement.spacedBy(DialogRowGap),
+                    verticalArrangement = Arrangement.spacedBy(ConnectedRowGap),
                 ) {
                     options.forEachIndexed { index, option ->
                         ConnectedRadioRow(
@@ -64,6 +67,7 @@ internal fun SettingsChoiceDialog(
                 ) {
                     TextButton(
                         onClick = onDismiss,
+                        shapes = ButtonDefaults.shapes(),
                         modifier = Modifier.heightIn(min = 48.dp),
                     ) {
                         Text(stringResource(CommonsR.string.cancel))

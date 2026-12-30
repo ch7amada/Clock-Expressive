@@ -66,8 +66,6 @@ class TimerFragment : Fragment() {
     private var rows by mutableStateOf<List<TimerListItem>?>(null)
     private var selectedIds by mutableStateOf(emptySet<Int>())
     private var timerIdToScrollTo by mutableStateOf<Int?>(null)
-    private var animatePlacement by mutableStateOf(true)
-    private var skipNextPlacementAnimation = false
     private var refreshRequest = 0L
     private val pendingDeletes = mutableSetOf<Int>()
     private val pendingResets = mutableStateMapOf<Int, Job>()
@@ -103,7 +101,6 @@ class TimerFragment : Fragment() {
                     pendingResetIds = pendingResets.keys.toSet(),
                     selectedIds = selectedIds,
                     timerIdToScrollTo = timerIdToScrollTo,
-                    animatePlacement = animatePlacement,
                     onAdd = ::addTimer,
                     onClick = ::onTimerClick,
                     onLongClick = ::toggleSelection,
@@ -160,10 +157,7 @@ class TimerFragment : Fragment() {
 
     fun showSortingDialog() {
         val activity = activity as? SimpleActivity ?: return
-        ChangeTimerSortDialog(activity) {
-            skipNextPlacementAnimation = true
-            refreshTimers()
-        }
+        ChangeTimerSortDialog(activity) { refreshTimers() }
     }
 
     private fun refreshTimers() {
@@ -207,8 +201,6 @@ class TimerFragment : Fragment() {
                     else -> availableTimers
                 }
 
-                animatePlacement = !skipNextPlacementAnimation
-                skipNextPlacementAnimation = false
                 publishTimers(sortedTimers)
                 if (selectedIds.isNotEmpty()) {
                     updateSelection(selectedIds.intersect(availableTimers.mapNotNull { it.id }.toSet()))
@@ -306,7 +298,6 @@ class TimerFragment : Fragment() {
         val reordered = timers.toMutableList().apply { add(to, removeAt(from)) }
         config.timersCustomSorting = reordered.joinToString { it.id.toString() }
         if (config.timerSort != SORT_BY_CUSTOM) config.timerSort = SORT_BY_CUSTOM
-        animatePlacement = true
         publishTimers(reordered)
     }
 

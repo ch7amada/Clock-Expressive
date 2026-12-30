@@ -1,5 +1,6 @@
 package org.fossify.clock.ui.alarm
 
+import androidx.compose.animation.core.VectorConverter
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -17,9 +18,11 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
@@ -28,17 +31,21 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.math.roundToInt
 import org.fossify.clock.R
 import org.fossify.clock.ui.components.ClockSwitch
+import org.fossify.clock.ui.components.ColorConverter
 import org.fossify.clock.ui.components.ConnectedRow
 import org.fossify.clock.ui.components.DragHandle
 import org.fossify.clock.ui.components.EmptyList
 import org.fossify.clock.ui.components.ListScreen
 import org.fossify.clock.ui.components.TimeText
+import org.fossify.clock.ui.components.itemMotion
 import org.fossify.clock.ui.components.numerals
+import org.fossify.clock.ui.components.springState
+import org.fossify.clock.ui.components.step
 import org.fossify.clock.ui.components.supportingContentColor
 import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.rememberReorderableLazyListState
@@ -70,12 +77,12 @@ internal fun AlarmScreen(
     val selecting = selectedIds.isNotEmpty()
     val listState = rememberLazyListState()
     val haptics = LocalHapticFeedback.current
-    val placement = MaterialTheme.motionScheme.defaultSpatialSpec<IntOffset>()
     val reorderState = rememberReorderableLazyListState(listState) { from, to ->
         onMove(from.key as Int, to.key as Int)
-        haptics.performHapticFeedback(HapticFeedbackType.SegmentFrequentTick)
+        haptics.step()
     }
     ListScreen(
+        listState = listState,
         selectedCount = selectedIds.size,
         empty = alarms?.isEmpty() == true,
         addLabel = stringResource(R.string.add_alarm),
@@ -100,7 +107,7 @@ internal fun AlarmScreen(
                 ReorderableItem(
                     state = reorderState,
                     key = alarm.id,
-                    animateItemModifier = Modifier.animateItem(placementSpec = placement),
+                    animateItemModifier = itemMotion(),
                 ) { isDragging ->
                     ConnectedRow(
                         index = index,
@@ -140,7 +147,19 @@ internal fun AlarmScreen(
 @Composable
 private fun RowScope.AlarmContent(alarm: AlarmListItem) {
     val supporting = supportingContentColor()
-    val color = if (alarm.enabled) LocalContentColor.current else supporting
+    val motion = MaterialTheme.motionScheme
+    val color by springState(
+        target = if (alarm.enabled) LocalContentColor.current else supporting,
+        converter = ColorConverter,
+        spec = motion.defaultEffectsSpec(),
+    )
+    val weight by springState(
+        target = if (alarm.enabled) FontWeight.Medium.weight else FontWeight.Light.weight,
+        converter = Int.VectorConverter,
+        spec = motion.defaultEffectsSpec(),
+    )
+    // The system font has a face for every hundredth weight; stopping only at those lays the text out twice.
+    val fontWeight by remember { derivedStateOf { FontWeight((weight / 100f).roundToInt() * 100) } }
     Column(
         modifier = Modifier.weight(1f).padding(end = 16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -148,7 +167,7 @@ private fun RowScope.AlarmContent(alarm: AlarmListItem) {
         TimeText(
             time = alarm.time,
             style = MaterialTheme.typography.displayMedium
-                .numerals(52.sp, if (alarm.enabled) FontWeight.Medium else FontWeight.Light),
+                .numerals(52.sp, fontWeight),
             color = color,
         )
         CompositionLocalProvider(LocalContentColor provides supporting) {

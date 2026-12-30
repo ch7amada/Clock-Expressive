@@ -2,6 +2,8 @@ package org.fossify.clock.ui.dialogs
 
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
+import android.os.SystemClock
+import android.view.MotionEvent
 import android.view.Window
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
@@ -30,6 +32,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.compose.ui.res.stringResource
@@ -38,8 +41,12 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.doOnPreDraw
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
+import org.fossify.clock.ui.components.ConnectedRadioRow
+import org.fossify.clock.ui.components.ConnectedRowGap
+import org.fossify.clock.ui.components.reject
 import org.fossify.clock.ui.theme.ClockTheme
 import org.fossify.commons.extensions.getFormattedSeconds
 import org.fossify.commons.extensions.hideKeyboard
@@ -48,12 +55,15 @@ import org.fossify.commons.helpers.HOUR_SECONDS
 import org.fossify.commons.helpers.MINUTE_SECONDS
 import org.fossify.commons.R as CommonsR
 
+/** Taps this soon after the screen changed were meant for what was there before. */
+internal const val REPEATED_TAP_MILLIS = 500L
+
 internal fun ComponentActivity.showReminderDurationDialog(
     curSeconds: Int,
     showSecondsForCustom: Boolean = false,
     cancelCallback: (() -> Unit)? = null,
     callback: (Int) -> Unit,
-) {
+): ComponentDialog {
     hideKeyboard()
     val presets = sortedSetOf(
         MINUTE_SECONDS,
@@ -65,6 +75,17 @@ internal fun ComponentActivity.showReminderDurationDialog(
     )
     var showCustom by mutableStateOf(false)
     val dialog = object : ComponentDialog(this, android.R.style.Theme_DeviceDefault_Dialog) {
+        private var visibleSince = Long.MAX_VALUE
+
+        override fun onStart() {
+            super.onStart()
+            window?.decorView?.doOnPreDraw { visibleSince = SystemClock.uptimeMillis() }
+        }
+
+        // The second tap of a double tap on the button that opened this is neither a choice nor a cancellation.
+        override fun dispatchTouchEvent(ev: MotionEvent): Boolean =
+            ev.downTime - visibleSince < REPEATED_TAP_MILLIS || super.dispatchTouchEvent(ev)
+
         override fun cancel() {
             if (showCustom) {
                 window?.let { WindowCompat.getInsetsController(it, it.decorView).hide(WindowInsetsCompat.Type.ime()) }
@@ -111,7 +132,7 @@ internal fun ComponentActivity.showReminderDurationDialog(
                     ) {
                         Column(
                             modifier = Modifier.selectableGroup(),
-                            verticalArrangement = Arrangement.spacedBy(DialogRowGap),
+                            verticalArrangement = Arrangement.spacedBy(ConnectedRowGap),
                         ) {
                             val presetList = presets.toList()
                             presetList.forEachIndexed { index, seconds ->
@@ -137,6 +158,7 @@ internal fun ComponentActivity.showReminderDurationDialog(
         }
     })
     dialog.show()
+    return dialog
 }
 
 private enum class ReminderUnit(val label: Int, val seconds: Int) {
@@ -155,11 +177,12 @@ private fun CustomDurationPicker(
     var unit by remember { mutableStateOf(ReminderUnit.Minutes) }
     val value = rememberTextFieldState()
     val input = value.text.toString()
-    val seconds = (if (input.isEmpty()) 0 else input.toIntOrNull())
-        ?.takeIf { it in 0..Int.MAX_VALUE / unit.seconds }
+    val seconds = input.toIntOrNull()
+        ?.takeIf { it in 1..Int.MAX_VALUE / unit.seconds }
         ?.times(unit.seconds)
     val focusRequester = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
+    val haptics = LocalHapticFeedback.current
     val confirm = { seconds?.let(onConfirm) }
 
     LaunchedEffect(Unit) {
@@ -179,18 +202,21 @@ private fun CustomDurationPicker(
                 .fillMaxWidth()
                 .focusRequester(focusRequester),
             label = { Text(stringResource(CommonsR.string.value)) },
-            isError = seconds == null,
+            isError = input.isNotEmpty() && seconds == null,
             shape = MaterialTheme.shapes.medium,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
             lineLimits = TextFieldLineLimits.SingleLine,
             inputTransformation = InputTransformation {
-                if (asCharSequence().any { !it.isDigit() }) revertAllChanges()
+                if (asCharSequence().any { !it.isDigit() }) {
+                    revertAllChanges()
+                    haptics.reject()
+                }
             },
             onKeyboardAction = { confirm() },
         )
         Column(
             modifier = Modifier.selectableGroup(),
-            verticalArrangement = Arrangement.spacedBy(DialogRowGap),
+            verticalArrangement = Arrangement.spacedBy(ConnectedRowGap),
         ) {
             val units = ReminderUnit.entries.drop(if (showSeconds) 0 else 1)
             units.forEachIndexed { index, option ->

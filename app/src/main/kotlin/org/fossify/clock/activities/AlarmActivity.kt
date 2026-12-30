@@ -2,142 +2,149 @@ package org.fossify.clock.activities
 
 import android.content.Intent
 import android.os.Bundle
+import android.os.SystemClock
 import android.provider.AlarmClock
 import android.view.WindowManager
+import androidx.activity.ComponentDialog
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.core.view.WindowCompat
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.launch
 import org.fossify.clock.extensions.alarmController
 import org.fossify.clock.extensions.config
-import org.fossify.clock.extensions.dbHelper
 import org.fossify.clock.extensions.getFormattedTime
-import org.fossify.clock.helpers.ALARM_ID
 import org.fossify.clock.helpers.getPassedSeconds
 import org.fossify.clock.models.Alarm
-import org.fossify.clock.models.AlarmEvent
+import org.fossify.clock.services.AlarmService
+import org.fossify.clock.services.RingingState
 import org.fossify.clock.ui.alarm.RingingAlarmScreen
+import org.fossify.clock.ui.dialogs.REPEATED_TAP_MILLIS
 import org.fossify.clock.ui.dialogs.showReminderDurationDialog
 import org.fossify.clock.ui.theme.ClockTheme
 import org.fossify.commons.helpers.MINUTE_SECONDS
 import org.fossify.commons.helpers.isOreoMr1Plus
-import org.greenrobot.eventbus.EventBus
-import org.greenrobot.eventbus.Subscribe
-import org.greenrobot.eventbus.ThreadMode
 
+/** Shows the alarm [AlarmService] is ringing for, then the next one, and closes when none is left. */
 class AlarmActivity : SimpleActivity() {
-    private var alarm: Alarm? = null
-    private var snoozePickerOpen by mutableStateOf(false)
-    private var actionDispatched by mutableStateOf(false)
+    private var alarm by mutableStateOf<Alarm?>(null)
+    private var time by mutableStateOf("")
+    private var snoozeDialog by mutableStateOf<ComponentDialog?>(null)
+    private var shownAt = 0L
+
+    /** Dismissed or snoozed here, but the service may not have processed that yet. */
+    private var handledAlarmId: Int? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        WindowCompat.setDecorFitsSystemWindows(window, false)
         showOverLockscreen()
-
-        val id = intent.getIntExtra(ALARM_ID, -1)
-        val ringingAlarm = dbHelper.getAlarmWithId(id)
-        if (ringingAlarm == null) {
-            finish()
-            return
+        lifecycleScope.launch {
+            AlarmService.ringing.collect(::showRingingAlarm)
         }
-        alarm = ringingAlarm
-
-        val label = ringingAlarm.label.ifEmpty {
-            getString(org.fossify.commons.R.string.alarm)
-        }
-        val time = getFormattedTime(
-            passedSeconds = getPassedSeconds(),
-            showSeconds = false,
-            makeAmPmSmaller = false,
-        ).toString()
-
-        EventBus.getDefault().register(this)
         setContent {
             ClockTheme(window = window) {
-                RingingAlarmScreen(
-                    label = label,
-                    time = time,
-                    actionsEnabled = !snoozePickerOpen && !actionDispatched,
-                    onSnooze = { snoozeAlarm() },
-                    onDismiss = { if (!snoozePickerOpen) dismissAlarmAndFinish() },
-                )
+                alarm?.let { alarm ->
+                    RingingAlarmScreen(
+                        alarmId = alarm.id,
+                        label = alarm.label.ifEmpty { getString(org.fossify.commons.R.string.alarm) },
+                        time = time,
+                        actionsEnabled = snoozeDialog == null,
+                        onSnooze = { if (!isRepeatedTap()) snoozeAlarm() },
+                        onDismiss = { if (!isRepeatedTap()) handleAlarm(alarmController::stopAlarm) },
+                    )
+                }
             }
         }
-        setupEdgeToEdge()
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        showOverLockscreen()
         when (intent.action) {
-            AlarmClock.ACTION_DISMISS_ALARM -> dismissAlarmAndFinish()
+            AlarmClock.ACTION_DISMISS_ALARM -> handleAlarm(alarmController::stopAlarm)
             AlarmClock.ACTION_SNOOZE_ALARM -> {
-                val durationMinutes = intent.getIntExtra(AlarmClock.EXTRA_ALARM_SNOOZE_DURATION, -1)
-                if (durationMinutes == -1) {
-                    snoozeAlarm()
-                } else {
-                    snoozeAlarm(durationMinutes)
-                }
-            }
-
-            else -> {
-                // no-op. user probably clicked the notification
+                val minutes = intent.getIntExtra(AlarmClock.EXTRA_ALARM_SNOOZE_DURATION, -1)
+                if (minutes == -1) snoozeAlarm() else snoozeAlarmFor(minutes)
             }
         }
     }
 
     override fun onDestroy() {
+        if (snoozeDialog != null) {
+            alarm?.let { alarmController.resumeAlarm(it.id) }
+        }
         super.onDestroy()
-        if (alarm != null) EventBus.getDefault().unregister(this)
     }
 
-    private fun snoozeAlarm(overrideSnoozeDuration: Int? = null) {
-        val alarmId = alarm?.id ?: return
-        if (actionDispatched || isFinishing) return
+    private fun showRingingAlarm(state: RingingState) {
+        if (state.alarms.none { it.id == handledAlarmId }) {
+            handledAlarmId = null
+        }
 
-        if (overrideSnoozeDuration != null) {
-            dismissAlarmAndFinish(overrideSnoozeDuration)
-        } else if (snoozePickerOpen) {
+        val next = state.alarms.firstOrNull { it.id != handledAlarmId }
+        if (next?.id != alarm?.id || next == null) {
+            snoozeDialog?.dismiss()
+            snoozeDialog = null
+        }
+        if (next == null) {
+            finishActivity()
             return
-        } else if (config.useSameSnooze) {
-            dismissAlarmAndFinish(config.snoozeTime)
-        } else {
-            snoozePickerOpen = true
+        }
+
+        if (next.id != alarm?.id) {
+            shownAt = SystemClock.elapsedRealtime()
+            time = getFormattedTime(
+                passedSeconds = getPassedSeconds(),
+                showSeconds = false,
+                makeAmPmSmaller = false,
+            ).toString()
+        }
+        alarm = next
+    }
+
+    /** The second tap of a double tap must not reach the alarm that has just replaced another one. */
+    private fun isRepeatedTap() = SystemClock.elapsedRealtime() - shownAt < REPEATED_TAP_MILLIS
+
+    private fun snoozeAlarm() {
+        val alarmId = alarm?.id ?: return
+        if (config.useSameSnooze) {
+            snoozeAlarmFor(config.snoozeTime)
+        } else if (snoozeDialog == null) {
             alarmController.silenceAlarm(alarmId)
-            showReminderDurationDialog(
+            snoozeDialog = showReminderDurationDialog(
                 curSeconds = config.snoozeTime * MINUTE_SECONDS,
                 cancelCallback = {
-                    dismissAlarmAndFinish()
+                    snoozeDialog = null
+                    alarmController.resumeAlarm(alarmId)
                 },
                 callback = {
-                    if (!actionDispatched && !isFinishing) {
-                        config.snoozeTime = it / MINUTE_SECONDS
-                        dismissAlarmAndFinish(config.snoozeTime)
-                    }
-                }
+                    snoozeDialog = null
+                    config.snoozeTime = it / MINUTE_SECONDS
+                    snoozeAlarmFor(config.snoozeTime)
+                },
             )
         }
     }
 
-    private fun dismissAlarmAndFinish(snoozeMinutes: Int = -1) {
-        val alarmId = alarm?.id ?: return
-        if (actionDispatched || isFinishing) return
+    private fun snoozeAlarmFor(minutes: Int) = handleAlarm { alarmController.snoozeAlarm(it, minutes) }
 
-        actionDispatched = true
-        if (snoozeMinutes != -1) {
-            alarmController.snoozeAlarm(alarmId, snoozeMinutes)
-        } else {
-            alarmController.stopAlarm(alarmId)
-        }
-        finishActivity()
+    private fun handleAlarm(action: (alarmId: Int) -> Unit) {
+        val alarmId = alarm?.id ?: return
+        if (alarmId == handledAlarmId) return
+        handledAlarmId = alarmId
+        action(alarmId)
+        showRingingAlarm(AlarmService.ringing.value)
     }
 
     private fun showOverLockscreen() {
+        @Suppress("DEPRECATION")
         window.addFlags(
             WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON or
-                    WindowManager.LayoutParams.FLAG_DISMISS_KEYGUARD or
-                    WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or
-                    WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON
+                WindowManager.LayoutParams.FLAG_DISMISS_KEYGUARD or
+                WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or
+                WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON,
         )
 
         if (isOreoMr1Plus()) {
@@ -146,16 +153,9 @@ class AlarmActivity : SimpleActivity() {
         }
     }
 
-    @Subscribe(threadMode = ThreadMode.MAIN)
-    fun onAlarmStoppedEvent(event: AlarmEvent.Stopped) {
-        if (event.alarmId == alarm?.id && !actionDispatched && !isFinishing) {
-            actionDispatched = true
-            finishActivity()
-        }
-    }
-
     private fun finishActivity() {
         finish()
+        @Suppress("DEPRECATION")
         overridePendingTransition(0, 0)
     }
 }

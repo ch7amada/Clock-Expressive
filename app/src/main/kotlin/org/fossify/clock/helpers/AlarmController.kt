@@ -70,7 +70,6 @@ internal interface AlarmSchedulerGateway {
     fun hideUpcomingNotification()
     fun notifyObservers(updateWidgets: Boolean, refreshUi: Boolean)
     fun showRemainingTimeToast(toastRequest: Int, remainingMillis: Long)
-    fun postAlarmStopped(alarmId: Int)
     fun sendServiceAction(action: String, alarmId: Int)
     fun postToMain(action: () -> Unit)
 }
@@ -662,10 +661,17 @@ class AlarmController internal constructor(
     }
 
     /**
-     * Silences the currently ringing alarm by stopping the alarm service.
+     * Silences the currently ringing alarm without stopping the service or dismissing the alarm.
      */
     fun silenceAlarm(alarmId: Int) {
-        scheduler.sendServiceAction(AlarmService.ACTION_STOP_ALARM, alarmId)
+        scheduler.sendServiceAction(AlarmService.ACTION_SILENCE_ALARM, alarmId)
+    }
+
+    /**
+     * Resumes sound and vibration for a silenced alarm (for example after cancelling the snooze picker).
+     */
+    fun resumeAlarm(alarmId: Int) {
+        scheduler.sendServiceAction(AlarmService.ACTION_RESUME_ALARM, alarmId)
     }
 
     /**
@@ -673,7 +679,6 @@ class AlarmController internal constructor(
      */
     fun stopAlarm(alarmId: Int) {
         scheduler.sendServiceAction(AlarmService.ACTION_STOP_ALARM, alarmId)
-        scheduler.postAlarmStopped(alarmId)
 
         runOrdered {
             synchronized(scheduleLock) {
@@ -699,7 +704,6 @@ class AlarmController internal constructor(
      */
     fun snoozeAlarm(alarmId: Int, snoozeMinutes: Int) {
         scheduler.sendServiceAction(AlarmService.ACTION_STOP_ALARM, alarmId)
-        scheduler.postAlarmStopped(alarmId)
 
         runOrdered {
             synchronized(scheduleLock) {
@@ -910,10 +914,6 @@ private class AndroidAlarmSchedulerGateway(
         toast.show()
     }
 
-    override fun postAlarmStopped(alarmId: Int) {
-        bus.post(AlarmEvent.Stopped(alarmId))
-    }
-
     @Suppress("TooGenericExceptionCaught")
     override fun sendServiceAction(action: String, alarmId: Int) {
         try {
@@ -924,7 +924,9 @@ private class AndroidAlarmSchedulerGateway(
 
             when (action) {
                 AlarmService.ACTION_START_ALARM -> context.startForegroundService(serviceIntent)
-                AlarmService.ACTION_STOP_ALARM -> context.startService(serviceIntent)
+                AlarmService.ACTION_STOP_ALARM,
+                AlarmService.ACTION_SILENCE_ALARM,
+                AlarmService.ACTION_RESUME_ALARM -> context.startService(serviceIntent)
                 else -> throw IllegalArgumentException("Unknown action: $action")
             }
         } catch (e: Exception) {

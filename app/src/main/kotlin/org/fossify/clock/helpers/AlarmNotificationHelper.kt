@@ -19,7 +19,7 @@ import org.fossify.commons.extensions.notificationManager
 /**
  * Helper class to handle alarm notifications in the app.
  * This includes creating notification channels, building notifications for active alarms,
- * and posting notifications for missed or replaced alarms.
+ * and posting notifications for missed alarms.
  */
 class AlarmNotificationHelper(private val context: Context) {
 
@@ -131,32 +131,13 @@ class AlarmNotificationHelper(private val context: Context) {
     }
 
     /**
-     * Posts a notification for a replaced alarm (when a new alarm starts while another is active).
+     * Only for the moment between starting the service for an alarm that no longer exists and stopping it again.
      */
-    fun postReplacedAlarmNotification(replacedAlarm: Alarm) {
+    fun buildPlaceholderNotification(): Notification {
         createMissedAlarmNotificationChannel()
-
-        val replacedTime = context.getFormattedTime(
-            passedSeconds = replacedAlarm.timeInMinutes * 60,
-            showSeconds = false,
-            makeAmPmSmaller = false
-        )
-        val contentIntent = context.getOpenAlarmTabIntent()
-        val notification = NotificationCompat.Builder(context, MISSED_ALARM_NOTIFICATION_CHANNEL_ID)
-            .setContentTitle(context.getString(R.string.missed_alarm))
-            .setContentText(context.getString(R.string.replaced_by_another_alarm))
-            .setContentIntent(contentIntent)
-            .setSubText(replacedTime)
-            .setSmallIcon(R.drawable.ic_alarm_off_vector)
-            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
-            .setShowWhen(false)
-            .setAutoCancel(true)
+        return NotificationCompat.Builder(context, MISSED_ALARM_NOTIFICATION_CHANNEL_ID)
+            .setContentTitle(context.getString(org.fossify.commons.R.string.alarm))
+            .setSmallIcon(R.drawable.ic_alarm_vector)
             .build()
-
-        context.notificationManager.notify(
-            MISSED_ALARM_NOTIFICATION_TAG,
-            replacedAlarm.id,
-            notification
-        )
     }
 }

@@ -52,5 +52,4 @@
     <string name="alarm_timed_out">Ébresztő időkorlátja lejárt</string>
     <string name="not_scheduled">Nincs ütemezve</string>
     <string name="missed_alarm">Kihagyott ébresztés</string>
-    <string name="replaced_by_another_alarm">Másik ébresztés helyettesíti</string>
 </resources>

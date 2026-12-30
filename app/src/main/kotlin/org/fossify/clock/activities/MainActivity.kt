@@ -12,8 +12,11 @@ import android.view.ViewTreeObserver
 import android.view.WindowManager
 import androidx.activity.compose.setContent
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -35,6 +38,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationRail
@@ -54,6 +58,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
@@ -64,6 +69,8 @@ import androidx.fragment.app.commitNow
 import androidx.fragment.compose.AndroidFragment
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
+import java.time.temporal.WeekFields
+import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import org.fossify.clock.BuildConfig
@@ -97,6 +104,8 @@ import org.fossify.clock.ui.components.ListSelection
 import org.fossify.clock.ui.components.LocalListSelection
 import org.fossify.clock.ui.components.SelectionBar
 import org.fossify.clock.ui.components.scaleToFit
+import org.fossify.clock.ui.components.swap
+import org.fossify.clock.ui.components.tap
 import org.fossify.clock.ui.theme.ClockTheme
 import org.fossify.commons.extensions.appLaunched
 import org.fossify.commons.extensions.applyColorFilter
@@ -105,8 +114,6 @@ import org.fossify.commons.extensions.launchMoreAppsFromUsIntent
 import org.fossify.commons.extensions.shortcutManager
 import org.fossify.commons.extensions.storeNewYourAlarmSound
 import org.fossify.commons.extensions.toast
-import java.time.temporal.WeekFields
-import java.util.Locale
 
 class MainActivity : SimpleActivity() {
     private lateinit var pagerState: PagerState
@@ -256,9 +263,12 @@ class MainActivity : SimpleActivity() {
         val useRail = configuration.screenWidthDp >= 600 ||
             configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
         val selections = remember { List(TABS_COUNT) { mutableStateOf<ListSelection?>(null) } }
+        val motion = MaterialTheme.motionScheme
+        val haptics = LocalHapticFeedback.current
         val selectTab: (Int) -> Unit = { page ->
             if (page != pagerState.currentPage || pagerState.isScrollInProgress) {
-                scope.launch { pagerState.animateScrollToPage(page) }
+                if (page != pagerState.targetPage) haptics.tap()
+                scope.launch { pagerState.animateScrollToPage(page, animationSpec = motion.slowSpatialSpec()) }
             }
         }
         Surface(color = MaterialTheme.colorScheme.surface) {
@@ -326,8 +336,12 @@ class MainActivity : SimpleActivity() {
                     title = tab.label,
                     horizontalPadding = horizontalPadding,
                     actions = {
-                        if (tab == MainTab.ALARM || tab == MainTab.TIMER) {
-                            IconButton(onClick = ::showSortDialog) {
+                        AnimatedVisibility(
+                            visible = tab == MainTab.ALARM || tab == MainTab.TIMER,
+                            enter = fadeIn(motion.defaultEffectsSpec()) + scaleIn(motion.fastSpatialSpec()),
+                            exit = fadeOut(motion.fastEffectsSpec()) + scaleOut(motion.fastSpatialSpec()),
+                        ) {
+                            IconButton(onClick = ::showSortDialog, shapes = IconButtonDefaults.shapes()) {
                                 Icon(
                                     painter = painterResource(org.fossify.commons.R.drawable.ic_sort_vector),
                                     contentDescription = stringResource(org.fossify.commons.R.string.sort_by),
@@ -345,7 +359,7 @@ class MainActivity : SimpleActivity() {
     private fun MainOverflowMenu() {
         var expanded by remember { mutableStateOf(false) }
         Box {
-            IconButton(onClick = { expanded = true }) {
+            IconButton(onClick = { expanded = true }, shapes = IconButtonDefaults.shapes()) {
                 Icon(
                     painter = painterResource(org.fossify.commons.R.drawable.ic_three_dots_vector),
                     contentDescription = stringResource(org.fossify.commons.R.string.more_options),
@@ -446,7 +460,10 @@ class MainActivity : SimpleActivity() {
 
     @Composable
     private fun TabIcon(tab: MainTab, selected: Boolean) {
-        Icon(painterResource(if (selected) tab.filledIcon else tab.outlineIcon), contentDescription = null)
+        val motion = MaterialTheme.motionScheme
+        AnimatedContent(selected, transitionSpec = { motion.swap() }, label = "Tab icon") { filled ->
+            Icon(painterResource(if (filled) tab.filledIcon else tab.outlineIcon), contentDescription = null)
+        }
     }
 
     @Composable
