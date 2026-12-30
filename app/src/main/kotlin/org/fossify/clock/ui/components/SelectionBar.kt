@@ -3,12 +3,10 @@ package org.fossify.clock.ui.components
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -32,16 +30,9 @@ internal fun SelectionBar(
 ) {
     val locale = LocalConfiguration.current.locales[0]
     val countText = remember(count, locale) { NumberFormat.getIntegerInstance(locale).format(count) }
-    val colors = MaterialTheme.colorScheme
-    Surface(
-        modifier = modifier.fillMaxWidth(),
-        shape = CircleShape,
-        color = colors.secondaryContainer,
-        contentColor = colors.onSecondaryContainer,
-        tonalElevation = 2.dp,
-    ) {
+    Surface(modifier = modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.surfaceContainer) {
         Row(
-            modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
+            modifier = Modifier.heightIn(min = 64.dp).padding(horizontal = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -54,15 +45,9 @@ internal fun SelectionBar(
             Text(
                 text = "${stringResource(CommonsR.string.items_selected)}: $countText",
                 modifier = Modifier.weight(1f),
-                style = MaterialTheme.typography.titleMediumEmphasized,
+                style = MaterialTheme.typography.titleMedium,
             )
-            FilledTonalIconButton(
-                onClick = onDelete,
-                colors = IconButtonDefaults.filledTonalIconButtonColors(
-                    containerColor = colors.errorContainer,
-                    contentColor = colors.onErrorContainer,
-                ),
-            ) {
+            IconButton(onClick = onDelete) {
                 Icon(
                     painter = painterResource(CommonsR.drawable.ic_delete_vector),
                     contentDescription = stringResource(CommonsR.string.delete),
