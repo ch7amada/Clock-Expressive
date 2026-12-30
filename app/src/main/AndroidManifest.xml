@@ -119,7 +119,7 @@
 
         <activity
             android:name=".activities.SnoozeReminderActivity"
-            android:configChanges="orientation"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout"
             android:exported="false"
             android:theme="@style/Theme.Transparent" />
 
