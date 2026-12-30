@@ -2,12 +2,14 @@ package org.fossify.clock.helpers
 
 import org.fossify.clock.models.Alarm
 import org.fossify.commons.helpers.EVERY_DAY_BIT
-import org.fossify.commons.helpers.MONDAY_BIT
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.ZoneId
 
 class AlarmSchedulePlanTest {
 
@@ -30,6 +32,15 @@ class AlarmSchedulePlanTest {
         snoozedUntil = snoozedUntil,
     )
 
+    private val zone = ZoneId.of("Europe/Berlin")
+
+    /** On Monday 1 June 2026. */
+    private fun at(time: String) =
+        LocalDate.of(2026, 6, 1).atTime(LocalTime.parse(time)).atZone(zone).toInstant().toEpochMilli()
+
+    private fun candidate(alarm: Alarm, wasEnabledInDb: Boolean = true) =
+        DBHelper.RescheduleCandidate(alarm = alarm, wasEnabledInDb = wasEnabledInDb)
+
     @Test
     fun `planAlarmReschedule picks earliest alarm across 50 enabled alarms`() {
         val candidates = (1..50).map { id ->
@@ -37,108 +48,79 @@ class AlarmSchedulePlanTest {
             DBHelper.RescheduleCandidate(
                 alarm = alarm,
                 wasEnabledInDb = true,
-                hadPendingSnoozeInDb = false,
             )
         }
 
-        val baseTime = 1_800_000_000_000L
-        val plan = planAlarmReschedule(
-            candidates = candidates,
-            currentDayMinutes = 600,
-            nextTriggerTimeMillis = { alarm ->
-                // Make alarm #17 the earliest trigger even though it is not last in DB order.
-                if (alarm.id == 17) baseTime + 60_000L else baseTime + (alarm.id + 10) * 60_000L
-            },
-        )
+        val plan = planAlarmReschedule(candidates = candidates, nowMillis = at("08:00"), zone = zone)
 
         assertTrue(plan.hasEnabledAlarms)
         assertTrue(plan.expiredToDisable.isEmpty())
         assertEquals(50, plan.toSchedule.size)
-        assertEquals(17, plan.earliestUpcoming?.alarm?.id)
-        assertEquals(baseTime + 60_000L, plan.earliestUpcoming?.triggerTimeMillis)
+        assertEquals(21, plan.earliestUpcoming?.alarm?.id) // 21 * 23 = 483 minutes
+        assertEquals(at("08:03"), plan.earliestUpcoming?.triggerTimeMillis)
     }
 
     @Test
-    fun `planAlarmReschedule only disables newly expired or stale-snoozed non-recurring alarms`() {
-        val alreadyDisabled = DBHelper.RescheduleCandidate(
-            alarm = sampleAlarm(id = 1, days = TODAY_BIT, isEnabled = false),
-            wasEnabledInDb = false,
-            hadPendingSnoozeInDb = false,
-        )
-        val newlyExpired = DBHelper.RescheduleCandidate(
-            alarm = sampleAlarm(id = 2, days = TODAY_BIT, isEnabled = false),
-            wasEnabledInDb = true,
-            hadPendingSnoozeInDb = false,
-        )
-        val staleSnoozeOnDisabled = DBHelper.RescheduleCandidate(
-            alarm = sampleAlarm(id = 3, days = TODAY_BIT, isEnabled = false, snoozedUntil = 1L),
-            wasEnabledInDb = false,
-            hadPendingSnoozeInDb = true,
-        )
-        val disabledRecurring = DBHelper.RescheduleCandidate(
-            alarm = sampleAlarm(id = 4, days = MONDAY_BIT, isEnabled = false),
-            wasEnabledInDb = true,
-            hadPendingSnoozeInDb = false,
-        )
-
-        val plan = planAlarmReschedule(
-            candidates = listOf(alreadyDisabled, newlyExpired, staleSnoozeOnDisabled, disabledRecurring),
-            currentDayMinutes = 700,
-            nextTriggerTimeMillis = { 2_000_000_000_000L },
-        )
-
-        assertFalse(plan.hasEnabledAlarms)
-        assertTrue(plan.toSchedule.isEmpty())
-        assertNull(plan.earliestUpcoming)
-        assertEquals(listOf(2, 3), plan.expiredToDisable.map { it.id })
-    }
-
-    @Test
-    fun `planAlarmReschedule skips past today one-time alarms unless snoozed`() {
-        val futureSnooze = System.currentTimeMillis() + 300_000L
-        val pastToday = DBHelper.RescheduleCandidate(
-            alarm = sampleAlarm(id = 1, timeInMinutes = 300, days = TODAY_BIT, isEnabled = true),
-            wasEnabledInDb = true,
-            hadPendingSnoozeInDb = false,
-        )
-        val pastTodaySnoozed = DBHelper.RescheduleCandidate(
-            alarm = sampleAlarm(
-                id = 2,
-                timeInMinutes = 300,
-                days = TODAY_BIT,
-                isEnabled = true,
-                snoozedUntil = futureSnooze,
+    fun `planAlarmReschedule switches off and reports what was missed`() {
+        val candidates = listOf(
+            // Its day is over.
+            candidate(sampleAlarm(id = 1, days = TODAY_BIT, isEnabled = false), wasEnabledInDb = true),
+            // A snooze left behind by an alarm that is off.
+            candidate(
+                sampleAlarm(id = 2, days = TODAY_BIT, isEnabled = false, snoozedUntil = 1),
+                wasEnabledInDb = false,
             ),
-            wasEnabledInDb = true,
-            hadPendingSnoozeInDb = true,
-        )
-        val futureToday = DBHelper.RescheduleCandidate(
-            alarm = sampleAlarm(id = 3, timeInMinutes = 900, days = TODAY_BIT, isEnabled = true),
-            wasEnabledInDb = true,
-            hadPendingSnoozeInDb = false,
-        )
-        val tomorrow = DBHelper.RescheduleCandidate(
-            alarm = sampleAlarm(id = 4, timeInMinutes = 100, days = TOMORROW_BIT, isEnabled = true),
-            wasEnabledInDb = true,
-            hadPendingSnoozeInDb = false,
+            // Its time is over.
+            candidate(sampleAlarm(id = 3, timeInMinutes = 480, days = TODAY_BIT)),
+            candidate(sampleAlarm(id = 4, timeInMinutes = 420, days = TODAY_BIT, snoozedUntil = at("07:10"))),
+            // The snooze is over, but not the alarm.
+            candidate(sampleAlarm(id = 5, timeInMinutes = 420, snoozedUntil = at("07:10"))),
+            // Still to come.
+            candidate(sampleAlarm(id = 6, timeInMinutes = 420, days = TODAY_BIT, snoozedUntil = at("09:10"))),
+            candidate(sampleAlarm(id = 7, timeInMinutes = 480, days = TOMORROW_BIT)),
         )
 
-        val plan = planAlarmReschedule(
-            candidates = listOf(pastToday, pastTodaySnoozed, futureToday, tomorrow),
-            currentDayMinutes = 600,
-            nextTriggerTimeMillis = { alarm ->
-                when (alarm.id) {
-                    2 -> futureSnooze
-                    3 -> futureSnooze + 1_000_000L
-                    4 -> futureSnooze + 5_000_000L
-                    else -> 1L
-                }
-            },
-        )
+        val plan = planAlarmReschedule(candidates, nowMillis = at("09:00"), zone = zone)
 
-        assertTrue(plan.hasEnabledAlarms)
-        assertEquals(listOf(2, 3, 4), plan.toSchedule.map { it.alarm.id })
-        assertEquals(2, plan.earliestUpcoming?.alarm?.id)
+        assertEquals(listOf(1, 3, 4), plan.expiredToDisable.map { it.id })
+        assertEquals(listOf(1, 3, 4, 5), plan.missed.map { it.id })
+        assertEquals(listOf(2, 5), plan.snoozesToClear.map { it.id })
+        assertEquals(
+            mapOf(5 to at("07:00") + DAY, 6 to at("09:10"), 7 to at("08:00") + DAY),
+            plan.toSchedule.associate { it.alarm.id to it.triggerTimeMillis },
+        )
+        assertEquals(6, plan.earliestUpcoming?.alarm?.id)
+    }
+
+    @Test
+    fun `an alarm that is only just due rings instead of being missed`() {
+        val due = listOf(
+            candidate(sampleAlarm(id = 1, timeInMinutes = 540, days = TODAY_BIT)),
+            candidate(sampleAlarm(id = 2, timeInMinutes = 420, snoozedUntil = at("09:00"))),
+        )
+        val plan = planAlarmReschedule(due, nowMillis = at("09:00") + 30_000, zone = zone)
+
+        assertTrue(plan.missed.isEmpty())
+        assertTrue(plan.expiredToDisable.isEmpty())
+        assertEquals(listOf(at("09:00"), at("09:00")), plan.toSchedule.map { it.triggerTimeMillis })
+        assertNull(plan.earliestUpcoming)
+    }
+
+    @Test
+    fun `an alarm that rings or was jumped over by the clock is not touched`() {
+        val candidates = listOf(
+            candidate(sampleAlarm(id = 1, timeInMinutes = 420, days = TODAY_BIT)),
+            candidate(sampleAlarm(id = 2, days = TODAY_BIT, isEnabled = false), wasEnabledInDb = true),
+        )
+        val plans = listOf(
+            planAlarmReschedule(candidates, at("09:00"), zone, clockChanged = true),
+            planAlarmReschedule(candidates, at("09:00"), zone, isRinging = { true }),
+        )
+        plans.forEach {
+            assertTrue(it.missed.isEmpty())
+            assertTrue(it.expiredToDisable.isEmpty())
+            assertTrue(it.toSchedule.isEmpty())
+        }
     }
 
     @Test
@@ -155,81 +137,18 @@ class AlarmSchedulePlanTest {
     }
 
     @Test
-    fun `refreshNonRecurringAlarm translates tomorrow to today and expires past days`() {
-        val tomorrowToToday = sampleAlarm(id = 1, days = TOMORROW_BIT, isEnabled = true)
-        refreshNonRecurringAlarm(tomorrowToToday, daysSinceSaved = 1L)
-        assertTrue(tomorrowToToday.isEnabled)
-        assertEquals(TODAY_BIT, tomorrowToToday.days)
+    fun `selectUpcomingAlarm honors skips and snoozes`() {
+        val seven = sampleAlarm(id = 1, timeInMinutes = 420)
+        val half = sampleAlarm(id = 2, timeInMinutes = 450)
+        val off = sampleAlarm(id = 3, timeInMinutes = 415, isEnabled = false)
+        val today = LocalDate.of(2026, 6, 1).toEpochDay()
+        fun upcoming(vararg alarms: Alarm) =
+            selectUpcomingAlarm(alarms.toList(), at("06:50"), zone)?.let { it.alarm.id to it.triggerTimeMillis }
 
-        val expiredToday = sampleAlarm(id = 2, days = TODAY_BIT, isEnabled = true)
-        refreshNonRecurringAlarm(expiredToday, daysSinceSaved = 1L)
-        assertFalse(expiredToday.isEnabled)
-
-        val expiredTomorrow = sampleAlarm(id = 3, days = TOMORROW_BIT, isEnabled = true)
-        refreshNonRecurringAlarm(expiredTomorrow, daysSinceSaved = 2L)
-        assertFalse(expiredTomorrow.isEnabled)
-
-        val snoozedPastMidnight = sampleAlarm(
-            id = 4,
-            days = TODAY_BIT,
-            isEnabled = true,
-            snoozedUntil = System.currentTimeMillis() + 600_000L,
-        )
-        refreshNonRecurringAlarm(snoozedPastMidnight, daysSinceSaved = 1L)
-        assertTrue(snoozedPastMidnight.isEnabled)
-        assertEquals(TODAY_BIT, snoozedPastMidnight.days)
-    }
-
-    @Test
-    fun `selectUpcomingAlarm honors skip and snooze overrides and ignores expired ones`() {
-        val now = 1_800_000_000_000L
-        val a = sampleAlarm(id = 1, timeInMinutes = 420, days = EVERY_DAY_BIT, isEnabled = true)
-        val b = sampleAlarm(id = 2, timeInMinutes = 480, days = EVERY_DAY_BIT, isEnabled = true)
-        val c = sampleAlarm(id = 3, timeInMinutes = 415, days = MONDAY_BIT, isEnabled = true)
-
-        val defaultTriggers = mapOf(
-            1 to now + 10 * 60_000L,
-            2 to now + 70 * 60_000L,
-            3 to now + 5 * 60_000L,
-        )
-
-        // Skip A today (moved to tomorrow) and suppress C (single-weekday skipped today) -> B wins.
-        val overrides = mapOf(
-            1 to AlarmTriggerOverride.ExactTrigger(now + 24 * 60 * 60_000L),
-            3 to AlarmTriggerOverride.SuppressedUntil(now + 5 * 60_000L),
-        )
-
-        val picked = selectUpcomingAlarm(
-            enabledAlarms = listOf(a, b, c),
-            nowMillis = now,
-            currentDayMinutes = 410,
-            overrides = overrides,
-            nextTriggerTimeMillis = { defaultTriggers[it.id] },
-        )
-        assertEquals(2, picked?.alarm?.id)
-        assertEquals(now + 70 * 60_000L, picked?.triggerTimeMillis)
-
-        // Snoozed recurring alarm B to now + 3 min overrides its default -> B wins even over A.
-        val snoozePicked = selectUpcomingAlarm(
-            enabledAlarms = listOf(a, b),
-            nowMillis = now,
-            currentDayMinutes = 410,
-            overrides = mapOf(2 to AlarmTriggerOverride.ExactTrigger(now + 3 * 60_000L)),
-            nextTriggerTimeMillis = { defaultTriggers[it.id] },
-        )
-        assertEquals(2, snoozePicked?.alarm?.id)
-        assertEquals(now + 3 * 60_000L, snoozePicked?.triggerTimeMillis)
-
-        // Expired override falls back to default trigger.
-        val expiredPicked = selectUpcomingAlarm(
-            enabledAlarms = listOf(a, b),
-            nowMillis = now,
-            currentDayMinutes = 410,
-            overrides = mapOf(1 to AlarmTriggerOverride.ExactTrigger(now - 1_000L)),
-            nextTriggerTimeMillis = { defaultTriggers[it.id] },
-        )
-        assertEquals(1, expiredPicked?.alarm?.id)
-        assertEquals(now + 10 * 60_000L, expiredPicked?.triggerTimeMillis)
+        assertEquals(1 to at("07:00"), upcoming(seven, half, off))
+        assertEquals(2 to at("07:30"), upcoming(seven.copy(skippedDay = today), half, off))
+        assertEquals(2 to at("06:55"), upcoming(seven, half.copy(snoozedUntil = at("06:55")), off))
+        assertEquals("over", 1 to at("07:00"), upcoming(seven, half.copy(snoozedUntil = at("06:50")), off))
     }
 
     @Test
@@ -246,5 +165,9 @@ class AlarmSchedulePlanTest {
         val distinctAlarm = sampleAlarm(id = 0, timeInMinutes = 600, days = EVERY_DAY_BIT, isEnabled = true)
             .copy(label = "New")
         assertFalse(isAlarmAlreadyInserted(distinctAlarm, existing))
+    }
+
+    private companion object {
+        const val DAY = 24 * 60 * 60_000L
     }
 }

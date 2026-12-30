@@ -140,10 +140,7 @@ class MainActivity : SimpleActivity() {
         // Commons pads the host horizontally for side navigation bars and cutouts.
         setupEdgeToEdge()
 
-        alarmController.rescheduleEnabledAlarmsAsync(
-            notifyUiIfUnchanged = false,
-            preserveOverrides = true,
-        ) { summary ->
+        alarmController.rescheduleEnabledAlarmsAsync(notifyUiIfUnchanged = false) { summary ->
             if (!isFinishing && !isDestroyed && summary.hasEnabledAlarms) {
                 handleFullScreenNotificationsPermission { granted ->
                     if (!granted) {

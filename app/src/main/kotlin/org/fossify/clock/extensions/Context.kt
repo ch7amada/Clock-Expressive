@@ -37,6 +37,7 @@ import org.fossify.clock.helpers.NOTIFICATION_ID
 import org.fossify.clock.helpers.OPEN_ALARMS_TAB_INTENT_ID
 import org.fossify.clock.helpers.OPEN_STOPWATCH_TAB_INTENT_ID
 import org.fossify.clock.helpers.OPEN_TAB
+import org.fossify.clock.helpers.RING_AT
 import org.fossify.clock.helpers.TAB_ALARM
 import org.fossify.clock.helpers.TAB_STOPWATCH
 import org.fossify.clock.helpers.TAB_TIMER
@@ -570,10 +571,12 @@ fun Context.getStopAlarmPendingIntent(alarm: Alarm): PendingIntent {
     )
 }
 
-fun Context.getSkipUpcomingAlarmPendingIntent(alarmId: Int, notificationId: Int): PendingIntent {
+/** With [ringAt] it only skips the ring at that moment, so that tapping late or twice cannot skip another one. */
+fun Context.getSkipUpcomingAlarmPendingIntent(alarmId: Int, notificationId: Int, ringAt: Long = 0): PendingIntent {
     val intent = Intent(this, SkipUpcomingAlarmReceiver::class.java).apply {
         putExtra(ALARM_ID, alarmId)
         putExtra(NOTIFICATION_ID, notificationId)
+        putExtra(RING_AT, ringAt)
     }
     return PendingIntent.getBroadcast(
         this,

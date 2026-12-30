@@ -8,7 +8,8 @@ import android.content.Context
 import android.content.Intent
 import androidx.core.app.NotificationCompat
 import org.fossify.clock.R
-import org.fossify.clock.extensions.getClosestEnabledAlarmStringSync
+import org.fossify.clock.extensions.alarmController
+import org.fossify.clock.extensions.formatAlarmTriggerTime
 import org.fossify.clock.extensions.getOpenAlarmTabIntent
 import org.fossify.clock.extensions.getSkipUpcomingAlarmPendingIntent
 import org.fossify.clock.extensions.goAsync
@@ -38,8 +39,8 @@ class UpcomingAlarmReceiver : BroadcastReceiver() {
     }
 
     private fun showUpcomingAlarmNotification(context: Context, alarmId: Int) {
-        val alarmString = context.getClosestEnabledAlarmStringSync()
-        if (alarmString.isEmpty()) return
+        val ringAt = context.alarmController.getNextScheduledTriggerMillis() ?: return
+        val alarmString = context.formatAlarmTriggerTime(ringAt)
         val notificationManager = context.notificationManager
         NotificationChannel(
             UPCOMING_ALARM_CHANNEL_ID,
@@ -55,6 +56,7 @@ class UpcomingAlarmReceiver : BroadcastReceiver() {
         val dismissIntent = context.getSkipUpcomingAlarmPendingIntent(
             alarmId = alarmId,
             notificationId = UPCOMING_ALARM_NOTIFICATION_ID,
+            ringAt = ringAt,
         )
 
         val notification = NotificationCompat.Builder(context, UPCOMING_ALARM_CHANNEL_ID)

@@ -3,6 +3,7 @@ package org.fossify.clock.helpers
 import android.app.Application
 import android.content.Context
 import android.content.Intent
+import android.database.sqlite.SQLiteException
 import android.os.Handler
 import android.os.Looper
 import android.widget.Toast
@@ -18,9 +19,9 @@ import org.fossify.clock.extensions.updateWidgets
 import org.fossify.clock.models.Alarm
 import org.fossify.clock.models.AlarmEvent
 import org.fossify.clock.services.AlarmService
-import org.fossify.commons.extensions.removeBit
 import org.fossify.commons.extensions.showErrorToast
 import org.greenrobot.eventbus.EventBus
+import java.time.ZoneId
 import java.util.concurrent.Callable
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
@@ -32,13 +33,13 @@ internal data class ScheduledAlarm(
     val triggerTimeMillis: Long,
 )
 
-internal sealed class AlarmTriggerOverride {
-    data class ExactTrigger(val triggerTimeMillis: Long) : AlarmTriggerOverride()
-    data class SuppressedUntil(val suppressedUntilMillis: Long) : AlarmTriggerOverride()
-}
-
 internal data class ReschedulePlan(
+    /** One-time alarms whose day is over, and leftovers of snoozes of alarms that are off. */
     val expiredToDisable: List<Alarm>,
+    /** Alarms that should have rung while the phone was off. */
+    val missed: List<Alarm>,
+    val snoozesToClear: List<Alarm>,
+    val outdatedRows: List<Alarm>,
     val toSchedule: List<ScheduledAlarm>,
     val earliestUpcoming: ScheduledAlarm?,
     val hasEnabledAlarms: Boolean,
@@ -49,6 +50,7 @@ data class RescheduleSummary(
     val earliestTriggerTimeMillis: Long?,
 )
 
+/** Writes report failure, for example when the storage is full, with their result. They never throw. */
 internal interface AlarmStore {
     fun getAlarms(): List<Alarm>
     fun getAlarmWithId(id: Int): Alarm?
@@ -56,9 +58,11 @@ internal interface AlarmStore {
     fun getAlarmsForReschedule(): List<DBHelper.RescheduleCandidate>
     fun saveAlarm(alarm: Alarm): Int
     fun updateAlarmEnabledState(id: Int, isEnabled: Boolean): Boolean
-    fun snoozeOneTimeAlarm(id: Int, snoozedUntil: Long)
+    fun snoozeAlarm(id: Int, snoozedUntil: Long): Boolean
+    fun clearSnooze(id: Int): Boolean
+    fun setSkippedDay(id: Int, epochDay: Long): Boolean
     fun disableAlarms(ids: Collection<Int>): Int
-    fun deleteAlarms(alarms: List<Alarm>)
+    fun deleteAlarms(alarms: List<Alarm>): Boolean
     fun replaceSoundUri(deletedUri: String, defaultTitle: String, defaultUri: String)
 }
 
@@ -71,120 +75,78 @@ internal interface AlarmSchedulerGateway {
     fun notifyObservers(updateWidgets: Boolean, refreshUi: Boolean)
     fun showRemainingTimeToast(toastRequest: Int, remainingMillis: Long)
     fun sendServiceAction(action: String, alarmId: Int)
+    fun isRinging(alarmId: Int): Boolean
+    fun postMissedNotification(alarm: Alarm)
     fun postToMain(action: () -> Unit)
 }
 
 internal class AlarmClockEnv(
     val nowMillis: () -> Long = System::currentTimeMillis,
-    val currentDayMinutes: () -> Int = ::getCurrentDayMinutes,
-    val todayBit: () -> Int = ::getTodayBit,
-    val nextTriggerTimeMillis: (Alarm) -> Long? = { getTimeOfNextAlarm(it)?.timeInMillis },
-    val updateNonRecurringDay: (Alarm) -> Unit = ::updateNonRecurringAlarmDay,
+    val zone: () -> ZoneId = ZoneId::systemDefault,
 )
+
+/** How long after its time an alarm still rings if nothing has made it ring yet. */
+private const val MAX_RING_DELAY = 60_000L
 
 internal fun selectEarliestScheduledAlarm(scheduled: List<ScheduledAlarm>): ScheduledAlarm? =
     scheduled.minWithOrNull(compareBy<ScheduledAlarm> { it.triggerTimeMillis }.thenBy { it.alarm.id })
 
-internal fun selectUpcomingAlarm(
-    enabledAlarms: List<Alarm>,
-    nowMillis: Long,
-    currentDayMinutes: Int,
-    overrides: Map<Int, AlarmTriggerOverride> = emptyMap(),
-    nextTriggerTimeMillis: (Alarm) -> Long?,
-): ScheduledAlarm? {
-    val scheduled = ArrayList<ScheduledAlarm>(enabledAlarms.size)
-    for (alarm in enabledAlarms) {
-        if (!alarm.isEnabled) continue
-        val trigger = resolveEffectiveTrigger(
-            alarm = alarm,
-            nowMillis = nowMillis,
-            currentDayMinutes = currentDayMinutes,
-            override = overrides[alarm.id],
-            nextTriggerTimeMillis = nextTriggerTimeMillis,
-        )
-        if (trigger != null && trigger > nowMillis) {
-            scheduled.add(ScheduledAlarm(alarm, trigger))
-        }
-    }
-    return selectEarliestScheduledAlarm(scheduled)
-}
+/** The alarm that rings next. Everything that shows a next alarm has to use this. */
+internal fun selectUpcomingAlarm(alarms: List<Alarm>, nowMillis: Long, zone: ZoneId): ScheduledAlarm? =
+    selectEarliestScheduledAlarm(
+        alarms.filter { it.isEnabled }.mapNotNull { alarm ->
+            getNextRing(alarm, nowMillis, zone)?.let { ScheduledAlarm(alarm, it) }
+        },
+    )
 
+/**
+ * Decides what to do with every alarm that is on or snoozed. After the clock or time zone was changed, AlarmManager
+ * still holds the alarms that were jumped over and rings them itself, so with [clockChanged] they are left alone.
+ */
 internal fun planAlarmReschedule(
     candidates: List<DBHelper.RescheduleCandidate>,
-    currentDayMinutes: Int,
-    nextTriggerTimeMillis: (Alarm) -> Long?,
-    nowMillis: Long = 0L,
-    overrides: Map<Int, AlarmTriggerOverride> = emptyMap(),
+    nowMillis: Long,
+    zone: ZoneId,
+    clockChanged: Boolean = false,
+    isRinging: (alarmId: Int) -> Boolean = { false },
 ): ReschedulePlan {
     val expiredToDisable = ArrayList<Alarm>()
+    val missed = ArrayList<Alarm>()
+    val snoozesToClear = ArrayList<Alarm>()
     val toSchedule = ArrayList<ScheduledAlarm>(candidates.size)
-    var hasEnabledAlarms = false
 
-    for (candidate in candidates) {
-        val alarm = candidate.alarm
-        if (!alarm.isEnabled) {
-            if (!alarm.isRecurring() && (candidate.wasEnabledInDb || candidate.hadPendingSnoozeInDb)) {
-                expiredToDisable.add(alarm)
-            }
-            continue
+    for ((alarm, wasEnabledInDb) in candidates) {
+        val next = if (alarm.isEnabled) getNextRing(alarm, nowMillis, zone) else null
+        val overdueSince = when {
+            clockChanged || isRinging(alarm.id) -> null
+            alarm.isEnabled -> getOverdueSince(alarm, nowMillis, zone)
+            else -> 0L // its day is over
         }
-        hasEnabledAlarms = true
-        val triggerTimeMillis = resolveEffectiveTrigger(
-            alarm = alarm,
-            nowMillis = nowMillis,
-            currentDayMinutes = currentDayMinutes,
-            override = overrides[alarm.id],
-            nextTriggerTimeMillis = nextTriggerTimeMillis,
-        )
-        if (triggerTimeMillis != null) {
-            toSchedule.add(ScheduledAlarm(alarm, triggerTimeMillis))
+        when {
+            !alarm.isEnabled && !wasEnabledInDb -> snoozesToClear.add(alarm)
+            overdueSince == null -> next?.let { toSchedule.add(ScheduledAlarm(alarm, it)) }
+            nowMillis - overdueSince <= MAX_RING_DELAY -> toSchedule.add(ScheduledAlarm(alarm, overdueSince))
+            else -> {
+                missed.add(alarm)
+                if (next == null) {
+                    expiredToDisable.add(alarm)
+                } else {
+                    snoozesToClear.add(alarm)
+                    toSchedule.add(ScheduledAlarm(alarm, next))
+                }
+            }
         }
     }
 
     return ReschedulePlan(
         expiredToDisable = expiredToDisable,
+        missed = missed,
+        snoozesToClear = snoozesToClear,
+        outdatedRows = candidates.filter { it.isOutdated && it.alarm.isEnabled }.map { it.alarm },
         toSchedule = toSchedule,
-        earliestUpcoming = selectEarliestScheduledAlarm(toSchedule),
-        hasEnabledAlarms = hasEnabledAlarms,
+        earliestUpcoming = selectEarliestScheduledAlarm(toSchedule.filter { it.triggerTimeMillis > nowMillis }),
+        hasEnabledAlarms = candidates.any { it.alarm.isEnabled },
     )
-}
-
-private fun resolveEffectiveTrigger(
-    alarm: Alarm,
-    nowMillis: Long,
-    currentDayMinutes: Int,
-    override: AlarmTriggerOverride?,
-    nextTriggerTimeMillis: (Alarm) -> Long?,
-): Long? = when (override) {
-    is AlarmTriggerOverride.ExactTrigger -> {
-        if (override.triggerTimeMillis > nowMillis) {
-            override.triggerTimeMillis
-        } else {
-            resolveDefaultTrigger(alarm, nowMillis, currentDayMinutes, nextTriggerTimeMillis)
-        }
-    }
-
-    is AlarmTriggerOverride.SuppressedUntil -> {
-        if (nowMillis < override.suppressedUntilMillis) {
-            null
-        } else {
-            resolveDefaultTrigger(alarm, nowMillis, currentDayMinutes, nextTriggerTimeMillis)
-        }
-    }
-
-    null -> resolveDefaultTrigger(alarm, nowMillis, currentDayMinutes, nextTriggerTimeMillis)
-}
-
-private fun resolveDefaultTrigger(
-    alarm: Alarm,
-    nowMillis: Long,
-    currentDayMinutes: Int,
-    nextTriggerTimeMillis: (Alarm) -> Long?,
-): Long? {
-    val eligible = alarm.isSnoozed() || !alarm.isToday() || alarm.timeInMinutes > currentDayMinutes
-    if (!eligible) return null
-    val trigger = nextTriggerTimeMillis(alarm) ?: return null
-    return trigger.takeIf { it > nowMillis }
 }
 
 internal fun isAlarmAlreadyInserted(alarm: Alarm, existingAlarms: List<Alarm>): Boolean =
@@ -219,7 +181,6 @@ class AlarmController internal constructor(
 
     private val latestToastRequest = AtomicInteger()
     private val scheduleLock = Any()
-    private val triggerOverrides = HashMap<Int, AlarmTriggerOverride>()
     private var lastScheduledUpcoming: ScheduledUpcoming? = null
 
     constructor(
@@ -246,29 +207,19 @@ class AlarmController internal constructor(
         executor.submit(Callable(block)).get()
 
     /**
-     * Returns the trigger time of the earliest upcoming enabled alarm, honoring active skip and
-     * snooze overrides.
+     * Returns the trigger time of the earliest upcoming enabled alarm, honoring skips and snoozes.
      */
     fun getNextScheduledTriggerMillis(): Long? = synchronized(scheduleLock) {
-        val now = env.nowMillis()
-        pruneExpiredOverridesLocked(now)
-        selectUpcomingAlarm(
-            enabledAlarms = store.getEnabledAlarms(),
-            nowMillis = now,
-            currentDayMinutes = env.currentDayMinutes(),
-            overrides = triggerOverrides,
-            nextTriggerTimeMillis = env.nextTriggerTimeMillis,
-        )?.triggerTimeMillis
+        selectUpcomingAlarm(store.getEnabledAlarms(), env.nowMillis(), env.zone())?.triggerTimeMillis
     }
 
     /**
      * Reschedules all enabled alarms in a single batch, blocking until complete (for receivers).
+     *
+     * @param clockChanged the clock or time zone was changed, as opposed to the system having dropped all alarms
      */
-    fun rescheduleEnabledAlarms(
-        notifyUiIfUnchanged: Boolean = true,
-        preserveOverrides: Boolean = false,
-    ): RescheduleSummary = runOrderedSync {
-        performReschedule(notifyUiIfUnchanged, preserveOverrides)
+    fun rescheduleEnabledAlarms(clockChanged: Boolean = false): RescheduleSummary = runOrderedSync {
+        performReschedule(notifyUiIfUnchanged = true, forceUpcoming = true, clockChanged = clockChanged)
     }
 
     /**
@@ -276,11 +227,10 @@ class AlarmController internal constructor(
      */
     fun rescheduleEnabledAlarmsAsync(
         notifyUiIfUnchanged: Boolean = true,
-        preserveOverrides: Boolean = false,
         onComplete: ((RescheduleSummary) -> Unit)? = null,
     ) {
         executor.execute {
-            val summary = performReschedule(notifyUiIfUnchanged, preserveOverrides)
+            val summary = performReschedule(notifyUiIfUnchanged, forceUpcoming = false, clockChanged = false)
             if (onComplete != null) {
                 scheduler.postToMain { onComplete(summary) }
             }
@@ -289,26 +239,22 @@ class AlarmController internal constructor(
 
     private fun performReschedule(
         notifyUiIfUnchanged: Boolean,
-        preserveOverrides: Boolean,
+        forceUpcoming: Boolean,
+        clockChanged: Boolean,
     ): RescheduleSummary {
         val plan = synchronized(scheduleLock) {
-            if (!preserveOverrides) {
-                triggerOverrides.clear()
-            }
-            val now = env.nowMillis()
-            pruneExpiredOverridesLocked(now)
-            val candidates = store.getAlarmsForReschedule()
             val plan = planAlarmReschedule(
-                candidates = candidates,
-                currentDayMinutes = env.currentDayMinutes(),
-                nextTriggerTimeMillis = env.nextTriggerTimeMillis,
-                nowMillis = now,
-                overrides = triggerOverrides,
+                candidates = store.getAlarmsForReschedule(),
+                nowMillis = env.nowMillis(),
+                zone = env.zone(),
+                clockChanged = clockChanged,
+                isRinging = scheduler::isRinging,
             )
 
+            plan.outdatedRows.forEach(store::saveAlarm)
+            plan.snoozesToClear.forEach { store.clearSnooze(it.id) }
             if (plan.expiredToDisable.isNotEmpty()) {
                 plan.expiredToDisable.forEach { expired ->
-                    triggerOverrides.remove(expired.id)
                     scheduler.cancelAlarmClock(expired)
                     hideUpcomingIfMatchesLocked(expired.id)
                 }
@@ -318,13 +264,11 @@ class AlarmController internal constructor(
             if (plan.toSchedule.isNotEmpty()) {
                 scheduler.scheduleAlarmClocks(plan.toSchedule)
             }
-            applyUpcomingAlarmLocked(
-                earliest = plan.earliestUpcoming,
-                forceSchedule = !preserveOverrides,
-            )
+            applyUpcomingAlarmLocked(earliest = plan.earliestUpcoming, forceSchedule = forceUpcoming)
             plan
         }
 
+        plan.missed.forEach(scheduler::postMissedNotification)
         scheduler.notifyObservers(
             updateWidgets = true,
             refreshUi = notifyUiIfUnchanged || plan.expiredToDisable.isNotEmpty(),
@@ -349,9 +293,7 @@ class AlarmController internal constructor(
         val alarmCopy = alarm.copy()
         executor.execute {
             val outcome = synchronized(scheduleLock) {
-                if (alarmCopy.id > 0) {
-                    triggerOverrides.remove(alarmCopy.id)
-                }
+                restartScheduleLocked(alarmCopy)
                 val savedId = store.saveAlarm(alarmCopy)
                 if (savedId == -1) {
                     return@synchronized MutationOutcome(savedId = -1, triggerTimeMillis = null)
@@ -377,6 +319,21 @@ class AlarmController internal constructor(
     }
 
     /**
+     * The new schedule always counts. A pending snooze only survives next to it if just the label or sound was changed.
+     */
+    private fun restartScheduleLocked(alarm: Alarm) {
+        val now = env.nowMillis()
+        updateNonRecurringAlarmDay(alarm, now, env.zone())
+        val stored = if (alarm.id > 0) store.getAlarmWithId(alarm.id) else null
+        val isSameSchedule = stored != null && stored.isEnabled && alarm.isEnabled &&
+            stored.timeInMinutes == alarm.timeInMinutes &&
+            (stored.days == alarm.days || (!stored.isRecurring() && !alarm.isRecurring()))
+        if (isSameSchedule && stored.snoozedUntil > now) {
+            alarm.snoozedUntil = stored.snoozedUntil
+        }
+    }
+
+    /**
      * Toggles an alarm's enabled state (or deletes a disabled one-shot alarm), re-reads the
      * persisted row, and reconciles AlarmManager + upcoming notification atomically in call order.
      */
@@ -391,23 +348,19 @@ class AlarmController internal constructor(
             val outcome = synchronized(scheduleLock) {
                 val current = store.getAlarmWithId(alarmId)
                     ?: return@synchronized ToggleOutcome(updated = false, triggerTimeMillis = null)
-                triggerOverrides.remove(alarmId)
-
                 if (!enabled && current.oneShot) {
-                    scheduler.cancelAlarmClock(current)
-                    hideUpcomingIfMatchesLocked(alarmId)
-                    store.deleteAlarms(listOf(current))
-                    refreshUpcomingAlarmLocked()
-                    return@synchronized ToggleOutcome(updated = true, triggerTimeMillis = null)
+                    val deleted = store.deleteAlarms(listOf(current))
+                    if (deleted) {
+                        scheduler.cancelAlarmClock(current)
+                        hideUpcomingIfMatchesLocked(alarmId)
+                        refreshUpcomingAlarmLocked()
+                    }
+                    return@synchronized ToggleOutcome(updated = deleted, triggerTimeMillis = null)
                 }
 
-                val updated = if (!current.isRecurring()) {
-                    val nextAlarm = current.copy(isEnabled = enabled).also(env.updateNonRecurringDay)
-                    store.saveAlarm(nextAlarm) != -1
-                } else {
-                    store.updateAlarmEnabledState(alarmId, enabled)
-                }
-                if (!updated) {
+                val nextAlarm = current.copy(isEnabled = enabled)
+                updateNonRecurringAlarmDay(nextAlarm, env.nowMillis(), env.zone())
+                if (store.saveAlarm(nextAlarm) == -1) {
                     return@synchronized ToggleOutcome(updated = false, triggerTimeMillis = null)
                 }
 
@@ -441,20 +394,20 @@ class AlarmController internal constructor(
             val insertedCount = synchronized(scheduleLock) {
                 val existingAlarms = store.getAlarms().toMutableList()
                 val toSchedule = ArrayList<ScheduledAlarm>()
-                val dayMinutes = env.currentDayMinutes()
                 val now = env.nowMillis()
                 var count = 0
 
                 for (alarm in alarms) {
                     if (!isAlarmAlreadyInserted(alarm, existingAlarms)) {
-                        val newId = store.saveAlarm(alarm.copy(id = 0))
+                        // The day of a one-time alarm is not part of the backup, and its time may have passed.
+                        val copy = alarm.copy(id = 0).also { updateNonRecurringAlarmDay(it, now, env.zone()) }
+                        val newId = store.saveAlarm(copy)
                         if (newId != -1) {
                             count++
-                            triggerOverrides.remove(newId)
                             val persisted = store.getAlarmWithId(newId)
                             if (persisted != null) {
                                 existingAlarms.add(persisted)
-                                collectImportedScheduleLocked(persisted, now, dayMinutes, toSchedule)
+                                collectImportedScheduleLocked(persisted, now, toSchedule)
                             }
                         }
                     }
@@ -479,21 +432,11 @@ class AlarmController internal constructor(
     private fun collectImportedScheduleLocked(
         persisted: Alarm,
         nowMillis: Long,
-        currentDayMinutes: Int,
         toSchedule: MutableList<ScheduledAlarm>,
     ) {
-        if (persisted.isEnabled) {
-            val trigger = resolveDefaultTrigger(
-                alarm = persisted,
-                nowMillis = nowMillis,
-                currentDayMinutes = currentDayMinutes,
-                nextTriggerTimeMillis = env.nextTriggerTimeMillis,
-            )
-            if (trigger != null) {
-                toSchedule.add(ScheduledAlarm(persisted, trigger))
-            } else {
-                scheduler.cancelAlarmClock(persisted)
-            }
+        val trigger = if (persisted.isEnabled) getNextRing(persisted, nowMillis, env.zone()) else null
+        if (trigger != null) {
+            toSchedule.add(ScheduledAlarm(persisted, trigger))
         } else {
             scheduler.cancelAlarmClock(persisted)
         }
@@ -518,8 +461,13 @@ class AlarmController internal constructor(
         val toastRequest = if (showToasts) latestToastRequest.incrementAndGet() else null
         runOrdered {
             val triggerTimeMillis = synchronized(scheduleLock) {
-                triggerOverrides.remove(alarm.id)
-                val persisted = store.getAlarmWithId(alarm.id)
+                var persisted = store.getAlarmWithId(alarm.id)
+                if (persisted != null && persisted.isEnabled && nextRing(persisted) == null) {
+                    // The time of a new one-time alarm has passed before it got here.
+                    updateNonRecurringAlarmDay(persisted, env.nowMillis(), env.zone())
+                    store.saveAlarm(persisted)
+                    persisted = store.getAlarmWithId(alarm.id)
+                }
                 val trigger = reconcileAlarmLocked(
                     alarmId = alarm.id,
                     persisted = persisted,
@@ -534,21 +482,6 @@ class AlarmController internal constructor(
     }
 
     /**
-     * Cancels a single alarm and keeps the shared upcoming-alarm notification aligned.
-     */
-    fun cancelAlarm(alarm: Alarm, notifyUi: Boolean = false) {
-        runOrdered {
-            synchronized(scheduleLock) {
-                triggerOverrides.remove(alarm.id)
-                scheduler.cancelAlarmClock(alarm)
-                hideUpcomingIfMatchesLocked(alarm.id)
-                refreshUpcomingAlarmLocked()
-            }
-            scheduler.notifyObservers(updateWidgets = true, refreshUi = notifyUi)
-        }
-    }
-
-    /**
      * Cancels and deletes the given alarms from storage, then refreshes upcoming alarm & widgets.
      */
     fun deleteAlarms(alarms: List<Alarm>, notifyUi: Boolean = true) {
@@ -556,42 +489,42 @@ class AlarmController internal constructor(
         val toDelete = alarms.map { it.copy() }
         runOrdered {
             synchronized(scheduleLock) {
-                toDelete.forEach { alarm ->
-                    triggerOverrides.remove(alarm.id)
-                    scheduler.cancelAlarmClock(alarm)
-                    hideUpcomingIfMatchesLocked(alarm.id)
+                if (store.deleteAlarms(toDelete)) {
+                    toDelete.forEach { alarm ->
+                        scheduler.cancelAlarmClock(alarm)
+                        hideUpcomingIfMatchesLocked(alarm.id)
+                    }
+                    refreshUpcomingAlarmLocked()
                 }
-                store.deleteAlarms(toDelete)
-                refreshUpcomingAlarmLocked()
             }
             scheduler.notifyObservers(updateWidgets = true, refreshUi = notifyUi)
         }
     }
 
     /**
-     * Skips (cancels) the next scheduled occurrence of an alarm before it rings, recording an
-     * override so subsequent refreshes do not resurrect a phantom upcoming notification.
+     * Skips the next ring of an alarm, be it a snooze or a regular one, and schedules the one after it. Asking again
+     * before the skipped ring is over changes nothing, so that never more than one ring gets lost.
+     *
+     * @param ringAt if not 0, only a ring at this moment is skipped
      */
-    fun skipNextOccurrence(alarmId: Int) {
+    fun skipNextOccurrence(alarmId: Int, ringAt: Long = 0) {
         runOrdered {
             val skipped = synchronized(scheduleLock) {
                 val alarm = store.getAlarmWithId(alarmId) ?: return@synchronized false
-                scheduler.cancelAlarmClock(alarm)
-                hideUpcomingIfMatchesLocked(alarm.id)
-
                 if (!alarm.isEnabled) {
-                    triggerOverrides.remove(alarm.id)
+                    scheduler.cancelAlarmClock(alarm)
+                    hideUpcomingIfMatchesLocked(alarm.id)
                     refreshUpcomingAlarmLocked()
                     return@synchronized false
                 }
 
-                if (alarm.isRecurring()) {
-                    skipRecurringAlarmLocked(alarm)
-                } else {
-                    triggerOverrides.remove(alarm.id)
-                    disableOrDeleteOneTimeAlarmLocked(alarm)
+                if (ringAt != 0L && ringAt != nextRing(alarm)) return@synchronized false
+                if (!skipNextRingLocked(alarm)) return@synchronized false
+                hideUpcomingIfMatchesLocked(alarm.id)
+                val rest = store.getAlarmWithId(alarmId)?.takeIf { it.isEnabled }
+                if (rest == null || scheduleNextAlarmOnlyLocked(rest) == null) {
+                    scheduler.cancelAlarmClock(alarm)
                 }
-
                 refreshUpcomingAlarmLocked()
                 true
             }
@@ -602,61 +535,43 @@ class AlarmController internal constructor(
         }
     }
 
-    private fun skipRecurringAlarmLocked(alarm: Alarm) {
-        val todayBitmask = env.todayBit()
-        if (alarm.days and todayBitmask != 0) {
-            val remainingDays = alarm.days.removeBit(todayBitmask)
-            if (remainingDays > 0) {
-                val alarmForScheduling = alarm.copy(days = remainingDays)
-                val trigger = scheduleNextAlarmOnlyLocked(alarmForScheduling)
-                if (trigger != null) {
-                    triggerOverrides[alarm.id] = AlarmTriggerOverride.ExactTrigger(trigger)
-                } else {
-                    triggerOverrides.remove(alarm.id)
-                }
-            } else {
-                val todayTrigger = env.nextTriggerTimeMillis(alarm)
-                if (todayTrigger != null && todayTrigger > env.nowMillis()) {
-                    triggerOverrides[alarm.id] = AlarmTriggerOverride.SuppressedUntil(todayTrigger)
-                } else {
-                    triggerOverrides.remove(alarm.id)
-                }
-            }
-        } else {
-            val trigger = scheduleNextAlarmOnlyLocked(alarm)
-            if (trigger != null) {
-                triggerOverrides[alarm.id] = AlarmTriggerOverride.ExactTrigger(trigger)
-            } else {
-                triggerOverrides.remove(alarm.id)
+    private fun skipNextRingLocked(alarm: Alarm): Boolean {
+        val now = env.nowMillis()
+        val next = nextRing(alarm)
+        val afterSnooze = alarm.copy(snoozedUntil = 0)
+        val isSnoozeNext = next != null && next == alarm.snoozedUntil
+        return when {
+            isSnoozeNext && nextRing(afterSnooze) != null -> store.clearSnooze(alarm.id)
+            !alarm.isRecurring() -> disableOrDeleteOneTimeAlarmLocked(alarm)
+            else -> {
+                val day = getNextRingDay(alarm.copy(skippedDay = 0), now, env.zone())?.toEpochDay()
+                day != null && (day == alarm.skippedDay || store.setSkippedDay(alarm.id, day))
             }
         }
     }
 
     /**
-     * Handles the triggering of an alarm: starts AlarmService immediately, then reschedules
-     * repeating alarms and refreshes the upcoming notification.
+     * Handles the triggering of an alarm: starts AlarmService immediately, then schedules what follows and refreshes
+     * the upcoming notification.
      */
     fun onAlarmTriggered(alarmId: Int) {
         scheduler.sendServiceAction(AlarmService.ACTION_START_ALARM, alarmId)
 
         runOrdered {
-            val rescheduled = synchronized(scheduleLock) {
-                triggerOverrides.remove(alarmId)
-                if (lastScheduledUpcoming?.alarmId == alarmId) {
-                    lastScheduledUpcoming = null
+            synchronized(scheduleLock) {
+                forgetUpcomingLocked(alarmId)
+                val alarm = store.getAlarmWithId(alarmId)
+                if (alarm != null) {
+                    if (alarm.snoozedUntil in 1..env.nowMillis()) {
+                        store.clearSnooze(alarmId)
+                    }
+                    if (alarm.isEnabled) {
+                        scheduleNextAlarmOnlyLocked(alarm)
+                    }
                 }
-                val alarm = store.getAlarmWithId(alarmId) ?: return@synchronized false
-                if (alarm.isRecurring() && alarm.isEnabled) {
-                    scheduleNextAlarmOnlyLocked(alarm)
-                    refreshUpcomingAlarmLocked()
-                    true
-                } else {
-                    false
-                }
+                refreshUpcomingAlarmLocked()
             }
-            if (rescheduled) {
-                scheduler.notifyObservers(updateWidgets = true, refreshUi = true)
-            }
+            scheduler.notifyObservers(updateWidgets = true, refreshUi = true)
         }
     }
 
@@ -682,12 +597,11 @@ class AlarmController internal constructor(
 
         runOrdered {
             synchronized(scheduleLock) {
-                triggerOverrides.remove(alarmId)
-                if (lastScheduledUpcoming?.alarmId == alarmId) {
-                    lastScheduledUpcoming = null
-                }
+                forgetUpcomingLocked(alarmId)
                 val alarm = store.getAlarmWithId(alarmId)
-                if (alarm != null && !alarm.isRecurring()) {
+                // If it was edited while ringing, a new ring lies ahead that has nothing to do with this one.
+                val hasNewRing = alarm != null && alarm.isEnabled && nextRing(alarm) != null
+                if (alarm != null && !alarm.isRecurring() && !hasNewRing) {
                     scheduler.cancelAlarmClock(alarm)
                     disableOrDeleteOneTimeAlarmLocked(alarm)
                 }
@@ -699,8 +613,7 @@ class AlarmController internal constructor(
     }
 
     /**
-     * Snoozes an alarm that is currently ringing and records its snooze trigger so upcoming-alarm
-     * recalculations preserve recurring snoozes too.
+     * Snoozes an alarm that is currently ringing. The snooze is stored, as it has to outlive the process.
      */
     fun snoozeAlarm(alarmId: Int, snoozeMinutes: Int) {
         scheduler.sendServiceAction(AlarmService.ACTION_STOP_ALARM, alarmId)
@@ -709,12 +622,13 @@ class AlarmController internal constructor(
             synchronized(scheduleLock) {
                 val alarm = store.getAlarmWithId(alarmId)
                 if (alarm != null) {
-                    val triggerTimeMillis = env.nowMillis() + snoozeMinutes * MILLIS_PER_MINUTE
-                    if (!alarm.isRecurring()) {
-                        store.snoozeOneTimeAlarm(alarmId, triggerTimeMillis)
+                    val snoozedUntil = env.nowMillis() + snoozeMinutes * MILLIS_PER_MINUTE
+                    // A repeating alarm that was turned off while ringing must not come back every week.
+                    if (alarm.isEnabled || !alarm.isRecurring()) {
+                        store.snoozeAlarm(alarmId, snoozedUntil)
                     }
-                    triggerOverrides[alarm.id] = AlarmTriggerOverride.ExactTrigger(triggerTimeMillis)
-                    scheduler.scheduleAlarmClocks(listOf(ScheduledAlarm(alarm, triggerTimeMillis)))
+                    val next = nextRing(alarm.copy(snoozedUntil = snoozedUntil)).takeIf { alarm.isEnabled }
+                    scheduler.scheduleAlarmClocks(listOf(ScheduledAlarm(alarm, next ?: snoozedUntil)))
                     refreshUpcomingAlarmLocked()
                 }
             }
@@ -736,36 +650,35 @@ class AlarmController internal constructor(
         return trigger
     }
 
-    private fun disableOrDeleteOneTimeAlarmLocked(alarm: Alarm) {
+    private fun disableOrDeleteOneTimeAlarmLocked(alarm: Alarm): Boolean {
         require(!alarm.isRecurring()) {
             "Alarm ${alarm.id} is repeating but was passed to disableOrDeleteOneTimeAlarmLocked()"
         }
 
-        if (alarm.oneShot) {
-            alarm.isEnabled = false
+        return if (alarm.oneShot) {
             store.deleteAlarms(listOf(alarm))
         } else {
             store.updateAlarmEnabledState(alarm.id, false)
         }
     }
 
+    private fun nextRing(alarm: Alarm) = getNextRing(alarm, env.nowMillis(), env.zone())
+
     private fun scheduleNextAlarmOnlyLocked(alarm: Alarm): Long? {
-        val triggerTimeMillis = env.nextTriggerTimeMillis(alarm) ?: return null
+        val triggerTimeMillis = nextRing(alarm) ?: return null
         scheduler.scheduleAlarmClocks(listOf(ScheduledAlarm(alarm, triggerTimeMillis)))
         return triggerTimeMillis
     }
 
-    private fun refreshUpcomingAlarmLocked(forceSchedule: Boolean = false) {
-        val now = env.nowMillis()
-        pruneExpiredOverridesLocked(now)
-        val earliest = selectUpcomingAlarm(
-            enabledAlarms = store.getEnabledAlarms(),
-            nowMillis = now,
-            currentDayMinutes = env.currentDayMinutes(),
-            overrides = triggerOverrides,
-            nextTriggerTimeMillis = env.nextTriggerTimeMillis,
-        )
-        applyUpcomingAlarmLocked(earliest = earliest, forceSchedule = forceSchedule)
+    private fun refreshUpcomingAlarmLocked() {
+        val earliest = selectUpcomingAlarm(store.getEnabledAlarms(), env.nowMillis(), env.zone())
+        applyUpcomingAlarmLocked(earliest = earliest, forceSchedule = false)
+    }
+
+    private fun forgetUpcomingLocked(alarmId: Int) {
+        if (lastScheduledUpcoming?.alarmId == alarmId) {
+            lastScheduledUpcoming = null
+        }
     }
 
     private fun applyUpcomingAlarmLocked(earliest: ScheduledAlarm?, forceSchedule: Boolean) {
@@ -785,20 +698,6 @@ class AlarmController internal constructor(
     private fun hideUpcomingIfMatchesLocked(alarmId: Int) {
         if (lastScheduledUpcoming?.alarmId == alarmId) {
             scheduler.hideUpcomingNotification()
-        }
-    }
-
-    private fun pruneExpiredOverridesLocked(nowMillis: Long) {
-        if (triggerOverrides.isEmpty()) return
-        val iterator = triggerOverrides.entries.iterator()
-        while (iterator.hasNext()) {
-            val expired = when (val override = iterator.next().value) {
-                is AlarmTriggerOverride.ExactTrigger -> override.triggerTimeMillis <= nowMillis
-                is AlarmTriggerOverride.SuppressedUntil -> override.suppressedUntilMillis <= nowMillis
-            }
-            if (expired) {
-                iterator.remove()
-            }
         }
     }
 
@@ -843,24 +742,45 @@ private class DbAlarmStore(private val db: DBHelper) : AlarmStore {
     override fun getAlarmWithId(id: Int): Alarm? = db.getAlarmWithId(id)
     override fun getEnabledAlarms(): List<Alarm> = db.getEnabledAlarms()
     override fun getAlarmsForReschedule(): List<DBHelper.RescheduleCandidate> = db.getAlarmsForReschedule()
-    override fun saveAlarm(alarm: Alarm): Int = when {
-        alarm.id <= 0 -> db.insertAlarm(alarm)
-        db.updateAlarm(alarm) -> alarm.id
-        else -> -1
+    override fun saveAlarm(alarm: Alarm): Int = write(onFailure = -1) {
+        when {
+            alarm.id <= 0 -> db.insertAlarm(alarm)
+            db.updateAlarm(alarm) -> alarm.id
+            else -> -1
+        }
     }
 
-    override fun updateAlarmEnabledState(id: Int, isEnabled: Boolean): Boolean =
+    override fun updateAlarmEnabledState(id: Int, isEnabled: Boolean): Boolean = write(onFailure = false) {
         db.updateAlarmEnabledState(id, isEnabled)
+    }
 
-    override fun snoozeOneTimeAlarm(id: Int, snoozedUntil: Long) = db.snoozeOneTimeAlarm(id, snoozedUntil)
-    override fun disableAlarms(ids: Collection<Int>): Int = db.disableAlarms(ids)
-    override fun deleteAlarms(alarms: List<Alarm>) = db.deleteAlarms(ArrayList(alarms))
-    override fun replaceSoundUri(deletedUri: String, defaultTitle: String, defaultUri: String) {
-        db.getAlarmsWithUri(deletedUri).forEach { alarm ->
-            alarm.soundTitle = defaultTitle
-            alarm.soundUri = defaultUri
-            db.updateAlarm(alarm)
+    override fun snoozeAlarm(id: Int, snoozedUntil: Long) = write(onFailure = false) {
+        db.snoozeAlarm(id, snoozedUntil)
+    }
+
+    override fun clearSnooze(id: Int) = write(onFailure = false) { db.clearSnooze(id) }
+    override fun setSkippedDay(id: Int, epochDay: Long) = write(onFailure = false) { db.setSkippedDay(id, epochDay) }
+    override fun disableAlarms(ids: Collection<Int>): Int = write(onFailure = 0) { db.disableAlarms(ids) }
+    override fun deleteAlarms(alarms: List<Alarm>) = write(onFailure = false) {
+        db.deleteAlarms(alarms)
+        true
+    }
+
+    override fun replaceSoundUri(deletedUri: String, defaultTitle: String, defaultUri: String) =
+        write(onFailure = Unit) {
+            db.getAlarmsWithUri(deletedUri).forEach { alarm ->
+                alarm.soundTitle = defaultTitle
+                alarm.soundUri = defaultUri
+                db.updateAlarm(alarm)
+            }
         }
+
+    /** Alarms have to ring, stop and be scheduled also if the storage is full. */
+    private fun <T> write(onFailure: T, block: () -> T): T = try {
+        block()
+    } catch (e: SQLiteException) {
+        db.context.showErrorToast(e)
+        onFailure
     }
 }
 
@@ -932,6 +852,12 @@ private class AndroidAlarmSchedulerGateway(
         } catch (e: Exception) {
             context.showErrorToast(e)
         }
+    }
+
+    override fun isRinging(alarmId: Int) = AlarmService.ringing.value.alarms.any { it.id == alarmId }
+
+    override fun postMissedNotification(alarm: Alarm) {
+        AlarmNotificationHelper(context).postMissedAlarmNotification(alarm)
     }
 
     override fun postToMain(action: () -> Unit) {
