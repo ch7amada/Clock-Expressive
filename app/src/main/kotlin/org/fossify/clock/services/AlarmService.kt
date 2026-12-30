@@ -9,6 +9,7 @@ import android.media.AudioManager.STREAM_ALARM
 import android.media.MediaPlayer
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.os.VibrationEffect
 import android.os.Vibrator
 import androidx.core.net.toUri
@@ -35,9 +36,7 @@ class AlarmService : Service() {
 
     companion object {
         private const val INCREASE_VOLUME_DELAY = 300L
-        private const val MIN_ALARM_VOLUME_FOR_INCREASING_ALARMS = 1
         private const val VIBRATION_PATTERN_TIMING = 500L
-        private const val VOLUME_INCREASE_STEP = 0.1f
 
         /** Whoever falls asleep while choosing a snooze duration still has to be woken up. */
         private val MAX_SILENCE = 1.minutes
@@ -53,8 +52,8 @@ class AlarmService : Service() {
 
     private var lastStartId = 0
     private var notificationId = ALARM_NOTIFICATION_ID
-    private var volumeToRestore: Int? = null
     private var mediaPlayer: MediaPlayer? = null
+    private var gain = 1f
     private var vibrator: Vibrator? = null
 
     private lateinit var audioManager: AudioManager
@@ -151,6 +150,13 @@ class AlarmService : Service() {
 
     private fun startAlarmEffects(alarm: Alarm) {
         if (alarm.soundUri != SILENT) {
+            gain = 1f
+            if (config.increaseVolumeGradually) {
+                raiseVolume(
+                    volume = audioManager.getStreamVolume(STREAM_ALARM),
+                    startedAt = SystemClock.elapsedRealtime(),
+                )
+            }
             try {
                 val audioAttributes = AudioAttributes.Builder()
                     .setUsage(AudioAttributes.USAGE_ALARM)
@@ -161,18 +167,9 @@ class AlarmService : Service() {
                     setAudioAttributes(audioAttributes)
                     setDataSource(this@AlarmService, alarm.soundUri.toUri())
                     isLooping = true
+                    setVolume(gain, gain)
                     prepare()
                     start()
-                }
-
-                if (config.increaseVolumeGradually) {
-                    val volume = audioManager.getStreamVolume(STREAM_ALARM)
-                    volumeToRestore = volume
-                    scheduleVolumeIncrease(
-                        lastVolume = MIN_ALARM_VOLUME_FOR_INCREASING_ALARMS.toFloat(),
-                        maxVolume = volume.toFloat(),
-                        delay = 0,
-                    )
                 }
             } catch (e: Exception) {
                 e.printStackTrace()
@@ -193,15 +190,17 @@ class AlarmService : Service() {
         }
     }
 
-    // Revisit this. We are directly changing the system alarm volume here.
-    private fun scheduleVolumeIncrease(lastVolume: Float, maxVolume: Float, delay: Long) {
-        increaseVolumeHandler.postDelayed({
-            val newVolume = (lastVolume + VOLUME_INCREASE_STEP).coerceAtMost(maxVolume)
-            audioManager.setStreamVolume(STREAM_ALARM, newVolume.toInt(), 0)
-            if (newVolume < maxVolume) {
-                scheduleVolumeIncrease(newVolume, maxVolume, INCREASE_VOLUME_DELAY)
-            }
-        }, delay)
+    /** Only turns up the player. The system volume belongs to the user and would stay changed if the process died. */
+    private fun raiseVolume(volume: Int, startedAt: Long) {
+        gain = gradualGain(
+            volume = volume,
+            maxVolume = audioManager.getStreamMaxVolume(STREAM_ALARM),
+            elapsedMillis = SystemClock.elapsedRealtime() - startedAt,
+        )
+        mediaPlayer?.setVolume(gain, gain)
+        if (gain < 1f) {
+            increaseVolumeHandler.postDelayed({ raiseVolume(volume, startedAt) }, INCREASE_VOLUME_DELAY)
+        }
     }
 
     private fun startAutoDismiss(alarm: Alarm) {
@@ -220,8 +219,6 @@ class AlarmService : Service() {
         vibrator?.cancel()
         vibrator = null
         increaseVolumeHandler.removeCallbacksAndMessages(null)
-        volumeToRestore?.let { audioManager.setStreamVolume(STREAM_ALARM, it, 0) }
-        volumeToRestore = null
     }
 
     override fun onDestroy() {
