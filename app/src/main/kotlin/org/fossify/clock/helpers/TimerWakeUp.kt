@@ -1,20 +1,39 @@
 package org.fossify.clock.helpers
 
 import android.app.AlarmManager
+import android.app.KeyguardManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.os.SystemClock
 import android.provider.Settings
 import androidx.core.app.AlarmManagerCompat
 import org.fossify.clock.extensions.alarmManager
+import org.fossify.clock.extensions.getOpenTimerTabIntent
 import org.fossify.clock.extensions.timerHelper
 import org.fossify.clock.models.TimerClock
 import org.fossify.clock.receivers.TimerReceiver
 import org.fossify.commons.extensions.showErrorToast
+
+// AlarmManager moves everything that is closer than this to this distance.
+private const val MIN_ALARM_DISTANCE = 5_000L
+private const val WAKE_LOCK_MARGIN = 1_000L
+
+// Up to Android 11 an app gets one "allow while idle" alarm in this time during Doze, even if it is exact. Since
+// Android 12 exact ones have a quota of 72 per hour instead.
+private const val OLD_DOZE_INTERVAL = 9 * 60_000L
+
+/**
+ * Whether only an alarm clock is on time. It shows an icon in the status bar and counts as the next alarm of the
+ * device, so it is limited to a wake-up that may be too close to the previous one in Doze. The device neither is in
+ * Doze nor gets there within that time as long as it is unlocked and turned on ([inUse]).
+ */
+internal fun needsAlarmClock(sdk: Int, inUse: Boolean, delay: Long) =
+    sdk < Build.VERSION_CODES.S && !inUse && delay < OLD_DOZE_INTERVAL
 
 /**
  * Calls [TimerHelper.reconcile] at one moment in the future. It is scheduled twice: as an exact alarm, which works in
@@ -33,11 +52,21 @@ object TimerWakeUp {
         }
 
         val appContext = context.applicationContext
-        handler.postDelayed({ appContext.timerHelper.reconcile() }, atElapsed - SystemClock.elapsedRealtime())
+        val delay = atElapsed - SystemClock.elapsedRealtime()
+        if (delay < MIN_ALARM_DISTANCE) {
+            // The alarm would be late, so stay awake for the message.
+            context.getSystemService(PowerManager::class.java)
+                .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "clock:timer")
+                .acquire(delay + WAKE_LOCK_MARGIN)
+        }
+        handler.postDelayed({ appContext.timerHelper.reconcile() }, delay)
         try {
             val intent = getIntent(context, PendingIntent.FLAG_UPDATE_CURRENT)!!
             val type = AlarmManager.ELAPSED_REALTIME_WAKEUP
-            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || alarmManager.canScheduleExactAlarms()) {
+            if (needsAlarmClock(Build.VERSION.SDK_INT, isInUse(context), delay)) {
+                val showIntent = context.getOpenTimerTabIntent(INVALID_TIMER_ID)
+                AlarmManagerCompat.setAlarmClock(alarmManager, System.currentTimeMillis() + delay, showIntent, intent)
+            } else if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || alarmManager.canScheduleExactAlarms()) {
                 AlarmManagerCompat.setExactAndAllowWhileIdle(alarmManager, type, atElapsed, intent)
             } else {
                 AlarmManagerCompat.setAndAllowWhileIdle(alarmManager, type, atElapsed, intent)
@@ -46,6 +75,9 @@ object TimerWakeUp {
             context.showErrorToast(e)
         }
     }
+
+    private fun isInUse(context: Context) = context.getSystemService(PowerManager::class.java).isInteractive &&
+        !context.getSystemService(KeyguardManager::class.java).isKeyguardLocked
 
     private fun getIntent(context: Context, flag: Int): PendingIntent? = PendingIntent.getBroadcast(
         context,
@@ -58,5 +90,6 @@ object TimerWakeUp {
 fun Context.readTimerClock() = TimerClock(
     elapsed = SystemClock.elapsedRealtime(),
     wall = System.currentTimeMillis(),
-    bootCount = Settings.Global.getInt(contentResolver, Settings.Global.BOOT_COUNT, -1),
+    // 0 marks timers without an end.
+    bootCount = Settings.Global.getInt(contentResolver, Settings.Global.BOOT_COUNT, 0).takeIf { it != 0 } ?: -1,
 )

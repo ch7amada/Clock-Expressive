@@ -1,6 +1,7 @@
 package org.fossify.clock.helpers
 
 import android.content.Context
+import android.os.SystemClock
 import org.fossify.clock.extensions.getOpenTimerTabIntent
 import org.fossify.clock.extensions.getTimerNotification
 import org.fossify.clock.extensions.hideNotification
@@ -99,6 +100,19 @@ class TimerHelper(val context: Context) {
     }
 
     private fun finishDueTimers(): Boolean {
+        var changed = false
+        do {
+            val (nextEnd, anyChange) = finishTimersDueNow()
+            changed = changed || anyChange
+            // Others may have become due while a notification was built.
+            val isDue = nextEnd != null && nextEnd <= SystemClock.elapsedRealtime()
+            if (!isDue) TimerWakeUp.schedule(context, nextEnd)
+        } while (isDue)
+        return changed
+    }
+
+    /** Returns when the next timer ends and whether a timer was changed. */
+    private fun finishTimersDueNow(): Pair<Long?, Boolean> {
         val clock = context.readTimerClock()
         var changed = false
         var nextEnd: Long? = null
@@ -119,8 +133,7 @@ class TimerHelper(val context: Context) {
                 }
             }
         }
-        TimerWakeUp.schedule(context, nextEnd)
-        return changed
+        return nextEnd to changed
     }
 
     private fun showFinishedNotification(timer: Timer, id: Int) {
