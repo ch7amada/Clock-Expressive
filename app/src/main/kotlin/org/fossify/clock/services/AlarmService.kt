@@ -4,6 +4,7 @@ import android.app.Notification
 import android.app.Service
 import android.content.Intent
 import android.media.AudioAttributes
+import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.media.AudioManager.STREAM_ALARM
 import android.media.MediaPlayer
@@ -48,6 +49,19 @@ class AlarmService : Service() {
         const val ACTION_STOP_ALARM = "${BuildConfig.APPLICATION_ID}.STOP_ALARM"
         const val ACTION_SILENCE_ALARM = "${BuildConfig.APPLICATION_ID}.SILENCE_ALARM"
         const val ACTION_RESUME_ALARM = "${BuildConfig.APPLICATION_ID}.RESUME_ALARM"
+
+        /** Lets sound and vibration through where the system mutes everything but alarms. */
+        private val ALARM_AUDIO = AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_ALARM)
+            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+            .build()
+
+        /** Pauses music and videos, which go on when the focus is given back. */
+        private val PAUSE_OTHER_SOUND = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
+            .setAudioAttributes(ALARM_AUDIO)
+            // The alarm rings on whatever other apps do, so there is nothing to react to.
+            .setOnAudioFocusChangeListener {}
+            .build()
 
         private val mutableRinging = MutableStateFlow(RingingState())
         internal val ringing = mutableRinging.asStateFlow()
@@ -115,6 +129,7 @@ class AlarmService : Service() {
         val active = new.active
         if (active == null) {
             stopAlarmEffects()
+            audioManager.abandonAudioFocusRequest(PAUSE_OTHER_SOUND)
             wakeLock.release()
             // If another START is on its way, the service has to stay in the foreground for it. After a restart
             // Android may not let it come back.
@@ -130,6 +145,12 @@ class AlarmService : Service() {
             notificationId = if (previousId == ALARM_NOTIFICATION_ID) previousId + 1 else ALARM_NOTIFICATION_ID
             showNotification(notificationHelper.buildActiveAlarmNotification(active))
             notificationManager.cancel(previousId)
+            // Kept until the alarm ends, so that music does not start again while a snooze time is chosen.
+            if (active.soundUri == SILENT) {
+                audioManager.abandonAudioFocusRequest(PAUSE_OTHER_SOUND)
+            } else {
+                audioManager.requestAudioFocus(PAUSE_OTHER_SOUND)
+            }
         }
         if (new.audible?.id != old.audible?.id) {
             val timeout = new.timeout(ringingLimit = config.alarmMaxReminderSecs.seconds)
@@ -191,11 +212,13 @@ class AlarmService : Service() {
         if (alarm.vibrate) {
             @Suppress("DEPRECATION")
             vibrator = getSystemService(VIBRATOR_SERVICE) as Vibrator
+            @Suppress("DEPRECATION")
             vibrator?.vibrate(
                 VibrationEffect.createWaveform(
                     longArrayOf(VIBRATION_PATTERN_TIMING, VIBRATION_PATTERN_TIMING),
                     0,
                 ),
+                ALARM_AUDIO,
             )
         }
     }
@@ -207,12 +230,7 @@ class AlarmService : Service() {
         while (mediaPlayer == null && sounds.hasNext()) {
             val player = MediaPlayer()
             try {
-                player.setAudioAttributes(
-                    AudioAttributes.Builder()
-                        .setUsage(AudioAttributes.USAGE_ALARM)
-                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                        .build(),
-                )
+                player.setAudioAttributes(ALARM_AUDIO)
                 player.setDataSource(this, requireNotNull(sounds.next()()))
                 player.isLooping = true
                 player.setVolume(gain, gain)
