@@ -91,7 +91,7 @@ internal fun ConnectedRow(
                     onLongClick = onLongClick,
                 )
                 .heightIn(min = minHeight)
-                .padding(horizontal = 16.dp, vertical = 12.dp),
+                .padding(horizontal = 16.dp, vertical = minHeight / 6),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             AnimatedVisibility(

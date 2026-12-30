@@ -14,6 +14,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInspectionMode
@@ -73,6 +74,8 @@ fun ClockTheme(window: Window? = null, content: @Composable () -> Unit) {
     }
     if (window != null) {
         SideEffect {
+            // Shows beside the content where the host is padded for a cutout or a side navigation bar.
+            window.decorView.setBackgroundColor(scheme.surface.toArgb())
             WindowCompat.getInsetsController(window, window.decorView).apply {
                 isAppearanceLightStatusBars = !darkTheme
                 isAppearanceLightNavigationBars = !darkTheme

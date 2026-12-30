@@ -11,11 +11,12 @@ import androidx.compose.ui.layout.FirstBaseline
 import androidx.compose.ui.layout.LastBaseline
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalLocale
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.LineHeightStyle
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.TextUnit
@@ -23,15 +24,25 @@ import androidx.compose.ui.unit.em
 import org.fossify.clock.ui.theme.tabular
 import kotlin.math.roundToInt
 
-/** The one numeral style for times: system family, tabular digits and no extra leading. */
+private const val DIGIT_ASCENT = 0.78f
+private const val DIGIT_DESCENT = 0.06f
+
+/** The one numeral style for times: system family and tabular digits. Draw it with [Digits] or [TimeText]. */
 internal fun TextStyle.numerals(fontSize: TextUnit, fontWeight: FontWeight = FontWeight.Normal): TextStyle =
-    tabular().copy(
-        fontSize = fontSize,
-        fontWeight = fontWeight,
-        letterSpacing = (-0.03).em,
-        lineHeight = 1.em,
-        lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None),
-    )
+    tabular().copy(fontSize = fontSize, fontWeight = fontWeight, lineHeight = TextUnit.Unspecified)
+
+/**
+ * Trims the line box to the digits, which have no accents or descenders. A smaller line height cannot do this:
+ * Compose never lets a single line get shorter than the font's own ascent and descent.
+ */
+private fun Modifier.trimToDigits(fontSize: TextUnit): Modifier = layout { measurable, constraints ->
+    val placeable = measurable.measure(constraints)
+    val baseline = (fontSize.toPx() * DIGIT_ASCENT).roundToInt()
+    val height = baseline + (fontSize.toPx() * DIGIT_DESCENT).roundToInt()
+    layout(placeable.width, height, mapOf(FirstBaseline to baseline, LastBaseline to baseline)) {
+        placeable.place(0, baseline - placeable[FirstBaseline])
+    }
+}
 
 /**
  * Lays the content out at its natural size and scales it down only when it does not fit.
@@ -66,19 +77,38 @@ internal fun TimeText(
     color: Color = LocalContentColor.current,
 ) {
     val locale = LocalLocale.current.platformLocale
-    Text(
+    val period = time.substringAfter(' ', missingDelimiterValue = "")
+    Digits(
         text = buildAnnotatedString {
             append(time.substringBefore(' '))
-            val period = time.substringAfter(' ', missingDelimiterValue = "")
             if (period.isNotEmpty()) {
-                withStyle(SpanStyle(fontSize = 0.45.em, letterSpacing = 0.em)) {
-                    append(" ${period.uppercase(locale)}")
-                }
+                withStyle(SpanStyle(fontSize = 0.45.em)) { append(" ${period.uppercase(locale)}") }
             }
         },
         modifier = modifier.scaleToFit(),
-        color = color,
         style = style,
+        color = color,
+    )
+}
+
+/** One unbroken line of digits, as tall as the digits themselves. */
+@Composable
+internal fun Digits(
+    text: AnnotatedString,
+    style: TextStyle,
+    modifier: Modifier = Modifier,
+    color: Color = LocalContentColor.current,
+) {
+    // Tracking applies to Latin digits only: Arabic-script runs are measured without it but wrapped with it.
+    val latin = text.none { it > '\u0590' }
+    Text(
+        text = text,
+        modifier = modifier.trimToDigits(style.fontSize),
+        color = color,
+        style = style.copy(
+            letterSpacing = if (latin) (-0.03).em else 0.em,
+            textDirection = if (text.any { it.isLetter() }) TextDirection.Content else TextDirection.Ltr,
+        ),
         maxLines = 1,
         softWrap = false,
     )

@@ -12,14 +12,15 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ButtonGroup
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.contentColorFor
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -28,6 +29,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import org.fossify.clock.R
 import org.fossify.commons.R as CommonsR
+
+private const val ICON_FRACTION = 0.45f
 
 /** The primary control of Stopwatch and Timer: a pill that settles into a rounded square while running. */
 @Composable
@@ -38,6 +41,7 @@ internal fun PlayPauseButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    containerColor: Color = MaterialTheme.colorScheme.primary,
     interactionSource: MutableInteractionSource? = null,
 ) {
     val corner by animateDpAsState(
@@ -60,6 +64,7 @@ internal fun PlayPauseButton(
         ),
         modifier = modifier.semantics { contentDescription = description },
         enabled = enabled,
+        colors = ButtonDefaults.buttonColors(containerColor, contentColorFor(containerColor)),
         contentPadding = PaddingValues(0.dp),
         interactionSource = interactionSource,
     ) {
@@ -82,9 +87,11 @@ internal fun SideActionButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    containerColor: Color = MaterialTheme.colorScheme.secondaryContainer,
+    contentColor: Color = contentColorFor(containerColor),
     interactionSource: MutableInteractionSource? = null,
 ) {
-    FilledTonalButton(
+    Button(
         onClick = onClick,
         shapes = ButtonDefaults.shapes(
             shape = RoundedCornerShape(height / 2),
@@ -92,6 +99,7 @@ internal fun SideActionButton(
         ),
         modifier = modifier.semantics { contentDescription = description },
         enabled = enabled,
+        colors = ButtonDefaults.buttonColors(containerColor, contentColor),
         contentPadding = PaddingValues(0.dp),
         interactionSource = interactionSource,
     ) {
@@ -122,6 +130,9 @@ internal fun PlaybackControls(
     start: SideAction? = null,
     end: SideAction? = null,
     enabled: Boolean = true,
+    toggleColor: Color = MaterialTheme.colorScheme.primary,
+    sideColor: Color = MaterialTheme.colorScheme.secondaryContainer,
+    sideContentColor: Color = contentColorFor(sideColor),
 ) {
     val startWeight = sideWeight(start)
     val endWeight = sideWeight(end)
@@ -142,6 +153,8 @@ internal fun PlaybackControls(
                         onClick = action.onClick,
                         modifier = Modifier.weight(weight).fillMaxHeight().animateWidth(interaction),
                         enabled = enabled && action.visible,
+                        containerColor = sideColor,
+                        contentColor = sideContentColor,
                         interactionSource = interaction,
                     )
                 },
@@ -158,6 +171,7 @@ internal fun PlaybackControls(
                     onClick = onToggle,
                     modifier = Modifier.weight(1f).fillMaxHeight().animateWidth(interactions[1]),
                     enabled = enabled,
+                    containerColor = toggleColor,
                     interactionSource = interactions[1],
                 )
             },
@@ -174,4 +188,4 @@ private fun sideWeight(action: SideAction?): Float = animateFloatAsState(
     label = "Side action width",
 ).value
 
-private fun controlIconSize(height: Dp): Dp = if (height >= 72.dp) 32.dp else 24.dp
+private fun controlIconSize(height: Dp): Dp = height * ICON_FRACTION

@@ -64,7 +64,16 @@ internal fun ListScreen(
             BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
                 val gutter = if (maxWidth < 600.dp) 16.dp else 24.dp
                 val side = maxOf(gutter, (maxWidth - MaxContentWidth) / 2)
-                content(PaddingValues(start = side, top = 8.dp, end = side, bottom = if (selecting) 16.dp else 112.dp))
+                // On a short window the button would sit on top of most rows, so they make room beside it instead.
+                val besideButton = maxHeight < 400.dp && maxWidth >= 480.dp
+                content(
+                    PaddingValues(
+                        start = side,
+                        top = 8.dp,
+                        end = if (besideButton && !selecting) maxOf(side, gutter + 96.dp) else side,
+                        bottom = if (besideButton || selecting) 16.dp else 112.dp,
+                    ),
+                )
                 // Qualified: inside a Column's scope the unqualified name resolves to the ColumnScope overload.
                 androidx.compose.animation.AnimatedVisibility(
                     visible = !selecting,
