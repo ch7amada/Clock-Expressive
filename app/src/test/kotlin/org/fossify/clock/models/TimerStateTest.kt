@@ -92,7 +92,9 @@ class TimerStateTest {
         )
         assertEquals(Idle.javaClass, Converters().jsonToTimerState("""{"a":{"type":"Idle"}}""").javaClass)
         assertEquals(Finished.javaClass, Converters().jsonToTimerState("""{"state":{"type":"Finished"}}""").javaClass)
-        assertSame(Idle, Converters().jsonToTimerState("garbage"))
+        listOf("garbage", "null", "{}", """{"b":{"type":"Paused"}}""", """{"a":null}""").forEach {
+            assertSame(it, Idle, Converters().jsonToTimerState(it))
+        }
     }
 
     @Test
@@ -114,6 +116,18 @@ class TimerStateTest {
         // Strict like the import, which rejects unknown fields.
         val imported = Json.decodeFromString(TimerState.serializer(), text) as Running
         assertEquals(7_500, imported.remaining(start))
+    }
+
+    @Test
+    fun `old backups load`() {
+        fun load(type: String, fields: String = "") = Json.decodeFromString(
+            TimerState.serializer(),
+            """{"type":"org.fossify.clock.models.TimerState.$type"$fields}""",
+        )
+        assertSame(Idle, load("Idle"))
+        assertSame(Finished, load("Finished"))
+        assertEquals(Paused(5_000, 700), load("Paused", ""","duration":5000,"tick":700"""))
+        assertEquals(700, (load("Running", ""","duration":5000,"tick":700""") as Running).anchored(start).remaining(start))
     }
 
     @Test

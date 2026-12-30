@@ -72,6 +72,9 @@ class ClockFragment : Fragment() {
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
         requireActivity().onBackPressedDispatcher.addCallback(viewLifecycleOwner, selectionBackCallback)
+        // Ready before the tab is swiped in, so the list does not pop in after the page settles.
+        use24HourFormat = requireContext().config.use24HourFormat
+        updateTimeZones()
         updateAlarm()
     }
 

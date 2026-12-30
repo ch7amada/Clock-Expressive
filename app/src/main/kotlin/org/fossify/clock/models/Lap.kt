@@ -37,9 +37,3 @@ data class Lap(val id: Int, var lapTime: Long, var totalTime: Long) : Comparable
         return result
     }
 }
-
-/** Where the [live] lap belongs among [completed] laps, which are already sorted. It goes behind equal laps. */
-fun liveLapIndex(completed: List<Lap>, live: Lap): Int {
-    val index = completed.binarySearch { if (it > live) 1 else -1 }
-    return -(index + 1)
-}

@@ -1,14 +1,9 @@
 package org.fossify.clock.ui.stopwatch
 
-import android.animation.ValueAnimator
-import android.content.res.Configuration
-import androidx.annotation.DrawableRes
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.snap
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -16,78 +11,62 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.CornerBasedShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearWavyProgressIndicator
-import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.contentColorFor
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
-import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
-import androidx.core.os.ConfigurationCompat
 import org.fossify.clock.R
 import org.fossify.clock.extensions.formatStopwatchTime
 import org.fossify.clock.helpers.SORT_BY_LAP
 import org.fossify.clock.helpers.SORT_BY_LAP_TIME
 import org.fossify.clock.helpers.SORT_BY_TOTAL_TIME
-import org.fossify.clock.helpers.STOPWATCH_LIVE_LAP_ID
 import org.fossify.clock.helpers.Stopwatch
-import org.fossify.clock.ui.components.rememberTickingTextAutoSize
+import org.fossify.clock.ui.components.Digits
+import org.fossify.clock.ui.components.PlaybackControls
+import org.fossify.clock.ui.components.SideAction
+import org.fossify.clock.ui.components.numerals
+import org.fossify.clock.ui.components.scaleToFit
 import org.fossify.clock.ui.theme.connectedRowShape
+import org.fossify.clock.ui.theme.tabular
 import org.fossify.commons.helpers.SORT_DESCENDING
 import java.text.NumberFormat
-import java.util.Locale
 import org.fossify.commons.R as CommonsR
 
-private const val MINUTE_MILLIS = 60_000L
-
+/** Everything about the stopwatch that does not change while it ticks. [laps] holds recorded laps only. */
 @Immutable
 internal data class StopwatchUiState(
     val status: Stopwatch.State = Stopwatch.State.STOPPED,
@@ -95,514 +74,273 @@ internal data class StopwatchUiState(
     val laps: List<StopwatchLap> = emptyList(),
 )
 
-/** The row with [STOPWATCH_LIVE_LAP_ID] only marks the place of the running lap, whose times are passed separately. */
 @Immutable
 internal data class StopwatchLap(
     val id: Int,
-    val number: Int,
     val lapTime: Long,
     val totalTime: Long,
 )
 
-/**
- * [state] stays the same while the stopwatch runs. [totalTime] and [lapTime] change with every tick, so they are only
- * read where they are shown.
- */
+/** [totalTime] and [currentLapTime] are read only where their text is drawn, so a tick never recomposes the screen. */
 @Composable
 internal fun StopwatchScreen(
     state: StopwatchUiState,
     totalTime: () -> Long,
-    lapTime: () -> Long,
+    currentLapTime: () -> Long,
     onToggle: () -> Unit,
     onReset: () -> Unit,
     onLap: () -> Unit,
     onSort: (Int) -> Unit,
 ) {
-    val listState = rememberLazyListState()
-    val hasLiveLap = state.laps.any { it.id == STOPWATCH_LIVE_LAP_ID }
-    val liveLapAlpha = animateFloatAsState(
-        targetValue = if (hasLiveLap) 1f else 0f,
-        animationSpec = if (hasLiveLap) MaterialTheme.motionScheme.defaultEffectsSpec() else snap(),
-        label = "Current lap insertion",
+    val time: @Composable (Modifier) -> Unit = { modifier ->
+        StopwatchTime(state.status, totalTime, onToggle, modifier)
+    }
+    val laps: @Composable (Modifier) -> Unit = { modifier ->
+        LapTable(state, totalTime, currentLapTime, onSort, modifier)
+    }
+    val controls: @Composable (Dp) -> Unit = { height ->
+        PlaybackControls(
+            running = state.status == Stopwatch.State.RUNNING,
+            paused = state.status == Stopwatch.State.PAUSED,
+            height = height,
+            onToggle = onToggle,
+            start = SideAction(
+                icon = CommonsR.drawable.ic_restart_alt_vector,
+                description = stringResource(R.string.stopwatch_reset),
+                visible = state.status != Stopwatch.State.STOPPED,
+                onClick = onReset,
+            ),
+            end = SideAction(
+                icon = R.drawable.ic_lap_vector,
+                description = stringResource(R.string.lap),
+                visible = state.status == Stopwatch.State.RUNNING,
+                onClick = onLap,
+            ),
+            modifier = Modifier.widthIn(max = 480.dp).padding(vertical = 16.dp),
+        )
+    }
+    val lapsWeight by animateFloatAsState(
+        targetValue = if (state.laps.isEmpty()) 0f else 1f,
+        animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
+        label = "Lap table",
     )
-    val recordLap = {
-        onLap()
-        listState.requestScrollToItem(0)
-    }
-    val changeSorting: (Int) -> Unit = { column ->
-        onSort(column)
-        listState.requestScrollToItem(0)
-    }
-    BoxWithConstraints(
-        modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface),
-        contentAlignment = Alignment.TopCenter,
-    ) {
-        val gutter = if (maxWidth < 360.dp) 12.dp else 24.dp
-        val wideLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE &&
-            maxWidth >= 552.dp
-        val sideBySide = wideLandscape && maxHeight >= 128.dp
-        val compactHeight = maxHeight < (328 + 152 * LocalDensity.current.fontScale).dp
-        val controls: @Composable () -> Unit = {
-            StopwatchControls(state, totalTime, wideLandscape || compactHeight, onToggle, onReset, recordLap)
-        }
-        val table: @Composable (Modifier) -> Unit = { modifier ->
-            Column(modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                LapHeader(state.sorting, changeSorting)
-                LazyColumn(
-                    state = listState,
-                    verticalArrangement = Arrangement.spacedBy(3.dp),
-                    contentPadding = PaddingValues(bottom = 12.dp),
+    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
+        BoxWithConstraints {
+            val gutter = if (maxWidth < 600.dp) 16.dp else 24.dp
+            val controlsHeight = if (maxHeight < 480.dp) 72.dp else 96.dp
+            if (maxWidth >= 480.dp && maxWidth > maxHeight) {
+                Row(
+                    modifier = Modifier.padding(horizontal = gutter),
+                    horizontalArrangement = Arrangement.spacedBy(24.dp),
                 ) {
-                    lapRows(state.laps, totalTime, lapTime, changeSorting, liveLapAlpha)
-                }
-            }
-        }
-
-        if (sideBySide) {
-            Row(
-                modifier = Modifier.widthIn(max = 960.dp).fillMaxSize()
-                    .padding(horizontal = gutter, vertical = 12.dp),
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) { controls() }
-                Box(Modifier.weight(1.15f)) {
-                    if (state.laps.isNotEmpty()) table(Modifier.fillMaxWidth())
-                }
-            }
-        } else if (compactHeight) {
-            LazyColumn(
-                modifier = Modifier.widthIn(max = 536.dp).fillMaxSize(),
-                state = listState,
-                contentPadding = PaddingValues(horizontal = gutter, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                item(key = "controls") { Box(Modifier.padding(bottom = 8.dp)) { controls() } }
-                if (state.laps.isNotEmpty()) {
-                    item(key = "lap_header") {
-                        Box(Modifier.padding(bottom = 4.dp)) { LapHeader(state.sorting, changeSorting) }
+                    Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                        time(Modifier.weight(1f))
+                        controls(controlsHeight)
                     }
-                    lapRows(state.laps, totalTime, lapTime, changeSorting, liveLapAlpha)
+                    if (lapsWeight > 0.01f) laps(Modifier.weight(lapsWeight).fillMaxHeight())
                 }
-            }
-        } else {
-            Column(
-                modifier = Modifier.widthIn(max = 536.dp).fillMaxWidth()
-                    .padding(start = gutter, top = 24.dp, end = gutter, bottom = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp),
-            ) {
-                controls()
-                if (state.laps.isNotEmpty()) {
-                    table(Modifier.fillMaxWidth().weight(1f))
+            } else {
+                Column(
+                    modifier = Modifier.fillMaxSize().padding(horizontal = gutter),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    time(Modifier.weight(1f))
+                    if (lapsWeight > 0.01f) laps(Modifier.weight(2f * lapsWeight).widthIn(max = 640.dp))
+                    controls(controlsHeight)
                 }
             }
         }
     }
 }
 
+/** The whole area is a second, unmissable start / pause target. */
 @Composable
-private fun StopwatchControls(
-    state: StopwatchUiState,
-    totalTime: () -> Long,
-    compactFace: Boolean,
+private fun StopwatchTime(
+    status: Stopwatch.State,
+    time: () -> Long,
     onToggle: () -> Unit,
-    onReset: () -> Unit,
-    onLap: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-    val running = state.status == Stopwatch.State.RUNNING
-    val stopped = state.status == Stopwatch.State.STOPPED
-    val toggleLabel = stringResource(
-        when (state.status) {
+    val label = stringResource(
+        when (status) {
             Stopwatch.State.STOPPED -> R.string.stopwatch_start
             Stopwatch.State.PAUSED -> R.string.stopwatch_resume
             Stopwatch.State.RUNNING -> R.string.stopwatch_pause
         },
     )
-    val motion = MaterialTheme.motionScheme
-    val cornerSpec = motion.defaultSpatialSpec<Dp>()
-    val broadTarget = when (state.status) {
-        Stopwatch.State.STOPPED -> if (compactFace) 30.dp else 56.dp
-        Stopwatch.State.RUNNING -> if (compactFace) 12.dp else 22.dp
-        Stopwatch.State.PAUSED -> if (compactFace) 24.dp else 44.dp
-    }
-    val tightTarget = when (state.status) {
-        Stopwatch.State.STOPPED -> if (compactFace) 12.dp else 22.dp
-        Stopwatch.State.RUNNING -> if (compactFace) 30.dp else 56.dp
-        Stopwatch.State.PAUSED -> if (compactFace) 10.dp else 16.dp
-    }
-    val broadCorner by animateDpAsState(broadTarget, cornerSpec, label = "Stopwatch broad corners")
-    val tightCorner by animateDpAsState(tightTarget, cornerSpec, label = "Stopwatch tight corners")
-    val colors = MaterialTheme.colorScheme
-    val heroColor by animateColorAsState(
-        targetValue = when (state.status) {
-            Stopwatch.State.RUNNING -> colors.tertiaryContainer
-            Stopwatch.State.PAUSED -> colors.secondaryContainer
-            Stopwatch.State.STOPPED -> colors.primaryContainer
-        },
-        animationSpec = motion.defaultEffectsSpec(),
-        label = "Stopwatch hero color",
-    )
-    val heroContentColor by animateColorAsState(
-        targetValue = when (state.status) {
-            Stopwatch.State.RUNNING -> colors.onTertiaryContainer
-            Stopwatch.State.PAUSED -> colors.onSecondaryContainer
-            Stopwatch.State.STOPPED -> colors.onPrimaryContainer
-        },
-        animationSpec = motion.defaultEffectsSpec(),
-        label = "Stopwatch hero content color",
-    )
-    val waveAmplitude by animateFloatAsState(
-        targetValue = if (running) 0.65f else 0f,
-        animationSpec = motion.defaultEffectsSpec(),
-        label = "Stopwatch wave amplitude",
-    )
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        val style = MaterialTheme.typography.displayLargeEmphasized.copy(
-            fontSize = if (compactFace) 58.sp else 82.sp,
-            fontWeight = FontWeight.Bold,
-            fontFeatureSettings = "tnum",
-            letterSpacing = (-0.04).em,
-        )
-        Surface(
-            shape = RoundedCornerShape(
-                topStart = broadCorner.coerceAtLeast(0.dp),
-                topEnd = tightCorner.coerceAtLeast(0.dp),
-                bottomEnd = broadCorner.coerceAtLeast(0.dp),
-                bottomStart = tightCorner.coerceAtLeast(0.dp),
-            ),
-            color = heroColor,
-            contentColor = heroContentColor,
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable(role = Role.Button, onClickLabel = toggleLabel, onClick = onToggle)
-                    .height(if (compactFace) 116.dp else 216.dp)
-                    .padding(horizontal = 20.dp, vertical = 16.dp),
-                verticalArrangement = Arrangement.Center,
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                StopwatchTime(
-                    time = totalTime,
-                    showMillis = state.status == Stopwatch.State.PAUSED,
-                    fractionColor = heroContentColor.copy(alpha = 0.72f),
-                    style = style,
-                )
-                if (!compactFace) {
-                    Box(Modifier.height(28.dp), contentAlignment = Alignment.BottomCenter) {
-                        if (!stopped) {
-                            val stroke = with(LocalDensity.current) { Stroke(4.5.dp.toPx(), cap = StrokeCap.Round) }
-                            LinearWavyProgressIndicator(
-                                progress = { (totalTime() % MINUTE_MILLIS).toFloat() / MINUTE_MILLIS },
-                                modifier = Modifier
-                                    .fillMaxWidth(0.72f)
-                                    .height(14.dp)
-                                    .clearAndSetSemantics { hideFromAccessibility() },
-                                color = heroContentColor,
-                                trackColor = heroContentColor.copy(alpha = 0.22f),
-                                stroke = stroke,
-                                trackStroke = stroke,
-                                gapSize = 4.dp,
-                                stopSize = 3.dp,
-                                amplitude = { waveAmplitude },
-                                wavelength = 28.dp,
-                                waveSpeed = if (running && ValueAnimator.areAnimatorsEnabled()) 28.dp else 0.dp,
-                            )
-                        }
-                    }
-                }
-            }
-        }
-        BoxWithConstraints(Modifier.fillMaxWidth()) {
-            val connected = !stopped && maxWidth >= 312.dp && LocalDensity.current.fontScale <= 1.3f
-            val showActionIcons = maxWidth >= 340.dp && LocalDensity.current.fontScale <= 1.15f
-            val toggle: @Composable (Modifier, CornerBasedShape) -> Unit = { modifier, shape ->
-                Button(
-                    onClick = onToggle,
-                    shapes = ButtonDefaults.shapes(shape = shape, pressedShape = RoundedCornerShape(14.dp)),
-                    modifier = modifier.heightIn(min = 56.dp),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                ) {
-                    Icon(
-                        painter = painterResource(
-                            if (running) CommonsR.drawable.ic_pause_vector else CommonsR.drawable.ic_play_vector,
-                        ),
-                        contentDescription = null,
-                        modifier = Modifier.padding(end = 8.dp).size(20.dp),
-                    )
-                    Text(toggleLabel, textAlign = TextAlign.Center, maxLines = 1)
-                }
-            }
-            val relatedActions: @Composable RowScope.() -> Unit = {
-                val resetShape = when {
-                    connected && running -> RoundedCornerShape(10.dp)
-                    connected -> RoundedCornerShape(
-                        topStart = 10.dp,
-                        topEnd = 28.dp,
-                        bottomEnd = 28.dp,
-                        bottomStart = 10.dp,
-                    )
-                    else -> RoundedCornerShape(28.dp)
-                }
-                TonalAction(
-                    label = stringResource(R.string.stopwatch_reset),
-                    onClick = onReset,
-                    modifier = Modifier.weight(1f),
-                    shape = resetShape,
-                    icon = if (showActionIcons) CommonsR.drawable.ic_restart_alt_vector else null,
-                )
-                if (running) {
-                    val lapShape = if (connected) {
-                        RoundedCornerShape(topStart = 10.dp, topEnd = 28.dp, bottomEnd = 28.dp, bottomStart = 10.dp)
-                    } else {
-                        RoundedCornerShape(28.dp)
-                    }
-                    TonalAction(
-                        label = stringResource(R.string.lap),
-                        onClick = onLap,
-                        modifier = Modifier.weight(1f),
-                        shape = lapShape,
-                        icon = if (showActionIcons) CommonsR.drawable.ic_plus_vector else null,
-                    )
-                }
-            }
-            if (connected) {
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    toggle(
-                        Modifier.weight(1.45f),
-                        RoundedCornerShape(topStart = 28.dp, topEnd = 10.dp, bottomEnd = 10.dp, bottomStart = 28.dp),
-                    )
-                    relatedActions()
-                }
-            } else {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    toggle(Modifier.fillMaxWidth(), RoundedCornerShape(28.dp))
-                    if (!stopped) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), content = relatedActions)
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun StopwatchTime(time: () -> Long, showMillis: Boolean, fractionColor: Color, style: TextStyle) {
-    val formattedTime = time().formatStopwatchTime(showMillis)
-    val text = remember(formattedTime, fractionColor) {
-        buildAnnotatedString {
-            append(formattedTime)
-            val fractionStart = formattedTime.lastIndexOf('.')
-            if (fractionStart >= 0) {
-                addStyle(
-                    SpanStyle(
-                        fontSize = 0.52.em,
-                        fontWeight = FontWeight.SemiBold,
-                        color = fractionColor,
-                    ),
-                    fractionStart,
-                    formattedTime.length,
-                )
-            }
-        }
-    }
-    Text(
-        text = text,
-        maxLines = 1,
-        textAlign = TextAlign.Center,
-        style = style,
-        autoSize = rememberTickingTextAutoSize(14.sp, style.fontSize, style),
-    )
-}
-
-@Composable
-private fun TonalAction(
-    label: String,
-    onClick: () -> Unit,
-    modifier: Modifier,
-    shape: CornerBasedShape,
-    @DrawableRes icon: Int? = null,
-) {
-    FilledTonalButton(
-        onClick = onClick,
-        shapes = ButtonDefaults.shapes(shape = shape, pressedShape = RoundedCornerShape(14.dp)),
-        modifier = modifier.heightIn(min = 56.dp),
-        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(MaterialTheme.shapes.extraLarge)
+            .clickable(role = Role.Button, onClickLabel = label, onClick = onToggle),
+        contentAlignment = Alignment.Center,
     ) {
-        if (icon != null) {
-            Icon(
-                painter = painterResource(icon),
-                contentDescription = null,
-                modifier = Modifier.padding(end = 4.dp).size(18.dp),
-            )
+        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+            StopwatchDigits(time, paused = status == Stopwatch.State.PAUSED)
         }
-        Text(label, textAlign = TextAlign.Center, maxLines = 1)
+    }
+}
+
+@Composable
+private fun StopwatchDigits(time: () -> Long, paused: Boolean) {
+    val text = time().formatStopwatchTime(useLongerMSFormat = paused)
+    val split = text.lastIndexOf('.')
+    val style = MaterialTheme.typography.displayLarge
+    Row(Modifier.scaleToFit()) {
+        Digits(AnnotatedString(text.substring(0, split)), style.numerals(120.sp), Modifier.alignByBaseline())
+        // Pausing reveals milliseconds; the digits glide aside instead of jumping.
+        Digits(
+            text = AnnotatedString(text.substring(split)),
+            style = style.numerals(42.sp),
+            modifier = Modifier
+                .alignByBaseline()
+                .animateContentSize(MaterialTheme.motionScheme.fastSpatialSpec()),
+            color = MaterialTheme.colorScheme.primary,
+        )
+    }
+}
+
+@Composable
+private fun LapTable(
+    state: StopwatchUiState,
+    totalTime: () -> Long,
+    currentLapTime: () -> Long,
+    onSort: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val listState = rememberLazyListState()
+    val laps = state.laps
+    val best = remember(laps) { laps.takeIf { it.size > 1 }?.minBy { it.lapTime }?.id }
+    val worst = remember(laps) { laps.takeIf { it.size > 1 }?.maxBy { it.lapTime }?.id }
+    Column(modifier) {
+        LapHeader(state.sorting) {
+            onSort(it)
+            listState.requestScrollToItem(0)
+        }
+        LazyColumn(
+            state = listState,
+            contentPadding = PaddingValues(bottom = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            if (laps.isNotEmpty()) {
+                item(key = "current_lap") {
+                    LapRow(
+                        number = laps.size + 1,
+                        shape = connectedRowShape(first = true, last = false),
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                    ) {
+                        LapTime({ currentLapTime().formatStopwatchTime(false) })
+                        LapTime({ totalTime().formatStopwatchTime(false) })
+                    }
+                }
+            }
+            itemsIndexed(laps, key = { _, lap -> lap.id }) { index, lap ->
+                LapRow(
+                    number = lap.id,
+                    shape = connectedRowShape(first = false, last = index == laps.lastIndex),
+                    modifier = Modifier.animateItem(),
+                ) {
+                    LapTime(
+                        text = { lap.lapTime.formatStopwatchTime(false) },
+                        color = if (lap.id == best) MaterialTheme.colorScheme.primary else Color.Unspecified,
+                        fontWeight = if (lap.id == best) FontWeight.Bold else FontWeight.Normal,
+                        marker = when (lap.id) {
+                            best -> "▼"
+                            worst -> "▲"
+                            else -> null
+                        },
+                    )
+                    LapTime({ lap.totalTime.formatStopwatchTime(false) })
+                }
+            }
+        }
     }
 }
 
 @Composable
 private fun LapHeader(sorting: Int, onSort: (Int) -> Unit) {
-    val shape = RoundedCornerShape(24.dp)
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(shape)
-            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-            .padding(4.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        SortHeader(stringResource(R.string.lap), SORT_BY_LAP, sorting, 1f, onSort)
-        SortHeader(stringResource(R.string.stopwatch_lap_time), SORT_BY_LAP_TIME, sorting, 2f, onSort)
-        SortHeader(stringResource(R.string.stopwatch_total_time), SORT_BY_TOTAL_TIME, sorting, 2f, onSort)
+    Row(Modifier.padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        SortHeader(R.string.lap, SORT_BY_LAP, sorting, TextAlign.Start, onSort)
+        SortHeader(R.string.stopwatch_lap_time, SORT_BY_LAP_TIME, sorting, TextAlign.End, onSort)
+        SortHeader(R.string.stopwatch_total_time, SORT_BY_TOTAL_TIME, sorting, TextAlign.End, onSort)
     }
 }
 
 @Composable
-private fun RowScope.SortHeader(
-    label: String,
-    column: Int,
-    sorting: Int,
-    weight: Float,
-    onSort: (Int) -> Unit,
-) {
+private fun RowScope.SortHeader(label: Int, column: Int, sorting: Int, align: TextAlign, onSort: (Int) -> Unit) {
     val active = sorting and column != 0
     val descending = sorting and SORT_DESCENDING != 0
     val direction = stringResource(if (descending) CommonsR.string.descending else CommonsR.string.ascending)
-    val text = if (active) label + if (descending) " ↓" else " ↑" else label
-    val colors = MaterialTheme.colorScheme
-    val background by animateColorAsState(
-        targetValue = if (active) colors.secondaryContainer else Color.Transparent,
-        animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
-        label = "Sort header bg",
-    )
+    val arrow = if (!active) "" else if (descending) "\u00A0↓" else "\u00A0↑"
     Box(
         modifier = Modifier
-            .weight(weight)
-            .heightIn(min = 42.dp)
-            .clip(CircleShape)
-            .background(background)
+            .weight(if (column == SORT_BY_LAP) 1f else 1.5f)
+            .heightIn(min = 48.dp)
+            .clip(MaterialTheme.shapes.medium)
             .clickable(role = Role.Button) { onSort(column) }
             .semantics { if (active) stateDescription = direction }
-            .padding(horizontal = 6.dp, vertical = 4.dp),
-        contentAlignment = Alignment.Center,
+            .padding(start = if (align == TextAlign.Start) 12.dp else 4.dp, end = 12.dp)
+            .padding(vertical = 4.dp),
+        contentAlignment = if (align == TextAlign.Start) Alignment.CenterStart else Alignment.CenterEnd,
     ) {
         Text(
-            text = text,
+            text = stringResource(label) + arrow,
+            modifier = if (column == SORT_BY_LAP) Modifier.scaleToFit() else Modifier,
             style = MaterialTheme.typography.labelLarge,
-            fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
-            color = if (active) colors.onSecondaryContainer else colors.onSurfaceVariant,
-            textAlign = TextAlign.Center,
-        )
-    }
-}
-
-private fun LazyListScope.lapRows(
-    laps: List<StopwatchLap>,
-    totalTime: () -> Long,
-    lapTime: () -> Long,
-    onSort: (Int) -> Unit,
-    liveLapAlpha: State<Float>,
-) {
-    val nonLiveIndices = laps.indices.filter { laps[it].id != STOPWATCH_LIVE_LAP_ID }
-    val firstCompleted = nonLiveIndices.firstOrNull()
-    val lastCompleted = nonLiveIndices.lastOrNull()
-    itemsIndexed(laps, key = { _, lap -> lap.id }) { index, lap ->
-        val live = lap.id == STOPWATCH_LIVE_LAP_ID
-        val modifier = if (live) {
-            Modifier.graphicsLayer { alpha = liveLapAlpha.value }
-        } else {
-            Modifier
-        }
-        LapRow(
-            lap = lap,
-            lapTime = if (live) lapTime else { -> lap.lapTime },
-            totalTime = if (live) totalTime else { -> lap.totalTime },
-            first = index == firstCompleted,
-            last = index == lastCompleted,
-            onSort = onSort,
-            modifier = modifier,
+            color = with(MaterialTheme.colorScheme) { if (active) primary else onSurfaceVariant },
+            textAlign = align,
         )
     }
 }
 
 @Composable
 private fun LapRow(
-    lap: StopwatchLap,
-    lapTime: () -> Long,
-    totalTime: () -> Long,
-    first: Boolean,
-    last: Boolean,
-    onSort: (Int) -> Unit,
+    number: Int,
+    shape: RoundedCornerShape,
     modifier: Modifier = Modifier,
+    color: Color = MaterialTheme.colorScheme.surfaceContainer,
+    times: @Composable RowScope.() -> Unit,
 ) {
-    val live = lap.id == STOPWATCH_LIVE_LAP_ID
-    val colors = MaterialTheme.colorScheme
-    val locales = ConfigurationCompat.getLocales(LocalConfiguration.current)
-    val numberFormat = remember(locales) {
-        NumberFormat.getIntegerInstance(locales[0] ?: Locale.getDefault()).apply {
-            isGroupingUsed = false
-        }
-    }
-    val lapStyle = MaterialTheme.typography.bodyLarge.copy(fontFeatureSettings = "tnum")
-    val totalStyle = MaterialTheme.typography.titleMediumEmphasized.copy(fontFeatureSettings = "tnum")
-    val rowShape = if (live) {
-        RoundedCornerShape(topStart = 22.dp, topEnd = 10.dp, bottomEnd = 22.dp, bottomStart = 10.dp)
-    } else {
-        connectedRowShape(first = first, last = last, outerCorner = 20.dp, innerCorner = 6.dp)
-    }
-
-    Surface(
-        modifier = modifier.padding(bottom = if (live) 3.dp else 0.dp),
-        shape = rowShape,
-        color = if (live) colors.tertiaryContainer else colors.surfaceContainerLow,
-        contentColor = if (live) colors.onTertiaryContainer else colors.onSurface,
-    ) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            LapCell(
-                value = { numberFormat.format(lap.number) },
-                column = SORT_BY_LAP,
-                weight = 1f,
-                style = totalStyle,
-                onSort = onSort,
-                textModifier = Modifier
-                    .clip(CircleShape)
-                    .background(if (live) colors.onTertiaryContainer else colors.surfaceContainerHighest)
-                    .padding(horizontal = 10.dp, vertical = 3.dp),
-                color = if (live) colors.tertiaryContainer else colors.onSurface,
-            )
-            LapCell({ lapTime().formatStopwatchTime(false) }, SORT_BY_LAP_TIME, 2f, lapStyle, onSort)
-            LapCell({ totalTime().formatStopwatchTime(false) }, SORT_BY_TOTAL_TIME, 2f, totalStyle, onSort)
+    val locale = LocalConfiguration.current.locales[0]
+    val numberText = remember(number, locale) { NumberFormat.getIntegerInstance(locale).format(number) }
+    Surface(modifier.fillMaxWidth(), shape = shape, color = color, contentColor = contentColorFor(color)) {
+        Row(
+            modifier = Modifier.heightIn(min = 56.dp).padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(numberText, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium.tabular())
+            times()
         }
     }
 }
 
 @Composable
-private fun RowScope.LapCell(
-    value: () -> String,
-    column: Int,
-    weight: Float,
-    style: TextStyle,
-    onSort: (Int) -> Unit,
-    textModifier: Modifier = Modifier,
-    color: Color = LocalContentColor.current,
+private fun RowScope.LapTime(
+    text: () -> String,
+    color: Color = Color.Unspecified,
+    fontWeight: FontWeight = FontWeight.Normal,
+    marker: String? = null,
 ) {
-    Box(
-        modifier = Modifier
-            .weight(weight)
-            .heightIn(min = 48.dp)
-            .clickable(role = Role.Button) { onSort(column) }
-            .padding(horizontal = 4.dp),
-        contentAlignment = Alignment.Center,
+    Row(
+        modifier = Modifier.weight(1.5f).padding(start = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(
-            text = value(),
-            modifier = textModifier,
-            color = color,
-            style = style,
-            maxLines = 1,
-            textAlign = TextAlign.Center,
-            autoSize = rememberTickingTextAutoSize(12.sp, style.fontSize, style),
-        )
+        if (marker != null && LocalDensity.current.fontScale < 1.3f) {
+            Text(marker, Modifier.clearAndSetSemantics {}, color = color, style = MaterialTheme.typography.labelSmall)
+        }
+        LapTimeText(text, color, fontWeight)
     }
+}
+
+@Composable
+private fun LapTimeText(text: () -> String, color: Color, fontWeight: FontWeight) {
+    Text(
+        text = text(),
+        modifier = Modifier.scaleToFit(),
+        color = color,
+        fontWeight = fontWeight,
+        style = MaterialTheme.typography.bodyLarge.tabular().copy(letterSpacing = 0.sp),
+        softWrap = false,
+    )
 }

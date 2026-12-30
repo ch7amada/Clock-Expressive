@@ -18,10 +18,8 @@ import kotlinx.coroutines.launch
 import org.fossify.clock.R
 import org.fossify.clock.activities.SimpleActivity
 import org.fossify.clock.extensions.config
-import org.fossify.clock.helpers.STOPWATCH_LIVE_LAP_ID
 import org.fossify.clock.helpers.Stopwatch
 import org.fossify.clock.models.Lap
-import org.fossify.clock.models.liveLapIndex
 import org.fossify.clock.ui.dialogs.showPermissionExplanation
 import org.fossify.clock.ui.stopwatch.StopwatchLap
 import org.fossify.clock.ui.stopwatch.StopwatchScreen
@@ -35,9 +33,7 @@ class StopwatchFragment : Fragment() {
     // The state changes with laps and actions only. The times change with every tick and are read where they are shown.
     private var uiState by mutableStateOf(StopwatchUiState())
     private var totalTime by mutableLongStateOf(0L)
-    private var lapTime by mutableLongStateOf(0L)
-    private var sortedLaps = emptyList<Lap>()
-    private var liveLapIndex = 0
+    private var currentLapTime by mutableLongStateOf(0L)
     private var ticker: Job? = null
 
     override fun onCreateView(
@@ -52,7 +48,7 @@ class StopwatchFragment : Fragment() {
                 StopwatchScreen(
                     state = uiState,
                     totalTime = ::totalTime,
-                    lapTime = ::lapTime,
+                    currentLapTime = ::currentLapTime,
                     onToggle = ::togglePlayPause,
                     onReset = Stopwatch::reset,
                     onLap = ::recordLap,
@@ -105,7 +101,7 @@ class StopwatchFragment : Fragment() {
         if (Stopwatch.state != Stopwatch.State.RUNNING) return
         Stopwatch.lap()
         updateTimes()
-        publishLaps()
+        publishState()
     }
 
     private fun changeSorting(column: Int) {
@@ -116,42 +112,25 @@ class StopwatchFragment : Fragment() {
         }
         Lap.sorting = sorting
         requireContext().config.stopwatchLapsSort = sorting
-        publishLaps()
-    }
-
-    private fun publishLaps() {
-        sortedLaps = Stopwatch.laps.sorted()
-        liveLapIndex = findLiveLapIndex()
         publishState()
     }
 
     private fun publishState() {
-        val laps = if (sortedLaps.isEmpty()) {
-            emptyList()
-        } else {
-            val live = StopwatchLap(STOPWATCH_LIVE_LAP_ID, number = sortedLaps.size + 1, lapTime = 0, totalTime = 0)
-            sortedLaps.mapTo(ArrayList(sortedLaps.size + 1)) { StopwatchLap(it.id, it.id, it.lapTime, it.totalTime) }
-                .apply { add(liveLapIndex, live) }
-        }
-        uiState = StopwatchUiState(Stopwatch.state, Lap.sorting, laps)
+        uiState = StopwatchUiState(
+            status = Stopwatch.state,
+            sorting = Lap.sorting,
+            laps = Stopwatch.laps.sorted().map { StopwatchLap(it.id, it.lapTime, it.totalTime) },
+        )
     }
-
-    private fun findLiveLapIndex() = liveLapIndex(sortedLaps, Lap(STOPWATCH_LIVE_LAP_ID, lapTime, totalTime))
 
     private fun updateTimes() {
         totalTime = Stopwatch.totalTime
-        lapTime = Stopwatch.lapTime
+        currentLapTime = Stopwatch.lapTime
     }
 
     private suspend fun tick() {
         while (true) {
             updateTimes()
-            // The live lap moves between the others when they are sorted by lap time.
-            val index = findLiveLapIndex()
-            if (index != liveLapIndex) {
-                liveLapIndex = index
-                publishState()
-            }
             delay(TICK_MS - totalTime % TICK_MS)
         }
     }
@@ -159,7 +138,7 @@ class StopwatchFragment : Fragment() {
     private val stateListener = Stopwatch.StateListener { state ->
         ticker?.cancel()
         updateTimes()
-        publishLaps()
+        publishState()
         if (state == Stopwatch.State.RUNNING) {
             ticker = lifecycleScope.launch { tick() }
         }

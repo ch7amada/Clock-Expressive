@@ -91,7 +91,7 @@ class TimerFragment : Fragment() {
             ClockTheme {
                 TimerScreen(
                     timers = rows,
-                    timeText = ::getTimeText,
+                    time = ::getTimeText,
                     progress = ::getProgress,
                     pendingResetIds = pendingResets.keys.toSet(),
                     selectedIds = selectedIds,
@@ -227,10 +227,11 @@ class TimerFragment : Fragment() {
         }
     }
 
-    private fun getProgress(id: Int): Float = when (val state = timers.firstOrNull { it.id == id }?.state) {
+    private fun getProgress(id: Int): Float? = when (val state = timers.firstOrNull { it.id == id }?.state) {
         is TimerState.Running -> remainingProgress(state.remaining(now), state.duration)
         is TimerState.Paused -> remainingProgress(state.tick, state.duration)
-        else -> 0f
+        is TimerState.Finished -> 0f
+        is TimerState.Idle, null -> null
     }
 
     private fun publishTimers(timers: List<Timer>) {
@@ -242,7 +243,6 @@ class TimerFragment : Fragment() {
                 running = timer.state is TimerState.Running,
                 paused = timer.state is TimerState.Paused,
                 finished = timer.state is TimerState.Finished,
-                canReset = timer.state !is TimerState.Idle,
             )
         }
     }

@@ -1,6 +1,7 @@
 package org.fossify.clock.ui.components
 
 import androidx.annotation.StringRes
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.displayCutout
@@ -25,7 +26,11 @@ import androidx.compose.ui.unit.dp
 import org.fossify.commons.R as CommonsR
 
 @Composable
-internal fun ClockTopBar(@StringRes title: Int, onBack: () -> Unit) {
+internal fun ClockTopBar(
+    @StringRes title: Int,
+    onBack: (() -> Unit)? = null,
+    actions: @Composable RowScope.() -> Unit = {},
+) {
     val colors = MaterialTheme.colorScheme
     val titleStyle = MaterialTheme.typography.headlineSmallEmphasized
     val titleHeight = with(LocalDensity.current) { titleStyle.lineHeight.toDp() }
@@ -40,19 +45,23 @@ internal fun ClockTopBar(@StringRes title: Int, onBack: () -> Unit) {
             )
         },
         navigationIcon = {
-            IconButton(onClick = onBack) {
-                Icon(
-                    painter = painterResource(CommonsR.drawable.ic_arrow_left_vector),
-                    contentDescription = stringResource(CommonsR.string.back),
-                )
+            if (onBack != null) {
+                IconButton(onClick = onBack) {
+                    Icon(
+                        painter = painterResource(CommonsR.drawable.ic_arrow_left_vector),
+                        contentDescription = stringResource(CommonsR.string.back),
+                    )
+                }
             }
         },
+        actions = actions,
         expandedHeight = maxOf(64.dp, titleHeight + 16.dp),
         windowInsets = WindowInsets.statusBars.union(WindowInsets.displayCutout).only(WindowInsetsSides.Top),
         colors = TopAppBarDefaults.topAppBarColors(
             containerColor = colors.surface,
             titleContentColor = colors.onSurface,
             navigationIconContentColor = colors.onSurface,
+            actionIconContentColor = colors.onSurfaceVariant,
         ),
     )
 }
