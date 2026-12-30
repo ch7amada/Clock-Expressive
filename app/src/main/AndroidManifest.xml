@@ -120,6 +120,29 @@
             android:parentActivityName=".activities.AboutActivity"
             tools:replace="android:parentActivityName" />
 
+        <!-- Parts of commons that nothing in this app opens or uses. -->
+        <activity
+            android:name="org.fossify.commons.activities.ContributorsActivity"
+            tools:node="remove" />
+        <activity
+            android:name="org.fossify.commons.activities.ManageBlockedNumbersActivity"
+            tools:node="remove" />
+        <activity
+            android:name="org.fossify.commons.activities.DonationActivity"
+            tools:node="remove" />
+        <activity
+            android:name="org.fossify.commons.activities.AppLockActivity"
+            tools:node="remove" />
+        <provider
+            android:name="androidx.startup.InitializationProvider"
+            android:authorities="${applicationId}.androidx-startup"
+            android:exported="false"
+            tools:node="merge">
+            <meta-data
+                android:name="org.fossify.commons.helpers.FileSizeFormatterInitializer"
+                tools:node="remove" />
+        </provider>
+
         <activity
             android:name=".activities.SnoozeReminderActivity"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout"
