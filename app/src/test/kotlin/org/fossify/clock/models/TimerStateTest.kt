@@ -49,6 +49,32 @@ class TimerStateTest {
     }
 
     @Test
+    fun `a clock change before a reboot does not change the remaining time`() {
+        listOf(-3_600_000L, 3_600_000L).forEach { change ->
+            val changed = after(2_000).let { it.copy(wall = it.wall + change) }
+            val corrected = started.anchored(changed)
+            assertEquals(started.endsAtElapsed, corrected.endsAtElapsed)
+            assertEquals(8_000, corrected.remaining(changed))
+
+            val rebooted = TimerClock(elapsed = 900, wall = changed.wall + 3_000, bootCount = 8)
+            assertEquals(5_000, corrected.anchored(rebooted).remaining(rebooted))
+        }
+    }
+
+    @Test
+    fun `clocks that drift apart cause no write`() {
+        val clock = after(5_000)
+        assertSame(started, started.anchored(clock.copy(wall = clock.wall + 999)))
+        assertSame(started, started.anchored(clock.copy(wall = clock.wall - 999)))
+    }
+
+    @Test
+    fun `remaining time is never negative`() {
+        assertEquals(0, Running(10_000, -5).remaining(start))
+        assertEquals(0, Running(10_000, -5).remaining(start.elapsed))
+    }
+
+    @Test
     fun `pausing and resuming keeps every millisecond and the full duration`() {
         val paused = started.paused(after(3_456))
         assertEquals(Paused(10_000, 6_544), paused)
@@ -90,8 +116,10 @@ class TimerStateTest {
             Paused(5_000, 700),
             Converters().jsonToTimerState("""{"a":{"type":"Paused","duration":5000,"tick":700}}"""),
         )
-        assertEquals(Idle.javaClass, Converters().jsonToTimerState("""{"a":{"type":"Idle"}}""").javaClass)
-        assertEquals(Finished.javaClass, Converters().jsonToTimerState("""{"state":{"type":"Finished"}}""").javaClass)
+        listOf("a", "state").forEach { name ->
+            assertSame(Idle, Converters().jsonToTimerState("""{"$name":{"type":"Idle"}}"""))
+            assertSame(Finished, Converters().jsonToTimerState("""{"$name":{"type":"Finished"}}"""))
+        }
         listOf("garbage", "null", "{}", """{"b":{"type":"Paused"}}""", """{"a":null}""").forEach {
             assertSame(it, Idle, Converters().jsonToTimerState(it))
         }
@@ -100,7 +128,7 @@ class TimerStateTest {
     @Test
     fun `states survive the database`() {
         val converters = Converters()
-        listOf(started, Paused(10_000, 1)).forEach {
+        listOf(started, Paused(10_000, 1), Idle, Finished).forEach {
             assertEquals(it, converters.jsonToTimerState(converters.timerStateToJson(it)))
         }
         // Released versions read this field name.
