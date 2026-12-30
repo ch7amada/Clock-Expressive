@@ -32,15 +32,17 @@ internal fun ReminderOptions(
     vibrate: Boolean,
     onSoundClick: () -> Unit,
     onVibrateChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
     enabled: Boolean = true,
 ) {
     val focus = LocalFocusManager.current
     val colors = MaterialTheme.colorScheme
-    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(DialogRowGap)) {
         Surface(
             modifier = Modifier.fillMaxWidth(),
-            shape = connectedRowShape(first = true, last = false, outerCorner = 20.dp),
-            color = colors.surfaceContainerHigh,
+            shape = connectedRowShape(first = true, last = false, outerCorner = DialogRowOuterCorner),
+            color = colors.surfaceContainerLow,
+            contentColor = colors.onSurface,
         ) {
             Row(
                 modifier = Modifier
@@ -50,7 +52,7 @@ internal fun ReminderOptions(
                         onSoundClick()
                     }
                     .heightIn(min = 56.dp)
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -68,14 +70,15 @@ internal fun ReminderOptions(
                     painter = painterResource(CommonsR.drawable.ic_chevron_right_vector),
                     contentDescription = null,
                     modifier = Modifier.size(20.dp),
-                    tint = colors.onSurfaceVariant.copy(alpha = 0.6f),
+                    tint = colors.onSurfaceVariant,
                 )
             }
         }
         Surface(
             modifier = Modifier.fillMaxWidth(),
-            shape = connectedRowShape(first = false, last = true, outerCorner = 20.dp),
-            color = colors.surfaceContainerHigh,
+            shape = connectedRowShape(first = false, last = true, outerCorner = DialogRowOuterCorner),
+            color = colors.surfaceContainerLow,
+            contentColor = colors.onSurface,
         ) {
             Row(
                 modifier = Modifier

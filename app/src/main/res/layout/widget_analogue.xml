@@ -3,8 +3,8 @@
     android:id="@+id/widget_date_time_holder"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:theme="@style/WidgetTheme"
-    android:padding="6dp">
+    android:padding="6dp"
+    android:theme="@style/WidgetTheme">
 
     <AnalogClock
         android:id="@+id/widget_text_clock"
@@ -16,5 +16,5 @@
         android:hand_hour="@drawable/widget_analogue_hour_hand"
         android:hand_hourTint="@color/widget_on_surface"
         android:hand_minute="@drawable/widget_analogue_minute_hand"
-        android:hand_minuteTint="@color/widget_on_surface" />
+        android:hand_minuteTint="@color/widget_accent" />
 </FrameLayout>

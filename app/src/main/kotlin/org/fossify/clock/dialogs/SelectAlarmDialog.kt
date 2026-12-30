@@ -6,45 +6,31 @@ import android.view.Window
 import androidx.activity.ComponentDialog
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.RadioButton
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.paneTitle
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import org.fossify.clock.extensions.getFormattedTime
 import org.fossify.clock.models.Alarm
+import org.fossify.clock.ui.dialogs.ConnectedRadioRow
+import org.fossify.clock.ui.dialogs.DialogActionRow
+import org.fossify.clock.ui.dialogs.DialogRowGap
+import org.fossify.clock.ui.dialogs.DialogSurface
+import org.fossify.clock.ui.dialogs.DialogTitle
 import org.fossify.clock.ui.theme.ClockTheme
 import org.fossify.commons.activities.BaseSimpleActivity
 import org.fossify.commons.R as CommonsR
@@ -102,79 +88,38 @@ private fun AlarmSelector(
 ) {
     var selectedId by remember { mutableStateOf<Int?>(null) }
     val context = LocalContext.current
-    Surface(
-        modifier = Modifier
-            .widthIn(max = 440.dp)
-            .fillMaxWidth()
-            .semantics { paneTitle = title },
-        shape = MaterialTheme.shapes.extraLarge,
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-    ) {
+    DialogSurface(paneTitleText = title) {
         Column(
             modifier = Modifier.padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleMediumEmphasized,
-                modifier = Modifier.semantics { heading() },
-            )
+            DialogTitle(title = title)
             Column(
                 modifier = Modifier
                     .weight(1f, fill = false)
                     .verticalScroll(rememberScrollState())
                     .selectableGroup(),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
+                verticalArrangement = Arrangement.spacedBy(DialogRowGap),
             ) {
-                alarms.forEach { alarm ->
+                alarms.forEachIndexed { index, alarm ->
                     key(alarm.id) {
-                        AlarmOption(
-                            alarm = alarm,
-                            time = context.getFormattedTime(alarm.timeInMinutes * 60, false, false).toString(),
+                        ConnectedRadioRow(
+                            label = context.getFormattedTime(alarm.timeInMinutes * 60, false, false).toString(),
+                            supportingText = alarm.label.ifBlank { null },
+                            tabularLabel = true,
                             selected = alarm.id == selectedId,
-                            onSelect = { selectedId = alarm.id },
+                            first = index == 0,
+                            last = index == alarms.lastIndex,
+                            onClick = { selectedId = alarm.id },
                         )
                     }
                 }
             }
-            FlowRow(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
-            ) {
-                TextButton(onClick = onCancel) { Text(stringResource(CommonsR.string.cancel)) }
-                Button(onClick = { onConfirm(alarms.firstOrNull { it.id == selectedId }) }) {
-                    Text(stringResource(CommonsR.string.ok))
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun AlarmOption(alarm: Alarm, time: String, selected: Boolean, onSelect: () -> Unit) {
-    val colors = MaterialTheme.colorScheme
-    Surface(
-        shape = CircleShape,
-        color = if (selected) colors.primaryContainer else colors.surfaceContainerLow,
-        contentColor = if (selected) colors.onPrimaryContainer else colors.onSurface,
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 52.dp)
-                .clip(CircleShape)
-                .selectable(selected = selected, role = Role.RadioButton, onClick = onSelect)
-                .padding(horizontal = 20.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            RadioButton(selected = selected, onClick = null)
-            Column {
-                Text(text = time, style = MaterialTheme.typography.titleMedium)
-                if (alarm.label.isNotBlank()) {
-                    Text(text = alarm.label, style = MaterialTheme.typography.bodyMedium)
-                }
-            }
+            DialogActionRow(
+                confirmLabel = stringResource(CommonsR.string.ok),
+                onConfirm = { onConfirm(alarms.firstOrNull { it.id == selectedId }) },
+                onCancel = onCancel,
+            )
         }
     }
 }

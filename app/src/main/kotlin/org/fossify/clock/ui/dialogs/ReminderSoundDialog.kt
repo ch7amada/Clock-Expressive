@@ -10,26 +10,19 @@ import android.media.RingtoneManager
 import android.net.Uri
 import android.view.Window
 import androidx.activity.ComponentDialog
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -40,15 +33,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.paneTitle
-import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.DefaultLifecycleObserver
@@ -57,6 +46,7 @@ import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
 import org.fossify.clock.helpers.PICK_AUDIO_FILE_INTENT_ID
 import org.fossify.clock.ui.theme.ClockTheme
+import org.fossify.clock.ui.theme.connectedRowShape
 import org.fossify.commons.activities.BaseSimpleActivity
 import org.fossify.commons.extensions.baseConfig
 import org.fossify.commons.extensions.getAlarmSounds
@@ -122,7 +112,10 @@ internal fun showReminderSoundDialog(
                         dialog.dismiss()
                         val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
                             setType("audio/*")
-                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+                            addFlags(
+                                Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                                    Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION,
+                            )
                         }
                         try {
                             activity.startActivityForResult(intent, PICK_AUDIO_FILE_INTENT_ID)
@@ -181,65 +174,64 @@ private fun ReminderSoundContent(
 ) {
     var pendingRemoval by remember { mutableStateOf<SoundOption?>(null) }
     val title = stringResource(CommonsR.string.notification_sound)
-    Surface(
-        modifier = Modifier
-            .widthIn(max = 440.dp)
-            .fillMaxWidth()
-            .semantics { paneTitle = title },
-        shape = MaterialTheme.shapes.extraLarge,
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-    ) {
+    val removeLabel = stringResource(CommonsR.string.remove)
+    val colors = MaterialTheme.colorScheme
+
+    DialogSurface(paneTitleText = title) {
         Column(
             modifier = Modifier.padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleLargeEmphasized,
-                modifier = Modifier.semantics { heading() },
-            )
+            DialogTitle(title = title)
             LazyColumn(
                 modifier = Modifier
                     .weight(1f, fill = false)
                     .selectableGroup(),
-                verticalArrangement = Arrangement.spacedBy(3.dp),
+                verticalArrangement = Arrangement.spacedBy(DialogRowGap),
             ) {
                 item(key = "custom-heading") {
                     SoundSectionHeading(stringResource(CommonsR.string.your_sounds))
                 }
                 itemsIndexed(customSounds, key = { _, option -> option.key }) { index, option ->
-                    SoundRow(
-                        option = option,
-                        isSelected = option == selection,
+                    ConnectedRadioRow(
+                        label = option.sound.title,
+                        selected = option == selection,
                         first = index == 0,
                         last = false,
                         onClick = { onSelect(option) },
-                    ) {
-                        onStopPreview()
-                        pendingRemoval = option
-                    }
+                        onLongClick = {
+                            onStopPreview()
+                            pendingRemoval = option
+                        },
+                        onLongClickLabel = removeLabel,
+                    )
                 }
                 item(key = "add") {
                     Surface(
                         onClick = onAdd,
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
-                        shape = RoundedCornerShape(
-                            topStart = if (customSounds.isEmpty()) 20.dp else 6.dp,
-                            topEnd = if (customSounds.isEmpty()) 20.dp else 6.dp,
-                            bottomStart = 20.dp,
-                            bottomEnd = 20.dp,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 52.dp),
+                        shape = connectedRowShape(
+                            first = customSounds.isEmpty(),
+                            last = true,
+                            outerCorner = DialogRowOuterCorner,
                         ),
-                        color = MaterialTheme.colorScheme.secondaryContainer,
+                        color = colors.surfaceContainerLow,
+                        contentColor = colors.primary,
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
                             horizontalArrangement = Arrangement.spacedBy(16.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Icon(painterResource(CommonsR.drawable.ic_plus_vector), contentDescription = null)
+                            Icon(
+                                painter = painterResource(CommonsR.drawable.ic_plus_vector),
+                                contentDescription = null,
+                            )
                             Text(
                                 text = stringResource(CommonsR.string.add_new_sound),
-                                style = MaterialTheme.typography.titleMediumEmphasized,
+                                style = MaterialTheme.typography.titleMedium,
                             )
                         }
                     }
@@ -247,39 +239,32 @@ private fun ReminderSoundContent(
                 item(key = "system-heading") {
                     SoundSectionHeading(
                         title = stringResource(CommonsR.string.system_sounds),
-                        modifier = Modifier.padding(top = 8.dp),
+                        modifier = Modifier.padding(top = 12.dp),
                     )
                 }
                 itemsIndexed(systemSounds, key = { _, option -> option.key }) { index, option ->
-                    SoundRow(
-                        option = option,
-                        isSelected = option == selection,
+                    ConnectedRadioRow(
+                        label = option.sound.title,
+                        selected = option == selection,
                         first = index == 0,
                         last = index == systemSounds.lastIndex,
                         onClick = { onSelect(option) },
                     )
                 }
             }
-            FlowRow(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
-            ) {
-                TextButton(onClick = onCancel) { Text(stringResource(CommonsR.string.cancel)) }
-                Button(
-                    enabled = selection != null,
-                    onClick = { selection?.let(onConfirm) },
-                ) {
-                    Text(stringResource(CommonsR.string.ok))
-                }
-            }
+            DialogActionRow(
+                confirmLabel = stringResource(CommonsR.string.ok),
+                onConfirm = { selection?.let(onConfirm) },
+                onCancel = onCancel,
+                confirmEnabled = selection != null,
+            )
         }
     }
 
     pendingRemoval?.let { option ->
-        val remove = stringResource(CommonsR.string.remove)
         AlertDialog(
             onDismissRequest = { pendingRemoval = null },
-            title = { Text(remove) },
+            title = { Text(removeLabel) },
             text = { Text(option.sound.title) },
             dismissButton = {
                 TextButton(onClick = { pendingRemoval = null }) { Text(stringResource(CommonsR.string.cancel)) }
@@ -289,7 +274,7 @@ private fun ReminderSoundContent(
                     pendingRemoval = null
                     onRemove(option)
                 }) {
-                    Text(remove)
+                    Text(removeLabel)
                 }
             },
         )
@@ -300,69 +285,12 @@ private fun ReminderSoundContent(
 private fun SoundSectionHeading(title: String, modifier: Modifier = Modifier) {
     Text(
         text = title,
-        style = MaterialTheme.typography.titleSmallEmphasized,
+        style = MaterialTheme.typography.titleSmall,
+        color = MaterialTheme.colorScheme.primary,
         modifier = modifier
             .padding(horizontal = 8.dp, vertical = 4.dp)
             .semantics { heading() },
     )
-}
-
-@Composable
-private fun SoundRow(
-    option: SoundOption,
-    isSelected: Boolean,
-    first: Boolean,
-    last: Boolean,
-    onClick: () -> Unit,
-    onRemove: (() -> Unit)? = null,
-) {
-    val colors = MaterialTheme.colorScheme
-    val motion = MaterialTheme.motionScheme
-    val topCorner by animateDpAsState(
-        targetValue = if (isSelected) 16.dp else if (first) 20.dp else 6.dp,
-        animationSpec = motion.fastSpatialSpec(),
-        label = "Sound top corner",
-    )
-    val bottomCorner by animateDpAsState(
-        targetValue = if (isSelected) 16.dp else if (last) 20.dp else 6.dp,
-        animationSpec = motion.fastSpatialSpec(),
-        label = "Sound bottom corner",
-    )
-    val containerColor by animateColorAsState(
-        targetValue = if (isSelected) colors.primaryContainer else colors.surfaceContainerLow,
-        animationSpec = motion.fastEffectsSpec(),
-        label = "Sound row color",
-    )
-    val shape = RoundedCornerShape(
-        topStart = topCorner.coerceAtLeast(0.dp),
-        topEnd = topCorner.coerceAtLeast(0.dp),
-        bottomStart = bottomCorner.coerceAtLeast(0.dp),
-        bottomEnd = bottomCorner.coerceAtLeast(0.dp),
-    )
-    Surface(
-        shape = shape,
-        color = containerColor,
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 52.dp)
-                .clip(shape)
-                .combinedClickable(
-                    role = Role.RadioButton,
-                    onClick = onClick,
-                    onLongClick = onRemove,
-                    onLongClickLabel = if (onRemove != null) stringResource(CommonsR.string.remove) else null,
-                )
-                .semantics { selected = isSelected }
-                .padding(horizontal = 16.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            RadioButton(selected = isSelected, onClick = null)
-            Text(text = option.sound.title, style = MaterialTheme.typography.bodyLarge)
-        }
-    }
 }
 
 private class SoundPreview(private val activity: BaseSimpleActivity) {
