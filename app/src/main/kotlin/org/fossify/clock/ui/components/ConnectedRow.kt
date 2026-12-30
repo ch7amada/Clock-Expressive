@@ -1,10 +1,10 @@
 package org.fossify.clock.ui.components
 
+import android.animation.ValueAnimator
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.animateOffsetAsState
 import androidx.compose.foundation.LocalIndication
-import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -17,14 +17,10 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
@@ -63,8 +59,8 @@ import sh.calvin.reorderable.ReorderableCollectionItemScope
 import org.fossify.commons.R as CommonsR
 
 internal val ConnectedRowGap = 2.dp
-private const val ConnectedRowOuterCorner = 20f
-private const val ConnectedRowInnerCorner = 4f
+private const val OUTER_CORNER = 20f
+private const val INNER_CORNER = 4f
 
 /** Quieter text on a neutral row. An accented row has one readable content colour, so there it stays the same. */
 @Composable
@@ -105,27 +101,26 @@ internal fun ConnectedRowSurface(
     val pressed by interactionSource.collectIsPressedAsState()
     val lifted = pressed || dragging
     // One spring for both corners, because lists scroll through many rows: x is the top radius in dp, y the bottom one.
-    val corners = animateOffsetAsState(
-        targetValue = Offset(
-            x = if (lifted || first) ConnectedRowOuterCorner else ConnectedRowInnerCorner,
-            y = if (lifted || last) ConnectedRowOuterCorner else ConnectedRowInnerCorner,
-        ),
-        animationSpec = motion.fastSpatialSpec(),
-        label = "Row corners",
+    val corners = Offset(
+        x = if (lifted || first) OUTER_CORNER else INNER_CORNER,
+        y = if (lifted || last) OUTER_CORNER else INNER_CORNER,
     )
-    val drawnColor = animateColorAsState(color, motion.defaultEffectsSpec(), label = "Row color")
+    val animatedCorners = animateOffsetAsState(corners, motion.fastSpatialSpec(), label = "Row corners")
+    val animatedColor = animateColorAsState(color, motion.defaultEffectsSpec(), label = "Row color")
+    val animate = ValueAnimator.areAnimatorsEnabled()
     CompositionLocalProvider(LocalContentColor provides contentColor) {
         Box(
             modifier = modifier
                 .fillMaxWidth()
                 .graphicsLayer {
                     // A spring may overshoot to values that a corner cannot have.
-                    val top = corners.value.x.coerceAtLeast(0f).dp
-                    val bottom = corners.value.y.coerceAtLeast(0f).dp
+                    val (x, y) = if (animate) animatedCorners.value else corners
+                    val top = x.coerceAtLeast(0f).dp
+                    val bottom = y.coerceAtLeast(0f).dp
                     shape = RoundedCornerShape(top, top, bottom, bottom)
                     clip = true
                 }
-                .drawBehind { drawRect(drawnColor.value) },
+                .drawBehind { drawRect(if (animate) animatedColor.value else color) },
             propagateMinConstraints = true,
         ) {
             content(interactionSource)
@@ -326,49 +321,6 @@ internal fun connectedGroup(index: Int, count: Int, heroIndex: Int): IntRange = 
     index < heroIndex -> 0 until heroIndex
     index > heroIndex -> heroIndex + 1 until count
     else -> index..index
-}
-
-/**
- * Takes the place of a row's own control while selecting, in exactly the [width] of that control, so that nothing else
- * in the row moves. What does not fit reaches into the space around: the icon of the [handle] still ends where the
- * control did.
- */
-@Composable
-internal fun SelectionControls(selected: Boolean, width: Dp, handle: @Composable () -> Unit) {
-    Row(
-        modifier = Modifier.width(width).wrapContentWidth(Alignment.End, unbounded = true).offset(x = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        SelectionMark(selected)
-        handle()
-    }
-}
-
-/** An empty ring in which the check mark pops up. */
-@Composable
-internal fun SelectionMark(selected: Boolean, modifier: Modifier = Modifier) {
-    val check = animateFloatAsState(
-        targetValue = if (selected) 1f else 0f,
-        animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
-        label = "Check mark",
-    )
-    Box(modifier.size(24.dp)) {
-        Box(
-            Modifier
-                .matchParentSize()
-                .graphicsLayer { alpha = 1f - check.value.coerceIn(0f, 1f) }
-                .padding(2.dp)
-                .border(2.dp, supportingContentColor(), CircleShape),
-        )
-        Icon(
-            painter = painterResource(CommonsR.drawable.ic_check_circle_vector),
-            contentDescription = null,
-            modifier = Modifier.matchParentSize().graphicsLayer {
-                scaleX = check.value
-                scaleY = check.value
-            },
-        )
-    }
 }
 
 /** Reorders a row by dragging, or through "move to top / bottom" accessibility actions. */

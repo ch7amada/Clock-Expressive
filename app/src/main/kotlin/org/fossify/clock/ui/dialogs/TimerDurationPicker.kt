@@ -313,7 +313,9 @@ private fun DurationWheel(
         snapshotFlow { state.currentPage }.drop(1).collect { if (state.isScrollInProgress) haptics.step() }
     }
     val interactionSource = remember { MutableInteractionSource() }
-    fun scrollTo(page: Int) = scope.launch { state.animateScrollToPage(page, animationSpec = motion.defaultSpatialSpec()) }
+    fun scrollTo(page: Int) = scope.launch {
+        state.animateScrollToPage(page, animationSpec = motion.defaultSpatialSpec())
+    }
     Surface(
         modifier = modifier.clearAndSetSemantics {
             contentDescription = label

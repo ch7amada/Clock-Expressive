@@ -27,8 +27,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 
-// Every spring in the app comes from MaterialTheme.motionScheme. Compose ends all of them at once while the animator
-// duration scale is 0, so nothing here has to ask for it.
+// Every spring in the app comes from MaterialTheme.motionScheme. Compose ends all of them while the animator duration
+// scale is 0, but only in the next frame. What would look wrong for that one frame asks ValueAnimator itself.
 
 /** One small piece of content replacing another in the same place. The surroundings take the new size at once. */
 internal fun MotionScheme.swap(
@@ -42,6 +42,7 @@ internal fun MotionScheme.swap(
 /** Rows fade in and out and spring to their new place when the list changes. */
 @Composable
 internal fun LazyItemScope.itemMotion(): Modifier = with(MaterialTheme.motionScheme) {
+    if (!ValueAnimator.areAnimatorsEnabled()) return Modifier
     Modifier.animateItem(defaultEffectsSpec(), defaultSpatialSpec(), fastEffectsSpec())
 }
 
