@@ -21,7 +21,12 @@ class SplashActivity : Activity() {
     }
 
     private fun initActivity() {
-        val targetIntent = resolveLaunchIntent(intent)
+        val targetIntent = try {
+            resolveLaunchIntent(intent)
+        } catch (@Suppress("SwallowedException", "TooGenericExceptionCaught") _: RuntimeException) {
+            // Other apps can send extras that cannot be read.
+            Intent(this, MainActivity::class.java)
+        }
         startActivity(targetIntent)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             overrideActivityTransition(OVERRIDE_TRANSITION_OPEN, 0, 0)
@@ -57,12 +62,6 @@ class SplashActivity : Activity() {
             Intent(this, MainActivity::class.java).apply {
                 putExtra(OPEN_TAB, incoming.getIntExtra(OPEN_TAB, TAB_CLOCK))
                 putExtra(TIMER_ID, incoming.getIntExtra(TIMER_ID, INVALID_TIMER_ID))
-            }
-        }
-
-        IntentHandlerActivity.HANDLED_ACTIONS.contains(incoming?.action) -> {
-            Intent(incoming).apply {
-                setClass(this@SplashActivity, IntentHandlerActivity::class.java)
             }
         }
 
