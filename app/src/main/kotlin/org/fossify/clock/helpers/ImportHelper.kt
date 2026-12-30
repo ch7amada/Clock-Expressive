@@ -17,6 +17,8 @@ import org.fossify.clock.models.TimerState
 import org.fossify.commons.extensions.showErrorToast
 import org.fossify.commons.helpers.EVERY_DAY_BIT
 import org.greenrobot.eventbus.EventBus
+import java.io.FilterInputStream
+import java.io.IOException
 import java.io.InputStream
 
 class ImportHelper(
@@ -45,17 +47,15 @@ class ImportHelper(
         }
     }
 
+    /** Runs in the background, so the callbacks of [timerHelper] do not come later. */
     private fun insertTimers(timers: List<Timer>): Int {
+        if (timers.isEmpty()) return 0
+        val known = ArrayList<Timer>()
+        timerHelper.getTimers(known::addAll)
         var insertedCount = 0
-        timers.forEach { timer ->
-            timerHelper.getTimers { existingTimers ->
-                if (!isTimerAlreadyInserted(timer, existingTimers)) {
-                    timerHelper.insertOrUpdateTimer(timer) { id ->
-                        if (id != -1L) {
-                            insertedCount++
-                        }
-                    }
-                }
+        timers.filterNot { isTimerAlreadyInserted(it, known) }.forEach { timer ->
+            timerHelper.insertOrUpdateTimer(timer) { id ->
+                if (id != -1L) insertedCount++
             }
         }
         if (insertedCount > 0) {
@@ -80,16 +80,38 @@ class ImportHelper(
     }
 }
 
+private const val MAX_BACKUP_BYTES = 5_000_000 // thousands of entries
+
 private val backupJson = Json { ignoreUnknownKeys = true }
 
 /** Reads the entries that make sense and leaves out all others, so that one of them does not cost the rest. */
-@OptIn(ExperimentalSerializationApi::class)
 internal fun readBackup(input: InputStream): AlarmTimerBackup {
-    val root = backupJson.decodeFromStream<JsonObject>(input)
+    val root = readJson(input)
     return AlarmTimerBackup(
         alarms = root.entries<Alarm>("alarms").filter(::isValid).onEach(::updateNonRecurringAlarmDay),
         timers = root.entries<Timer>("timers").filter(::isValid).map(::withoutDeviceState),
     )
+}
+
+/** Any file can be picked, also one that is far too large or nested too deeply to be read. */
+@OptIn(ExperimentalSerializationApi::class)
+private fun readJson(input: InputStream): JsonObject = try {
+    backupJson.decodeFromStream(LimitedInputStream(input))
+} catch (e: VirtualMachineError) {
+    throw IOException(e)
+}
+
+private class LimitedInputStream(input: InputStream) : FilterInputStream(input) {
+    private var left = MAX_BACKUP_BYTES
+
+    override fun read(): Int = super.read().also { if (it != -1) use(1) }
+
+    override fun read(bytes: ByteArray, offset: Int, length: Int): Int = super.read(bytes, offset, length).also(::use)
+
+    private fun use(count: Int) {
+        left -= count
+        if (left < 0) throw IOException("The file is too large")
+    }
 }
 
 private inline fun <reified T> JsonObject.entries(key: String): List<T> =

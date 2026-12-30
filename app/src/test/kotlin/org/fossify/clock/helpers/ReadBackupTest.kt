@@ -9,6 +9,8 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.IOException
+import java.io.InputStream
 
 class ReadBackupTest {
     private fun read(json: String) = readBackup(json.byteInputStream())
@@ -84,6 +86,17 @@ class ReadBackupTest {
         listOf("", "[]", "null", "hello", """{"alarms":[""", "\u0000\u0001").forEach {
             assertThrows(it, Exception::class.java) { read(it) }
         }
+    }
+
+    @Test
+    fun `files that are too large or nested too deeply are refused`() {
+        val endless = object : InputStream() {
+            override fun read() = ' '.code
+        }
+        assertThrows(IOException::class.java) { readBackup(endless) }
+        val nested = """{"alarms":[${"[".repeat(2_000_000)}"""
+        assertThrows(IOException::class.java) { read(nested) }
+        assertEquals(10_000, read(backup(List(10_000) { alarm() }.joinToString())).alarms.size)
     }
 
     @Test
