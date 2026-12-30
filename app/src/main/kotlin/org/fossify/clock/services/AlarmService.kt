@@ -11,6 +11,7 @@ import android.media.RingtoneManager
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.os.SystemClock
 import android.os.VibrationEffect
 import android.os.Vibrator
@@ -28,7 +29,6 @@ import org.fossify.clock.helpers.AlarmNotificationHelper
 import org.fossify.clock.models.Alarm
 import org.fossify.commons.extensions.notificationManager
 import org.fossify.commons.helpers.SILENT
-import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 
 /**
@@ -41,8 +41,8 @@ class AlarmService : Service() {
         private const val INCREASE_VOLUME_DELAY = 300L
         private const val VIBRATION_PATTERN_TIMING = 500L
 
-        /** Whoever falls asleep while choosing a snooze duration still has to be woken up. */
-        private val MAX_SILENCE = 1.minutes
+        /** The wake lock is always released earlier. This only bounds it if something goes wrong. */
+        private val WAKE_LOCK_MARGIN = 10.seconds
 
         const val ACTION_START_ALARM = "${BuildConfig.APPLICATION_ID}.START_ALARM"
         const val ACTION_STOP_ALARM = "${BuildConfig.APPLICATION_ID}.STOP_ALARM"
@@ -54,6 +54,7 @@ class AlarmService : Service() {
     }
 
     private var lastStartId = 0
+    private var isForeground = false
     private var notificationId = ALARM_NOTIFICATION_ID
     private var mediaPlayer: MediaPlayer? = null
     private var gain = 1f
@@ -61,15 +62,18 @@ class AlarmService : Service() {
 
     private lateinit var audioManager: AudioManager
     private lateinit var notificationHelper: AlarmNotificationHelper
+    private lateinit var wakeLock: PowerManager.WakeLock
 
-    private val autoDismissHandler = Handler(Looper.getMainLooper())
-    private val silenceHandler = Handler(Looper.getMainLooper())
-    private val increaseVolumeHandler = Handler(Looper.getMainLooper())
+    /** For everything that has to happen later while the current alarm is heard or silenced. */
+    private val handler = Handler(Looper.getMainLooper())
 
     override fun onCreate() {
         super.onCreate()
         audioManager = getSystemService(AUDIO_SERVICE) as AudioManager
         notificationHelper = AlarmNotificationHelper(this)
+        wakeLock = (getSystemService(POWER_SERVICE) as PowerManager)
+            .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "$packageName:alarm")
+            .apply { setReferenceCounted(false) }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -79,7 +83,7 @@ class AlarmService : Service() {
         when (intent?.action) {
             ACTION_START_ALARM -> startAlarm(alarmId)
             ACTION_STOP_ALARM -> update(state.stop(alarmId))
-            ACTION_SILENCE_ALARM -> silence(alarmId)
+            ACTION_SILENCE_ALARM -> update(state.silence(alarmId, replayed = flags != 0))
             ACTION_RESUME_ALARM -> update(state.resume(alarmId))
             else -> update(state)
         }
@@ -91,36 +95,32 @@ class AlarmService : Service() {
     private fun startAlarm(alarmId: Int) {
         val state = ringing.value
         val alarm = applicationContext.dbHelper.getAlarmWithId(alarmId)
-        if (alarm == null && state.active == null) {
-            // The alarm was deleted just before it was due. Android still crashes the app if a service started
-            // with startForegroundService() ends without having called startForeground().
-            startForeground(notificationId, notificationHelper.buildPlaceholderNotification())
+        val new = if (alarm == null) state else state.start(alarm)
+        if (!isForeground && new.active?.id == state.active?.id) {
+            // Android crashes the app if startForegroundService() is not followed by startForeground(), even when
+            // there is nothing new to show because the alarm was deleted just before it was due.
+            showNotification(
+                state.active?.let(notificationHelper::buildActiveAlarmNotification)
+                    ?: notificationHelper.buildPlaceholderNotification(),
+            )
         }
-        update(if (alarm == null) state else state.start(alarm))
+        update(new)
     }
 
-    private fun silence(alarmId: Int) {
-        update(ringing.value.silence(alarmId))
-        silenceHandler.removeCallbacksAndMessages(null)
-        silenceHandler.postDelayed({ update(ringing.value.resume(alarmId)) }, MAX_SILENCE.inWholeMilliseconds)
-    }
-
-    /** Brings notification, sound, vibration and auto-dismiss in line with [new]. */
+    /** Brings notification, sound, vibration, timeout and wake lock in line with [new]. */
     private fun update(new: RingingState) {
         val old = ringing.value
         mutableRinging.value = new
 
-        if (new.audible?.id != old.audible?.id) {
-            stopAlarmEffects()
-        }
-
         val active = new.active
         if (active == null) {
-            autoDismissHandler.removeCallbacksAndMessages(null)
-            silenceHandler.removeCallbacksAndMessages(null)
-            hideNotification()
-            // A START that arrived in the meantime keeps the service alive.
-            stopSelf(lastStartId)
+            stopAlarmEffects()
+            wakeLock.release()
+            // If another START is on its way, the service has to stay in the foreground for it. After a restart
+            // Android may not let it come back.
+            if (stopSelfResult(lastStartId)) {
+                hideNotification()
+            }
             return
         }
 
@@ -130,16 +130,33 @@ class AlarmService : Service() {
             notificationId = if (previousId == ALARM_NOTIFICATION_ID) previousId + 1 else ALARM_NOTIFICATION_ID
             showNotification(notificationHelper.buildActiveAlarmNotification(active))
             notificationManager.cancel(previousId)
-            startAutoDismiss(active)
         }
-        if (new.audible != null && new.audible?.id != old.audible?.id) {
-            startAlarmEffects(active)
+        if (new.audible?.id != old.audible?.id) {
+            val timeout = new.timeout(ringingLimit = config.alarmMaxReminderSecs.seconds)
+            // Handlers stand still while the CPU sleeps, and silence would not keep it awake.
+            wakeLock.acquire((timeout + WAKE_LOCK_MARGIN).inWholeMilliseconds)
+            stopAlarmEffects()
+            new.audible?.let(::startAlarmEffects)
+            handler.postDelayed({ onTimeout(new) }, timeout.inWholeMilliseconds)
+        }
+    }
+
+    private fun onTimeout(state: RingingState) {
+        val alarm = state.active ?: return
+        if (state.audible == null) {
+            update(ringing.value.resume(alarm.id))
+        } else {
+            notificationHelper.postMissedAlarmNotification(alarm)
+            alarmController.stopAlarm(alarm.id)
+            // Ends the sound even if the STOP sent above could not be delivered.
+            update(ringing.value.stop(alarm.id))
         }
     }
 
     private fun showNotification(notification: Notification) {
         try {
             startForeground(notificationId, notification)
+            isForeground = true
         } catch (_: IllegalStateException) {
             // Android 12+ may refuse this when it restarts the service after the process died. Ring anyway.
             notificationManager.notify(notificationId, notification)
@@ -148,6 +165,7 @@ class AlarmService : Service() {
 
     private fun hideNotification() {
         stopForeground(STOP_FOREGROUND_REMOVE)
+        isForeground = false
         notificationManager.cancel(notificationId)
     }
 
@@ -221,31 +239,22 @@ class AlarmService : Service() {
         )
         mediaPlayer?.setVolume(gain, gain)
         if (gain < 1f) {
-            increaseVolumeHandler.postDelayed({ raiseVolume(volume, startedAt) }, INCREASE_VOLUME_DELAY)
+            handler.postDelayed({ raiseVolume(volume, startedAt) }, INCREASE_VOLUME_DELAY)
         }
     }
 
-    private fun startAutoDismiss(alarm: Alarm) {
-        autoDismissHandler.removeCallbacksAndMessages(null)
-        autoDismissHandler.postDelayed({
-            notificationHelper.postMissedAlarmNotification(alarm)
-            alarmController.stopAlarm(alarm.id)
-            // Ends the sound even if the STOP sent above could not be delivered.
-            update(ringing.value.stop(alarm.id))
-        }, config.alarmMaxReminderSecs.seconds.inWholeMilliseconds)
-    }
-
     private fun stopAlarmEffects() {
+        handler.removeCallbacksAndMessages(null)
         mediaPlayer?.release()
         mediaPlayer = null
         vibrator?.cancel()
         vibrator = null
-        increaseVolumeHandler.removeCallbacksAndMessages(null)
     }
 
     override fun onDestroy() {
         super.onDestroy()
         update(RingingState())
+        hideNotification()
     }
 
     override fun onBind(intent: Intent?) = null

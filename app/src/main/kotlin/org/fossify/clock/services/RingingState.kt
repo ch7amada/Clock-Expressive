@@ -1,6 +1,8 @@
 package org.fossify.clock.services
 
 import org.fossify.clock.models.Alarm
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.minutes
 
 /**
  * Which alarms are ringing, oldest first. Only the first one is shown and heard; the others wait until it is
@@ -33,7 +35,24 @@ internal data class RingingState(
         silencedId = silencedId.takeIf { it != alarmId },
     )
 
-    fun silence(alarmId: Int) = if (active?.id == alarmId) copy(silencedId = alarmId) else this
+    /**
+     * A command [replayed] after the process died is outdated. The dialog that asked for silence is gone, so nobody
+     * would end it.
+     */
+    fun silence(alarmId: Int, replayed: Boolean = false) =
+        if (active?.id == alarmId && !replayed) copy(silencedId = alarmId) else this
 
     fun resume(alarmId: Int) = copy(silencedId = silencedId.takeIf { it != alarmId })
+
+    /**
+     * How long this may last: [ringingLimit] while an alarm is heard, after which it counts as missed, and
+     * [MAX_SILENCE] while it is silenced, after which it is heard again. As the limit only runs while there is
+     * sound, silence always ends with sound and never with a missed alarm.
+     */
+    fun timeout(ringingLimit: Duration) = if (audible != null) ringingLimit else MAX_SILENCE
+
+    companion object {
+        /** Whoever falls asleep while choosing a snooze duration still has to be woken up. */
+        val MAX_SILENCE = 1.minutes
+    }
 }

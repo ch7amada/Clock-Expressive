@@ -4,6 +4,7 @@ import org.fossify.clock.models.Alarm
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
+import kotlin.time.Duration.Companion.seconds
 
 class RingingStateTest {
     private val first = alarm(1)
@@ -94,6 +95,33 @@ class RingingStateTest {
     fun `silence and resume without an active alarm do nothing`() {
         assertEquals(RingingState(), RingingState().silence(first.id))
         assertEquals(RingingState(), RingingState().resume(first.id))
+    }
+
+    @Test
+    fun `silence for another alarm leaves the silenced one alone`() {
+        val state = RingingState().start(first).start(second).silence(first.id)
+
+        assertEquals(state, state.silence(second.id))
+        assertEquals(state, state.silence(-1))
+        assertEquals(state, state.silence(first.id))
+    }
+
+    @Test
+    fun `silence replayed after a restart is ignored`() {
+        val restarted = RingingState().start(first).silence(first.id, replayed = true)
+        assertEquals(first, restarted.audible)
+
+        assertNull(restarted.silence(first.id).audible)
+    }
+
+    @Test
+    fun `the ringing limit only applies while there is sound`() {
+        val ringing = RingingState().start(first)
+        val limit = 10.seconds
+
+        assertEquals(limit, ringing.timeout(limit))
+        assertEquals(RingingState.MAX_SILENCE, ringing.silence(first.id).timeout(limit))
+        assertEquals(limit, ringing.silence(first.id).resume(first.id).timeout(limit))
     }
 
     private fun alarm(id: Int) = Alarm(
