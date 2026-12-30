@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
@@ -42,11 +43,14 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Date
+import java.util.TimeZone
 import org.fossify.clock.R
 import org.fossify.clock.extensions.getFormattedDate
 import org.fossify.clock.extensions.getFormattedTime
@@ -54,15 +58,12 @@ import org.fossify.clock.models.MyTimeZone
 import org.fossify.clock.ui.components.ConnectedRow
 import org.fossify.clock.ui.components.Digits
 import org.fossify.clock.ui.components.ListScreen
+import org.fossify.clock.ui.components.RollingDigits
 import org.fossify.clock.ui.components.TimeText
+import org.fossify.clock.ui.components.itemMotion
 import org.fossify.clock.ui.components.numerals
 import org.fossify.clock.ui.components.scaleToFit
 import org.fossify.clock.ui.components.supportingContentColor
-import java.text.SimpleDateFormat
-import java.util.Calendar
-import java.util.Date
-import java.util.TimeZone
-import org.fossify.commons.R as CommonsR
 
 @Composable
 internal fun ClockScreen(
@@ -81,8 +82,9 @@ internal fun ClockScreen(
 ) {
     val minuteTime = clockMinute * 60_000L
     val selecting = selectedIds.isNotEmpty()
-    val placement = MaterialTheme.motionScheme.defaultSpatialSpec<IntOffset>()
+    val listState = rememberLazyListState()
     ListScreen(
+        listState = listState,
         selectedCount = selectedIds.size,
         empty = timeZones.isEmpty(),
         addLabel = stringResource(R.string.add_world_clock),
@@ -122,6 +124,7 @@ internal fun ClockScreen(
                 }
                 LazyColumn(
                     modifier = Modifier.weight(1f).fillMaxHeight(),
+                    state = listState,
                     contentPadding = PaddingValues(
                         start = listStart,
                         top = contentPadding.calculateTopPadding(),
@@ -147,7 +150,7 @@ internal fun ClockScreen(
                             selected = zone.id in selectedIds,
                             onClick = { onClick(zone.id) },
                             onLongClick = { onLongClick(zone.id) },
-                            modifier = Modifier.animateItem(placementSpec = placement),
+                            modifier = itemMotion(),
                         ) {
                             ZoneContent(zone, minuteTime, localTimeZone, use24HourFormat, stacked)
                         }
@@ -188,7 +191,7 @@ private fun LocalClock(
                     .scaleToFit(),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Digits(AnnotatedString(time), style.numerals(timeSize), Modifier.alignBy(LastBaseline))
+                RollingDigits(time, style.numerals(timeSize), Modifier.alignBy(LastBaseline))
                 Column(Modifier.alignBy(LastBaseline), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     val smallStyle = style.numerals(timeSize * 0.26f)
                     if (period.isNotEmpty()) {

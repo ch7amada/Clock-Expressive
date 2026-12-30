@@ -1,6 +1,8 @@
 package org.fossify.clock.ui.components
 
 import androidx.annotation.StringRes
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
@@ -12,6 +14,7 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.union
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.material3.Text
@@ -37,20 +40,27 @@ internal fun ClockTopBar(
     horizontalPadding: Dp = 0.dp,
     actions: @Composable RowScope.() -> Unit = {},
 ) {
+    val motion = MaterialTheme.motionScheme
     PlainTopBar(
         title = {
-            Text(
-                text = stringResource(title),
-                modifier = Modifier.semantics { heading() },
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            AnimatedContent(
+                targetState = title,
+                transitionSpec = { motion.swap(slideInVertically(motion.defaultSpatialSpec()) { it / 3 }) },
+                label = "Title",
+            ) {
+                Text(
+                    text = stringResource(it),
+                    modifier = Modifier.semantics { heading() },
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         },
         containerColor = MaterialTheme.colorScheme.surface,
         horizontalPadding = horizontalPadding,
         navigationIcon = {
             if (onBack != null) {
-                IconButton(onClick = onBack) {
+                IconButton(onClick = onBack, shapes = IconButtonDefaults.shapes()) {
                     Icon(
                         painter = painterResource(CommonsR.drawable.ic_arrow_left_vector),
                         contentDescription = stringResource(CommonsR.string.back),

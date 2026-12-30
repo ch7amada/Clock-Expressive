@@ -1,14 +1,13 @@
 package org.fossify.clock.ui.components
 
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ButtonGroup
@@ -21,6 +20,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -28,27 +29,24 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import org.fossify.clock.R
-import org.fossify.commons.R as CommonsR
 
 private const val ICON_FRACTION = 0.45f
+private const val SIDE_WEIGHT = 0.6f
 
-/** The primary control of Stopwatch and Timer: a pill that settles into a rounded square while running. */
+/** A pill that settles into a rounded square while running. */
 @Composable
-internal fun PlayPauseButton(
+private fun PlayPauseButton(
     running: Boolean,
     paused: Boolean,
     height: Dp,
+    enabled: Boolean,
+    containerColor: Color,
+    interactionSource: MutableInteractionSource,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    enabled: Boolean = true,
-    containerColor: Color = MaterialTheme.colorScheme.primary,
-    interactionSource: MutableInteractionSource? = null,
 ) {
-    val corner by animateDpAsState(
-        targetValue = if (running) height * 0.3f else height / 2,
-        animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
-        label = "Play pause corner",
-    )
+    val haptics = LocalHapticFeedback.current
+    val pressed by interactionSource.collectIsPressedAsState()
     val description = stringResource(
         when {
             running -> R.string.stopwatch_pause
@@ -57,46 +55,42 @@ internal fun PlayPauseButton(
         },
     )
     Button(
-        onClick = onClick,
-        shapes = ButtonDefaults.shapes(
-            shape = RoundedCornerShape(corner.coerceAtLeast(0.dp)),
-            pressedShape = RoundedCornerShape(height * 0.18f),
-        ),
+        onClick = {
+            if (running) haptics.tap() else haptics.confirm()
+            onClick()
+        },
+        shape = controlShape(height, pressed, active = running),
         modifier = modifier.semantics { contentDescription = description },
         enabled = enabled,
         colors = ButtonDefaults.buttonColors(containerColor, contentColorFor(containerColor)),
         contentPadding = PaddingValues(0.dp),
         interactionSource = interactionSource,
     ) {
-        Icon(
-            painter = painterResource(
-                if (running) CommonsR.drawable.ic_pause_vector else CommonsR.drawable.ic_play_vector,
-            ),
-            contentDescription = null,
-            modifier = Modifier.size(controlIconSize(height)),
-        )
+        PlayPauseIcon(running, controlIconSize(height))
     }
 }
 
 /** A quieter icon action beside [PlayPauseButton]. */
 @Composable
-internal fun SideActionButton(
+private fun SideActionButton(
     icon: Int,
     description: String,
     height: Dp,
+    enabled: Boolean,
+    containerColor: Color,
+    contentColor: Color,
+    interactionSource: MutableInteractionSource,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    enabled: Boolean = true,
-    containerColor: Color = MaterialTheme.colorScheme.secondaryContainer,
-    contentColor: Color = contentColorFor(containerColor),
-    interactionSource: MutableInteractionSource? = null,
 ) {
+    val haptics = LocalHapticFeedback.current
+    val pressed by interactionSource.collectIsPressedAsState()
     Button(
-        onClick = onClick,
-        shapes = ButtonDefaults.shapes(
-            shape = RoundedCornerShape(height / 2),
-            pressedShape = RoundedCornerShape(height * 0.18f),
-        ),
+        onClick = {
+            haptics.tap()
+            onClick()
+        },
+        shape = controlShape(height, pressed),
         modifier = modifier.semantics { contentDescription = description },
         enabled = enabled,
         colors = ButtonDefaults.buttonColors(containerColor, contentColor),
@@ -117,8 +111,8 @@ internal data class SideAction(
 )
 
 /**
- * The large button group shared by the stopwatch and the hero timer. The play button keeps the middle and gives up
- * width as its neighbours appear, so it stays under the thumb in every state.
+ * The button group shared by the stopwatch and every timer. The play button gives up width as its neighbours appear,
+ * and a pressed button takes some from the others.
  */
 @Composable
 internal fun PlaybackControls(
@@ -151,7 +145,11 @@ internal fun PlaybackControls(
                         description = action.description,
                         height = height,
                         onClick = action.onClick,
-                        modifier = Modifier.weight(weight).fillMaxHeight().animateWidth(interaction),
+                        modifier = Modifier
+                            .weight(weight)
+                            .fillMaxHeight()
+                            .animateWidth(interaction)
+                            .graphicsLayer { alpha = (weight / SIDE_WEIGHT).coerceIn(0f, 1f) },
                         enabled = enabled && action.visible,
                         containerColor = sideColor,
                         contentColor = sideContentColor,
@@ -183,7 +181,7 @@ internal fun PlaybackControls(
 
 @Composable
 private fun sideWeight(action: SideAction?): Float = animateFloatAsState(
-    targetValue = if (action?.visible == true) 0.6f else 0f,
+    targetValue = if (action?.visible == true) SIDE_WEIGHT else 0f,
     animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
     label = "Side action width",
 ).value

@@ -1,10 +1,11 @@
 package org.fossify.clock.ui.dialogs
 
-import android.animation.ValueAnimator
 import androidx.annotation.StringRes
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -18,7 +19,6 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.verticalScroll
@@ -28,11 +28,13 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -44,9 +46,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.google.android.material.R as MaterialR
 import org.fossify.clock.R
+import org.fossify.clock.ui.components.controlShape
 import org.fossify.clock.ui.components.scaleToFit
+import org.fossify.clock.ui.components.toggle
+import com.google.android.material.R as MaterialR
 import org.fossify.commons.R as CommonsR
 
 @Composable
@@ -214,42 +218,22 @@ private fun DayTogglePill(
 ) {
     val colors = MaterialTheme.colorScheme
     val motion = MaterialTheme.motionScheme
-    val animatorsEnabled = ValueAnimator.areAnimatorsEnabled()
-    val targetContainer = if (selected) colors.primary else colors.surfaceContainerLow
-    val targetContent = if (selected) colors.onPrimary else colors.onSurfaceVariant
-    val containerColor = if (animatorsEnabled) {
-        val animated by animateColorAsState(
-            targetValue = targetContainer,
-            animationSpec = motion.fastEffectsSpec(),
-            label = "Day pill color",
-        )
-        animated
-    } else {
-        targetContainer
-    }
-    val contentColor = if (animatorsEnabled) {
-        val animated by animateColorAsState(
-            targetValue = targetContent,
-            animationSpec = motion.fastEffectsSpec(),
-            label = "Day pill content",
-        )
-        animated
-    } else {
-        targetContent
-    }
-    val corner = if (animatorsEnabled) {
-        val animated by animateDpAsState(
-            targetValue = if (selected) 14.dp else 24.dp,
-            animationSpec = motion.fastSpatialSpec(),
-            label = "Day pill corner",
-        )
-        animated.coerceAtLeast(0.dp)
-    } else {
-        if (selected) 14.dp else 24.dp
-    }
+    val haptics = LocalHapticFeedback.current
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val containerColor by animateColorAsState(
+        targetValue = if (selected) colors.primary else colors.surfaceContainerLow,
+        animationSpec = motion.fastEffectsSpec(),
+        label = "Day pill color",
+    )
+    val contentColor by animateColorAsState(
+        targetValue = if (selected) colors.onPrimary else colors.onSurfaceVariant,
+        animationSpec = motion.fastEffectsSpec(),
+        label = "Day pill content",
+    )
     Surface(
         modifier = modifier,
-        shape = RoundedCornerShape(corner),
+        shape = controlShape(48.dp, pressed, active = selected),
         color = containerColor,
         contentColor = contentColor,
     ) {
@@ -258,8 +242,13 @@ private fun DayTogglePill(
                 .sizeIn(minWidth = minWidth, minHeight = 48.dp)
                 .toggleable(
                     value = selected,
+                    interactionSource = interactionSource,
+                    indication = LocalIndication.current,
                     role = Role.Checkbox,
-                    onValueChange = { onClick() },
+                    onValueChange = {
+                        haptics.toggle(it)
+                        onClick()
+                    },
                 )
                 .semantics { contentDescription = fullLabel }
                 .padding(horizontal = 4.dp),

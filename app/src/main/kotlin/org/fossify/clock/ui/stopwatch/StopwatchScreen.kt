@@ -3,8 +3,10 @@ package org.fossify.clock.ui.stopwatch
 import androidx.annotation.StringRes
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -21,7 +23,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -39,8 +40,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -56,6 +60,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import java.text.NumberFormat
 import org.fossify.clock.R
 import org.fossify.clock.extensions.formatStopwatchTime
 import org.fossify.clock.helpers.SORT_BY_LAP
@@ -65,12 +70,15 @@ import org.fossify.clock.helpers.Stopwatch
 import org.fossify.clock.ui.components.Digits
 import org.fossify.clock.ui.components.PlaybackControls
 import org.fossify.clock.ui.components.SideAction
+import org.fossify.clock.ui.components.confirm
+import org.fossify.clock.ui.components.itemMotion
 import org.fossify.clock.ui.components.numerals
 import org.fossify.clock.ui.components.scaleToFit
-import org.fossify.clock.ui.theme.connectedRowShape
+import org.fossify.clock.ui.components.springCornerShape
+import org.fossify.clock.ui.components.springIn
+import org.fossify.clock.ui.components.tap
 import org.fossify.clock.ui.theme.tabular
 import org.fossify.commons.helpers.SORT_DESCENDING
-import java.text.NumberFormat
 import org.fossify.commons.R as CommonsR
 
 /** Everything about the stopwatch that does not change while it ticks. [laps] holds recorded laps only. */
@@ -175,11 +183,26 @@ private fun StopwatchTime(
             Stopwatch.State.RUNNING -> R.string.stopwatch_pause
         },
     )
+    val haptics = LocalHapticFeedback.current
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val scale = animateFloatAsState(
+        targetValue = if (pressed) 0.96f else 1f,
+        animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
+        label = "Pressed time",
+    )
     Box(
         modifier = modifier
             .fillMaxWidth()
             .clip(MaterialTheme.shapes.extraLarge)
-            .clickable(role = Role.Button, onClickLabel = label, onClick = onToggle),
+            .clickable(interactionSource, LocalIndication.current, role = Role.Button, onClickLabel = label) {
+                if (status == Stopwatch.State.RUNNING) haptics.tap() else haptics.confirm()
+                onToggle()
+            }
+            .graphicsLayer {
+                scaleX = scale.value
+                scaleY = scale.value
+            },
         contentAlignment = Alignment.Center,
     ) {
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
@@ -238,7 +261,7 @@ private fun LapTable(
                 item(key = "current_lap") {
                     LapRow(
                         number = laps.size + 1,
-                        shape = connectedRowShape(first = true, last = false),
+                        shape = springCornerShape(top = 20.dp, bottom = 4.dp),
                         color = MaterialTheme.colorScheme.primaryContainer,
                     ) {
                         LapTime(R.string.stopwatch_lap_time, { currentLapTime().formatStopwatchTime(false) })
@@ -249,8 +272,8 @@ private fun LapTable(
             itemsIndexed(laps, key = { _, lap -> lap.id }) { index, lap ->
                 LapRow(
                     number = lap.id,
-                    shape = connectedRowShape(first = false, last = index == laps.lastIndex),
-                    modifier = Modifier.animateItem(),
+                    shape = springCornerShape(top = 4.dp, bottom = if (index == laps.lastIndex) 20.dp else 4.dp),
+                    modifier = itemMotion().springIn(animate = lap.id > shownLaps),
                 ) {
                     LapTime(
                         label = R.string.stopwatch_lap_time,
@@ -309,7 +332,7 @@ private fun RowScope.SortHeader(label: Int, column: Int, sorting: Int, align: Te
 @Composable
 private fun LapRow(
     number: Int,
-    shape: RoundedCornerShape,
+    shape: Shape,
     modifier: Modifier = Modifier,
     color: Color = MaterialTheme.colorScheme.surfaceContainer,
     times: @Composable RowScope.() -> Unit,

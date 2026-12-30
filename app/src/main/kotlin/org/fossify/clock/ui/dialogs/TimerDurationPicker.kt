@@ -6,6 +6,7 @@ import android.view.Window
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.ComponentDialog
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -17,6 +18,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.pager.PageSize
+import androidx.compose.foundation.pager.PagerDefaults
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.VerticalPager
 import androidx.compose.foundation.pager.rememberPagerState
@@ -29,23 +31,28 @@ import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -53,25 +60,29 @@ import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.progressBarRangeInfo
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextRange
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.util.lerp
 import androidx.core.os.ConfigurationCompat
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
-import com.google.android.material.R as MaterialR
-import kotlinx.coroutines.launch
-import org.fossify.clock.R
-import org.fossify.clock.ui.theme.ClockTheme
-import org.fossify.commons.R as CommonsR
 import java.text.NumberFormat
 import java.util.Locale
+import kotlin.math.abs
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.launch
+import org.fossify.clock.R
+import org.fossify.clock.ui.components.reject
+import org.fossify.clock.ui.components.step
+import org.fossify.clock.ui.theme.ClockTheme
+import org.fossify.clock.ui.theme.tabular
+import com.google.android.material.R as MaterialR
+import org.fossify.commons.R as CommonsR
 
 internal fun showTimerDurationPicker(
     activity: ComponentActivity,
@@ -137,6 +148,7 @@ private fun TimerDurationPicker(initialSeconds: Int, onCancel: () -> Unit, onCon
         }
     }
     val focusManager = LocalFocusManager.current
+    val haptics = LocalHapticFeedback.current
     val units = DurationUnit.entries
     val wheels = units.map { unit -> rememberPagerState(unit.initialValue(initialSeconds)) { unit.maximum + 1 } }
     val fields = units.map { rememberTextFieldState() }
@@ -171,6 +183,9 @@ private fun TimerDurationPicker(initialSeconds: Int, onCancel: () -> Unit, onCon
                             inputTransformation = InputTransformation {
                                 if (length > 2 || asCharSequence().any { !it.isDigit() }) {
                                     revertAllChanges()
+                                    haptics.reject()
+                                } else if ((asCharSequence().toString().toIntOrNull() ?: 0) > unit.maximum) {
+                                    haptics.reject()
                                 }
                             },
                         )
@@ -249,7 +264,7 @@ private fun DurationInputModeButton(
     enabled: Boolean,
     onToggle: () -> Unit,
 ) {
-    IconButton(enabled = enabled, onClick = onToggle) {
+    IconButton(enabled = enabled, onClick = onToggle, shapes = IconButtonDefaults.shapes()) {
         val icon = if (useKeyboard) {
             MaterialR.drawable.ic_clock_black_24dp
         } else {
@@ -276,6 +291,12 @@ private fun DurationWheel(
     val rowHeight = with(LocalDensity.current) { maxOf(48.dp, 40.sp.toDp()) }
     val scope = rememberCoroutineScope()
     val colors = MaterialTheme.colorScheme
+    val motion = MaterialTheme.motionScheme
+    val haptics = LocalHapticFeedback.current
+    LaunchedEffect(state) {
+        // Jumping to a typed value does not count as scrolling and stays silent.
+        snapshotFlow { state.currentPage }.drop(1).collect { if (state.isScrollInProgress) haptics.step() }
+    }
     Surface(
         modifier = modifier.clearAndSetSemantics {
             contentDescription = label
@@ -298,36 +319,44 @@ private fun DurationWheel(
         shape = MaterialTheme.shapes.large,
         color = colors.surfaceContainerLow,
     ) {
-        VerticalPager(
-            state = state,
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(rowHeight * 3),
-            pageSize = PageSize.Fixed(rowHeight),
-            contentPadding = PaddingValues(vertical = rowHeight),
-        ) { page ->
-            val selected = page == state.currentPage
-            val numberStyle = if (selected) {
-                MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Medium)
-            } else {
-                MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Normal)
-            }
-            Surface(
+        Box(contentAlignment = Alignment.Center) {
+            Box(
+                Modifier
+                    .padding(horizontal = 4.dp, vertical = 2.dp)
+                    .fillMaxWidth()
+                    .height(rowHeight - 4.dp)
+                    .background(colors.primaryContainer, MaterialTheme.shapes.medium),
+            )
+            VerticalPager(
+                state = state,
                 modifier = Modifier
-                    .fillMaxSize()
-                    .clickable { scope.launch { state.animateScrollToPage(page) } }
-                    .padding(horizontal = 4.dp, vertical = 2.dp),
-                shape = MaterialTheme.shapes.medium,
-                color = if (selected) colors.primaryContainer else colors.surfaceContainerLow,
-                contentColor = if (selected) colors.onPrimaryContainer else colors.onSurfaceVariant,
-            ) {
+                    .fillMaxWidth()
+                    .height(rowHeight * 3),
+                pageSize = PageSize.Fixed(rowHeight),
+                contentPadding = PaddingValues(vertical = rowHeight),
+                flingBehavior = PagerDefaults.flingBehavior(
+                    state = state,
+                    snapAnimationSpec = motion.defaultSpatialSpec(),
+                ),
+            ) { page ->
                 Box(
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .clickable(interactionSource = null, indication = null) {
+                            scope.launch { state.animateScrollToPage(page, animationSpec = motion.defaultSpatialSpec()) }
+                        }
+                        .graphicsLayer {
+                            // Numbers shrink as they leave the middle.
+                            val distance = abs(state.getOffsetDistanceInPages(page)).coerceAtMost(1f)
+                            scaleX = lerp(1f, 0.75f, distance)
+                            scaleY = scaleX
+                        },
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
                         text = formatter.format(page),
-                        style = numberStyle.copy(fontFeatureSettings = "tnum"),
+                        color = if (page == state.currentPage) colors.onPrimaryContainer else colors.onSurfaceVariant,
+                        style = MaterialTheme.typography.headlineMedium.tabular(),
                         maxLines = 1,
                     )
                 }

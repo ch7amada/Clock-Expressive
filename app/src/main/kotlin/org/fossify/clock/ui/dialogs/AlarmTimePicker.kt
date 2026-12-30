@@ -21,6 +21,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.TimeInput
 import androidx.compose.material3.TimePicker
@@ -30,10 +31,12 @@ import androidx.compose.material3.TimePickerState
 import androidx.compose.material3.isInputValid
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.TransformOrigin
@@ -42,6 +45,7 @@ import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -52,9 +56,11 @@ import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
-import com.google.android.material.R as MaterialR
-import org.fossify.clock.ui.theme.ClockTheme
 import kotlin.math.roundToInt
+import kotlinx.coroutines.flow.drop
+import org.fossify.clock.ui.components.step
+import org.fossify.clock.ui.theme.ClockTheme
+import com.google.android.material.R as MaterialR
 import org.fossify.commons.R as CommonsR
 
 private val MIN_DIAL_HEIGHT = 180.dp
@@ -166,6 +172,13 @@ private fun AlarmTimePicker(
                     val preferKeyboard = compactHeight && dialBudgetHeight < MIN_DIAL_HEIGHT
                     var useKeyboard by rememberSaveable(preferKeyboard) { mutableStateOf(preferKeyboard) }
 
+                    val haptics = LocalHapticFeedback.current
+                    LaunchedEffect(state, useKeyboard) {
+                        if (!useKeyboard) {
+                            snapshotFlow { state.hour to state.minute }.drop(1).collect { haptics.step() }
+                        }
+                    }
+
                     Column(Modifier.padding(horizontal = horizontalPadding, vertical = verticalPadding)) {
                         Column(
                             modifier = Modifier
@@ -213,7 +226,7 @@ private fun AlarmTimePicker(
                             confirmEnabled = state.isInputValid,
                             modifier = Modifier.padding(top = if (compactHeight) 2.dp else 8.dp),
                             leadingContent = {
-                                IconButton(onClick = {
+                                IconButton(shapes = IconButtonDefaults.shapes(), onClick = {
                                     focusManager.clearFocus()
                                     if (useKeyboard) {
                                         // Discard incomplete keypad entries when returning to the dial.

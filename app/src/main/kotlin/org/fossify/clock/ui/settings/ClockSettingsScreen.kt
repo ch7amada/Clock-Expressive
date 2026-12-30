@@ -1,8 +1,10 @@
 package org.fossify.clock.ui.settings
 
 import androidx.annotation.StringRes
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -28,23 +30,26 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import java.time.DayOfWeek
 import org.fossify.clock.R
 import org.fossify.clock.helpers.ClockPalette
 import org.fossify.clock.helpers.ClockThemeMode
@@ -55,14 +60,14 @@ import org.fossify.clock.helpers.TAB_TIMER
 import org.fossify.clock.ui.components.ClockSwitch
 import org.fossify.clock.ui.components.ClockTopBar
 import org.fossify.clock.ui.components.ConnectedRowGap
+import org.fossify.clock.ui.components.ConnectedRowSurface
 import org.fossify.clock.ui.components.RowChevron
+import org.fossify.clock.ui.components.toggle
 import org.fossify.clock.ui.dialogs.SettingsChoice
 import org.fossify.clock.ui.dialogs.SettingsChoiceDialog
 import org.fossify.clock.ui.theme.LocalClockAppearance
 import org.fossify.clock.ui.theme.clockColorScheme
-import org.fossify.clock.ui.theme.connectedRowShape
 import org.fossify.commons.helpers.TAB_LAST_USED
-import java.time.DayOfWeek
 import org.fossify.commons.R as CommonsR
 
 internal data class ClockSettingsState(
@@ -343,16 +348,13 @@ private fun SettingsConnectedSection(
         )
         Column(verticalArrangement = Arrangement.spacedBy(ConnectedRowGap)) {
             rows.forEachIndexed { index, row ->
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = connectedRowShape(
-                        first = index == 0,
-                        last = index == rows.lastIndex,
-                    ),
+                ConnectedRowSurface(
+                    first = index == 0,
+                    last = index == rows.lastIndex,
                     color = colors.surfaceContainer,
-                    contentColor = colors.onSurface,
-                    content = row,
-                )
+                ) { interactionSource ->
+                    CompositionLocalProvider(LocalRowInteraction provides interactionSource, content = row)
+                }
             }
         }
     }
@@ -370,6 +372,9 @@ private fun PaletteSwatches(palette: ClockPalette) {
     }
 }
 
+/** Connects a row's click with the surface around it, which reacts to the press. */
+private val LocalRowInteraction = staticCompositionLocalOf { MutableInteractionSource() }
+
 private val SettingsRowModifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)
 
 @Composable
@@ -382,7 +387,7 @@ private fun SettingsAction(
     val colors = MaterialTheme.colorScheme
     Row(
         modifier = SettingsRowModifier
-            .clickable(role = Role.Button, onClick = onClick)
+            .clickable(LocalRowInteraction.current, LocalIndication.current, role = Role.Button, onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -408,9 +413,19 @@ private fun SettingsToggle(
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
 ) {
+    val haptics = LocalHapticFeedback.current
     Row(
         modifier = SettingsRowModifier
-            .toggleable(value = checked, role = Role.Switch, onValueChange = onCheckedChange)
+            .toggleable(
+                value = checked,
+                interactionSource = LocalRowInteraction.current,
+                indication = LocalIndication.current,
+                role = Role.Switch,
+                onValueChange = {
+                    haptics.toggle(it)
+                    onCheckedChange(it)
+                },
+            )
             .padding(horizontal = 16.dp, vertical = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(16.dp),
         verticalAlignment = Alignment.CenterVertically,

@@ -9,7 +9,6 @@ import android.view.Window
 import androidx.activity.ComponentActivity
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialExpressiveTheme
 import androidx.compose.material3.MotionScheme
 import androidx.compose.runtime.Composable
@@ -27,8 +26,6 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
@@ -44,18 +41,6 @@ private var lastSyncedThemeMode: ClockThemeMode? = null
 
 /** Every time in the app uses equal-width digits so ticking or updated values never shift. */
 internal fun TextStyle.tabular(): TextStyle = copy(fontFeatureSettings = "tnum")
-
-/** One row of a connected list: large corners outside the group, small ones where rows meet. */
-internal fun connectedRowShape(
-    first: Boolean,
-    last: Boolean,
-    outerCorner: Dp = 20.dp,
-    innerCorner: Dp = 4.dp,
-): RoundedCornerShape {
-    val top = if (first) outerCorner else innerCorner
-    val bottom = if (last) outerCorner else innerCorner
-    return RoundedCornerShape(topStart = top, topEnd = top, bottomStart = bottom, bottomEnd = bottom)
-}
 
 /**
  * Persists the in-app theme mode to Android's night-mode manager so cold-start starting windows

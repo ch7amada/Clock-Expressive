@@ -31,6 +31,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.compose.ui.res.stringResource
@@ -43,6 +44,7 @@ import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import org.fossify.clock.ui.components.ConnectedRadioRow
 import org.fossify.clock.ui.components.ConnectedRowGap
+import org.fossify.clock.ui.components.reject
 import org.fossify.clock.ui.theme.ClockTheme
 import org.fossify.commons.extensions.getFormattedSeconds
 import org.fossify.commons.extensions.hideKeyboard
@@ -172,6 +174,7 @@ private fun CustomDurationPicker(
         ?.times(unit.seconds)
     val focusRequester = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
+    val haptics = LocalHapticFeedback.current
     val confirm = { seconds?.let(onConfirm) }
 
     LaunchedEffect(Unit) {
@@ -196,7 +199,10 @@ private fun CustomDurationPicker(
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
             lineLimits = TextFieldLineLimits.SingleLine,
             inputTransformation = InputTransformation {
-                if (asCharSequence().any { !it.isDigit() }) revertAllChanges()
+                if (asCharSequence().any { !it.isDigit() }) {
+                    revertAllChanges()
+                    haptics.reject()
+                }
             },
             onKeyboardAction = { confirm() },
         )

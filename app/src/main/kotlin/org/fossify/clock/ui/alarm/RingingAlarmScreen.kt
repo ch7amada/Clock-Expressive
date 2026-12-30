@@ -35,11 +35,15 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.toPath
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
@@ -48,6 +52,9 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Matrix
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.key.Key
@@ -62,26 +69,30 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.util.lerp
+import androidx.graphics.shapes.Morph
+import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 import org.fossify.clock.R
 import org.fossify.clock.ui.components.RowChevron
 import org.fossify.clock.ui.components.TimeText
+import org.fossify.clock.ui.components.confirm
+import org.fossify.clock.ui.components.controlShape
 import org.fossify.clock.ui.components.numerals
-import kotlin.math.roundToInt
 import org.fossify.commons.R as CommonsR
 
-private const val ALERT_PULSE_DURATION_MILLIS = 1_100
+private const val BREATH_DURATION_MILLIS = 1_600
 private const val DISMISS_SLIDE_THRESHOLD = 0.80f
 
 @Composable
@@ -165,6 +176,7 @@ fun RingingAlarmScreen(
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun RingingAlarmHero(
     time: String,
@@ -172,44 +184,39 @@ private fun RingingAlarmHero(
     modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
-    val animatorsEnabled = ValueAnimator.areAnimatorsEnabled()
-    val pulseScaleState = if (animatorsEnabled) {
-        val transition = rememberInfiniteTransition(label = "Ringing alarm pulse")
-        transition.animateFloat(
-            initialValue = 1f,
-            targetValue = 1.08f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = ALERT_PULSE_DURATION_MILLIS),
-                repeatMode = RepeatMode.Reverse,
-            ),
-            label = "Alert badge scale",
-        )
-    } else {
-        null
-    }
+    // Repeating forever needs a fixed duration, so this is the one motion that is not a spring.
+    val breath = rememberInfiniteTransition(label = "Ringing alarm").animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(BREATH_DURATION_MILLIS), RepeatMode.Reverse),
+        label = "Breath",
+    )
+    val shapes = remember { Morph(MaterialShapes.Circle, MaterialShapes.Cookie9Sided) }
+    val path = remember { Path() }
 
     Column(
         modifier = modifier,
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        Surface(
-            modifier = Modifier.graphicsLayer {
-                val scale = pulseScaleState?.value ?: 1f
-                scaleX = scale
-                scaleY = scale
+        Box(
+            modifier = Modifier.size(80.dp).drawBehind {
+                // The shapes fill a unit square.
+                val extent = size.minDimension * lerp(0.88f, 1f, breath.value)
+                shapes.toPath(breath.value, path)
+                path.transform(Matrix().apply { scale(extent, extent) })
+                translate((size.width - extent) / 2, (size.height - extent) / 2) {
+                    drawPath(path, colors.tertiaryContainer)
+                }
             },
-            shape = CircleShape,
-            color = colors.tertiaryContainer,
-            contentColor = colors.onTertiaryContainer,
+            contentAlignment = Alignment.Center,
         ) {
-            Box(Modifier.size(56.dp), contentAlignment = Alignment.Center) {
-                Icon(
-                    painter = painterResource(R.drawable.ic_alarm_filled_vector),
-                    contentDescription = null,
-                    modifier = Modifier.size(28.dp),
-                )
-            }
+            Icon(
+                painter = painterResource(R.drawable.ic_alarm_filled_vector),
+                contentDescription = null,
+                modifier = Modifier.size(32.dp),
+                tint = colors.onTertiaryContainer,
+            )
         }
 
         TimeText(
@@ -249,7 +256,7 @@ private fun RingingAlarmActions(
     ) {
         Button(
             onClick = {
-                haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+                haptics.confirm()
                 onSnooze()
             },
             enabled = enabled,
@@ -317,6 +324,7 @@ private fun SlideToDismissBar(
     val thumbSize = trackHeight - trackPadding * 2
 
     val dragOffset = remember(alarmId) { Animatable(0f) }
+    val sliding by remember(dragOffset) { derivedStateOf { dragOffset.value > 0f } }
 
     LaunchedEffect(alarmId, enabled) {
         if (enabled && dragOffset.value > 0f) {
@@ -332,7 +340,7 @@ private fun SlideToDismissBar(
                 role = Role.Button
                 onClick(label = dismissLabel) {
                     if (enabled) {
-                        haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+                        haptics.confirm()
                         onDismiss()
                         true
                     } else {
@@ -346,7 +354,7 @@ private fun SlideToDismissBar(
                     keyEvent.key == Key.Spacebar ||
                     keyEvent.key == Key.DirectionCenter
                 if (enabled && keyEvent.type == KeyEventType.KeyUp && isActivateKey) {
-                    haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+                    haptics.confirm()
                     onDismiss()
                     true
                 } else {
@@ -418,7 +426,7 @@ private fun SlideToDismissBar(
                                 scope.launch {
                                     if (committed) {
                                         dragOffset.snapTo(maxDragPx)
-                                        haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+                                        haptics.confirm()
                                         onDismiss()
                                     } else if (ValueAnimator.areAnimatorsEnabled()) {
                                         dragOffset.animateTo(0f, springSpec)
@@ -468,7 +476,7 @@ private fun SlideToDismissBar(
                         .padding(start = trackPadding)
                         .offset { IntOffset(dragOffset.value.roundToInt(), 0) }
                         .size(thumbSize),
-                    shape = CircleShape,
+                    shape = controlShape(thumbSize, pressed = false, active = sliding),
                     color = colors.tertiary,
                     contentColor = colors.onTertiary,
                 ) {

@@ -5,6 +5,7 @@ import android.os.Bundle
 import androidx.activity.compose.setContent
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -46,9 +47,9 @@ import androidx.core.view.WindowCompat
 import org.fossify.clock.BuildConfig
 import org.fossify.clock.R
 import org.fossify.clock.ui.components.ClockTopBar
+import org.fossify.clock.ui.components.ConnectedRowSurface
 import org.fossify.clock.ui.components.RowChevron
 import org.fossify.clock.ui.theme.ClockTheme
-import org.fossify.clock.ui.theme.connectedRowShape
 import org.fossify.commons.activities.FAQActivity
 import org.fossify.commons.activities.LicenseActivity
 import org.fossify.commons.extensions.launchViewIntent
@@ -265,17 +266,12 @@ private fun AboutScreen(
 @Composable
 private fun AboutLinkRow(link: AboutLink, first: Boolean, last: Boolean) {
     val colors = MaterialTheme.colorScheme
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = connectedRowShape(first = first, last = last),
-        color = colors.surfaceContainer,
-        contentColor = colors.onSurface,
-    ) {
+    ConnectedRowSurface(first = first, last = last, color = colors.surfaceContainer) { interactionSource ->
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = 56.dp)
-                .clickable(role = Role.Button, onClick = link.onClick)
+                .clickable(interactionSource, LocalIndication.current, role = Role.Button, onClick = link.onClick)
                 .padding(horizontal = 16.dp, vertical = 12.dp),
             horizontalArrangement = Arrangement.spacedBy(16.dp),
             verticalAlignment = Alignment.CenterVertically,

@@ -1,14 +1,11 @@
 package org.fossify.clock.ui.timer
 
 import android.animation.ValueAnimator
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.FiniteAnimationSpec
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.expandHorizontally
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.animation.scaleIn
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -17,7 +14,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -25,6 +22,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ProgressIndicatorDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -34,11 +32,13 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
@@ -50,26 +50,30 @@ import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.flow.collectLatest
 import org.fossify.clock.R
 import org.fossify.clock.ui.components.ConnectedRow
 import org.fossify.clock.ui.components.DragHandle
 import org.fossify.clock.ui.components.EmptyList
 import org.fossify.clock.ui.components.ListScreen
-import org.fossify.clock.ui.components.PlayPauseButton
 import org.fossify.clock.ui.components.PlaybackControls
 import org.fossify.clock.ui.components.SideAction
-import org.fossify.clock.ui.components.SideActionButton
 import org.fossify.clock.ui.components.TimeText
+import org.fossify.clock.ui.components.attentionPulse
 import org.fossify.clock.ui.components.connectedGroup
+import org.fossify.clock.ui.components.itemMotion
 import org.fossify.clock.ui.components.numerals
+import org.fossify.clock.ui.components.step
 import org.fossify.clock.ui.components.supportingContentColor
+import org.fossify.clock.ui.components.swap
 import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.rememberReorderableLazyListState
 import org.fossify.commons.R as CommonsR
+
+private val HeroGap = 10.dp
 
 /** Everything about a timer that does not change while it ticks. */
 @Immutable
@@ -95,7 +99,6 @@ internal fun TimerScreen(
     pendingResetIds: Set<Int>,
     selectedIds: Set<Int>,
     timerIdToScrollTo: Int?,
-    animatePlacement: Boolean,
     onAdd: () -> Unit,
     onClick: (Int) -> Unit,
     onLongClick: (Int) -> Unit,
@@ -113,9 +116,8 @@ internal fun TimerScreen(
     val haptics = LocalHapticFeedback.current
     val reorderState = rememberReorderableLazyListState(listState) { from, to ->
         onMove(from.key as Int, to.key as Int)
-        haptics.performHapticFeedback(HapticFeedbackType.SegmentFrequentTick)
+        haptics.step()
     }
-    val placement = placementSpec(selecting, reorderState.isAnyItemDragging).takeIf { animatePlacement }
     val targetIndex = items.indexOfFirst { it.id == timerIdToScrollTo }
     LaunchedEffect(timerIdToScrollTo, targetIndex) {
         if (timerIdToScrollTo != null && targetIndex >= 0) {
@@ -131,6 +133,7 @@ internal fun TimerScreen(
     }
 
     ListScreen(
+        listState = listState,
         selectedCount = selectedIds.size,
         empty = timers?.isEmpty() == true,
         addLabel = stringResource(R.string.add_timer),
@@ -178,18 +181,12 @@ internal fun TimerScreen(
                     ReorderableItem(
                         state = reorderState,
                         key = timer.id,
-                        animateItemModifier = Modifier.animateItem(
-                            fadeInSpec = null,
-                            placementSpec = placement,
-                            fadeOutSpec = null,
-                        ),
+                        animateItemModifier = itemMotion(),
                     ) { isDragging ->
                         val isHero = index == heroIndex
-                        val heroGap by animateDpAsState(
-                            targetValue = if (isHero) 10.dp else 0.dp,
-                            animationSpec = motion.defaultSpatialSpec(),
-                            label = "Hero gap",
-                        )
+                        val gapAbove = if (isHero && index > 0) HeroGap else 0.dp
+                        val gapBelow = if (isHero && index < items.lastIndex) HeroGap else 0.dp
+                        val drawnGap = animateDpAsState(gapAbove, motion.defaultSpatialSpec(), label = "Hero gap")
                         val group = connectedGroup(index, items.size, heroIndex)
                         ConnectedRow(
                             index = index - group.first,
@@ -198,35 +195,42 @@ internal fun TimerScreen(
                             selected = timer.id in selectedIds,
                             onClick = { onClick(timer.id) },
                             onLongClick = { onLongClick(timer.id) },
-                            modifier = Modifier.padding(
-                                top = if (index > 0) heroGap.coerceAtLeast(0.dp) else 0.dp,
-                                bottom = if (index < items.lastIndex) heroGap.coerceAtLeast(0.dp) else 0.dp,
-                            ),
+                            modifier = Modifier
+                                .padding(top = gapAbove, bottom = gapBelow)
+                                .graphicsLayer { translationY = (drawnGap.value - gapAbove).toPx() },
                             dragging = isDragging,
-                            animateHeight = true,
                             minHeight = 96.dp,
                             containerColor = containerColor(timer),
                         ) {
                             val controlsEnabled = timer.id !in pendingResetIds
-                            if (isHero) {
-                                HeroTimer(
-                                    timer = timer,
-                                    time = { time(timer.id) },
-                                    progress = { progress(timer.id) },
-                                    compactHeight = compactHeight,
-                                    controlsEnabled = controlsEnabled,
-                                    fabZone = fabZone,
-                                    onControlsOverlapFabChange = { heroControlsOverlapFab = it },
-                                    onToggle = { onToggle(timer) },
-                                    onReset = { onReset(timer.id) },
-                                )
-                            } else {
-                                TimerContent(
-                                    timer = timer,
-                                    time = { time(timer.id) },
-                                    progress = { progress(timer.id) },
-                                    modifier = Modifier.weight(1f),
-                                    trailing = {
+                            // The row takes its new height at once and springs to it on screen, as do its neighbours.
+                            AnimatedContent(
+                                targetState = isHero,
+                                modifier = Modifier.weight(1f),
+                                transitionSpec = {
+                                    motion.swap(scaleIn(motion.defaultSpatialSpec(), initialScale = 0.9f))
+                                },
+                                contentAlignment = Alignment.TopCenter,
+                                label = "Hero timer",
+                            ) { hero ->
+                                if (hero) {
+                                    HeroTimer(
+                                        timer = timer,
+                                        time = { time(timer.id) },
+                                        progress = { progress(timer.id) },
+                                        compactHeight = compactHeight,
+                                        controlsEnabled = controlsEnabled,
+                                        fabZone = fabZone,
+                                        onControlsOverlapFabChange = { heroControlsOverlapFab = it },
+                                        onToggle = { onToggle(timer) },
+                                        onReset = { onReset(timer.id) },
+                                    )
+                                } else {
+                                    TimerContent(
+                                        timer = timer,
+                                        time = { time(timer.id) },
+                                        progress = { progress(timer.id) },
+                                    ) {
                                         if (selecting) {
                                             DragHandle(timer.id, items.first().id, items.last().id, onMove)
                                         } else {
@@ -237,8 +241,8 @@ internal fun TimerScreen(
                                                 onReset = { onReset(timer.id) },
                                             )
                                         }
-                                    },
-                                )
+                                    }
+                                }
                             }
                         }
                     }
@@ -246,17 +250,6 @@ internal fun TimerScreen(
             }
         }
     }
-}
-
-/**
- * Rows glide only once a drag has started. At any other time a neighbour may be growing or shrinking, and a row that
- * glides after it lags behind and covers it.
- */
-@Composable
-private fun placementSpec(selecting: Boolean, dragging: Boolean): FiniteAnimationSpec<IntOffset>? {
-    var reordering by remember(selecting) { mutableStateOf(false) }
-    LaunchedEffect(dragging) { if (dragging) reordering = true }
-    return MaterialTheme.motionScheme.defaultSpatialSpec<IntOffset>().takeIf { dragging || reordering }
 }
 
 @Composable
@@ -282,6 +275,7 @@ private fun TimerContent(
             Column(Modifier.weight(1f).padding(end = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 TimerTime(
                     time = time,
+                    finished = timer.finished,
                     style = MaterialTheme.typography.displayMedium
                         .numerals(52.sp, if (timer.active) FontWeight.Medium else FontWeight.Normal),
                 )
@@ -316,6 +310,7 @@ private fun HeroTimer(
         TimerLabel(timer)
         TimerTime(
             time = time,
+            finished = timer.finished,
             style = MaterialTheme.typography.displayLarge.numerals(if (compactHeight) 88.sp else 128.sp),
         )
         if (!timer.finished) TimerProgress(progress, timer.running)
@@ -324,11 +319,7 @@ private fun HeroTimer(
             paused = timer.paused,
             height = if (compactHeight) 56.dp else 96.dp,
             onToggle = onToggle,
-            start = SideAction(
-                icon = CommonsR.drawable.ic_restart_alt_vector,
-                description = stringResource(R.string.stopwatch_reset),
-                onClick = onReset,
-            ),
+            start = resetAction(visible = true, onReset),
             modifier = Modifier
                 .widthIn(max = 480.dp)
                 .onGloballyPositioned { coords ->
@@ -354,10 +345,10 @@ private fun toggleColor(timer: TimerListItem) = with(MaterialTheme.colorScheme) 
 }
 
 @Composable
-private fun TimerTime(time: () -> String, style: TextStyle) {
+private fun TimerTime(time: () -> String, finished: Boolean, style: TextStyle) {
     // All timers may share one source of ticks; only a new text recomposes.
     val text by remember(time) { derivedStateOf(time) }
-    TimeText(text, style)
+    TimeText(text, style, Modifier.attentionPulse(finished))
 }
 
 @Composable
@@ -375,35 +366,32 @@ private fun TimerLabel(timer: TimerListItem) {
 }
 
 @Composable
+private fun resetAction(visible: Boolean, onReset: () -> Unit) = SideAction(
+    icon = CommonsR.drawable.ic_restart_alt_vector,
+    description = stringResource(R.string.stopwatch_reset),
+    visible = visible,
+    onClick = onReset,
+)
+
+@Composable
 private fun RowControls(timer: TimerListItem, enabled: Boolean, onToggle: () -> Unit, onReset: () -> Unit) {
-    val motion = MaterialTheme.motionScheme
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        AnimatedVisibility(
-            visible = timer.active,
-            enter = expandHorizontally(motion.fastSpatialSpec()) + fadeIn(motion.fastEffectsSpec()),
-            exit = shrinkHorizontally(motion.fastSpatialSpec()) + fadeOut(motion.fastEffectsSpec()),
-        ) {
-            SideActionButton(
-                icon = CommonsR.drawable.ic_restart_alt_vector,
-                description = stringResource(R.string.stopwatch_reset),
-                height = 56.dp,
-                onClick = onReset,
-                modifier = Modifier.size(56.dp),
-                enabled = enabled,
-                containerColor = LocalContentColor.current.copy(alpha = 0.12f),
-                contentColor = LocalContentColor.current,
-            )
-        }
-        PlayPauseButton(
-            running = timer.running,
-            paused = timer.paused,
-            height = 56.dp,
-            onClick = onToggle,
-            modifier = Modifier.size(72.dp, 56.dp),
-            enabled = enabled,
-            containerColor = toggleColor(timer),
-        )
-    }
+    val width by animateDpAsState(
+        targetValue = if (timer.active) 144.dp else 72.dp,
+        animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
+        label = "Row controls",
+    )
+    PlaybackControls(
+        running = timer.running,
+        paused = timer.paused,
+        height = 56.dp,
+        onToggle = onToggle,
+        modifier = Modifier.width(width),
+        start = resetAction(timer.active, onReset),
+        enabled = enabled,
+        toggleColor = toggleColor(timer),
+        sideColor = LocalContentColor.current.copy(alpha = 0.12f),
+        sideContentColor = LocalContentColor.current,
+    )
 }
 
 @Composable
@@ -414,9 +402,16 @@ private fun TimerProgress(progress: () -> Float?, running: Boolean) {
         animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
         label = "Timer wave amplitude",
     )
-    val fraction by remember(progress) { derivedStateOf { progress() ?: 0f } }
+    // Each tick moves the target once and the spring glides there, without recomposing anything.
+    val currentProgress by rememberUpdatedState(progress)
+    val fraction = remember { Animatable(progress() ?: 0f) }
+    LaunchedEffect(fraction) {
+        snapshotFlow { currentProgress() ?: 0f }.collectLatest {
+            fraction.animateTo(it, ProgressIndicatorDefaults.ProgressAnimationSpec)
+        }
+    }
     LinearWavyProgressIndicator(
-        progress = { fraction },
+        progress = { fraction.value },
         modifier = Modifier.fillMaxWidth().height(12.dp).clearAndSetSemantics { hideFromAccessibility() },
         color = color,
         trackColor = color.copy(alpha = 0.24f),

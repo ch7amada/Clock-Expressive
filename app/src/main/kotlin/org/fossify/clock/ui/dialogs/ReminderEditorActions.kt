@@ -1,7 +1,10 @@
 package org.fossify.clock.ui.dialogs
 
 import androidx.annotation.DrawableRes
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -13,6 +16,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
@@ -22,6 +27,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.fossify.clock.ui.components.TimeText
 import org.fossify.clock.ui.components.numerals
+import org.fossify.clock.ui.components.springCornerShape
 import org.fossify.commons.R as CommonsR
 
 @Composable
@@ -35,9 +41,11 @@ internal fun ReminderHeroTime(
     enabled: Boolean = true,
 ) {
     val colors = MaterialTheme.colorScheme
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
     Surface(
         modifier = modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.large,
+        shape = springCornerShape(if (pressed) 32.dp else 16.dp),
         color = colors.primaryContainer,
         contentColor = colors.onPrimaryContainer,
     ) {
@@ -45,6 +53,8 @@ internal fun ReminderHeroTime(
             modifier = Modifier
                 .fillMaxWidth()
                 .clickable(
+                    interactionSource = interactionSource,
+                    indication = LocalIndication.current,
                     enabled = enabled,
                     role = Role.Button,
                     onClickLabel = clickLabel,
