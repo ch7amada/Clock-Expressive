@@ -1,10 +1,12 @@
 package org.fossify.clock.fragments
 
+import android.graphics.Rect
 import android.os.Bundle
 import android.os.SystemClock
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import android.view.ViewTreeObserver
 import androidx.activity.OnBackPressedCallback
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
@@ -19,8 +21,13 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import org.fossify.clock.R
 import org.fossify.clock.activities.SimpleActivity
@@ -123,7 +130,9 @@ class TimerFragment : Fragment() {
         refreshTimers()
         viewLifecycleOwner.lifecycleScope.launch {
             viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
-                snapshotFlow { timers.mapNotNull { it.state as? TimerState.Running } }.collectLatest(::tick)
+                val running = snapshotFlow { timers.mapNotNull { it.state as? TimerState.Running } }
+                view.isOnScreen().combine(running) { visible, timers -> if (visible) timers else emptyList() }
+                    .collectLatest(::tick)
             }
         }
 
@@ -207,6 +216,17 @@ class TimerFragment : Fragment() {
             }
         }
     }
+
+    /** The pager keeps hidden pages started. They already need the right time when a swipe or a tab change begins. */
+    private fun View.isOnScreen() = callbackFlow {
+        val visibleArea = Rect()
+        val listener = ViewTreeObserver.OnPreDrawListener {
+            trySend(getGlobalVisibleRect(visibleArea))
+            true
+        }
+        viewTreeObserver.addOnPreDrawListener(listener)
+        awaitClose { viewTreeObserver.removeOnPreDrawListener(listener) }
+    }.conflate().distinctUntilChanged()
 
     /** Moves [now] on whenever the displayed second of a running timer changes. */
     private suspend fun tick(running: List<TimerState.Running>) {
