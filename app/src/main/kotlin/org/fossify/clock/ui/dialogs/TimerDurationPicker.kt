@@ -345,7 +345,9 @@ private fun DurationWheel(
                     modifier = Modifier
                         .fillMaxSize()
                         .clickable(interactionSource = null, indication = null) {
-                            scope.launch { state.animateScrollToPage(page, animationSpec = motion.defaultSpatialSpec()) }
+                            scope.launch {
+                                state.animateScrollToPage(page, animationSpec = motion.defaultSpatialSpec())
+                            }
                         }
                         .graphicsLayer {
                             // Numbers shrink as they leave the middle.

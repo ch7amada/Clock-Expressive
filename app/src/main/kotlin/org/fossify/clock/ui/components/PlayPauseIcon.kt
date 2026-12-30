@@ -24,10 +24,13 @@ private const val VIEWPORT = 960f
 // The skeletons of ic_play_vector, cut in two, and ic_pause_vector. A round stroke gives them their outline.
 private const val PLAY_RADIUS = 40f
 private const val PAUSE_RADIUS = 80f
+@Suppress("MagicNumber")
 private val PlayHalves = listOf(
     listOf(Offset(360f, 273f), Offset(522f, 376f), Offset(522f, 584f), Offset(360f, 687f)),
     listOf(Offset(522f, 376f), Offset(685f, 480f), Offset(685f, 480f), Offset(522f, 584f)),
 )
+
+@Suppress("MagicNumber")
 private val PauseBars = listOf(320f, 640f).map { x ->
     listOf(Offset(x, 280f), Offset(x, 280f), Offset(x, 680f), Offset(x, 680f))
 }

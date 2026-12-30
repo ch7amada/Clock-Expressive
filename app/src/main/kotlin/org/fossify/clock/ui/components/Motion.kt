@@ -157,7 +157,7 @@ internal class SpringHeight(private val scope: CoroutineScope, private val spec:
     }
 }
 
-/** How round a control of the given [height] is: a pill at rest, squarer while [active], and squarer still under the finger. */
+/** How round a control of the given [height] is: a pill at rest, squarer while [active], squarest under the finger. */
 @Composable
 internal fun controlShape(height: Dp, pressed: Boolean, active: Boolean = false): Shape = springCornerShape(
     when {
