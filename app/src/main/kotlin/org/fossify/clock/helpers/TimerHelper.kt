@@ -2,6 +2,7 @@ package org.fossify.clock.helpers
 
 import android.content.Context
 import android.os.SystemClock
+import org.fossify.clock.extensions.config
 import org.fossify.clock.extensions.getOpenTimerTabIntent
 import org.fossify.clock.extensions.getTimerNotification
 import org.fossify.clock.extensions.hideNotification
@@ -14,7 +15,6 @@ import org.fossify.commons.extensions.notificationManager
 import org.fossify.commons.extensions.showErrorToast
 import org.fossify.commons.helpers.isOnMainThread
 import org.greenrobot.eventbus.EventBus
-import java.util.concurrent.Executors
 
 /**
  * Stores timers and makes sure that running ones finish on time.
@@ -29,6 +29,11 @@ class TimerHelper(val context: Context) {
         callback(timerDao.getTimers())
     }
 
+    fun getRunningTimers(callback: (timers: List<Timer>) -> Unit) = inBackground {
+        val timers = if (context.config.mayHaveRunningTimers) timerDao.getTimers() else emptyList()
+        callback(timers.filter { it.state is TimerState.Running })
+    }
+
     fun tryGetTimer(timerId: Int, callback: (timer: Timer?) -> Unit) = inBackground {
         callback(timerDao.getTimer(timerId))
     }
@@ -40,6 +45,9 @@ class TimerHelper(val context: Context) {
     /** Stores the settings of [timer]. An existing timer keeps its state, which may have changed since it was read. */
     fun insertOrUpdateTimer(timer: Timer, callback: (id: Long) -> Unit = {}) = inBackground {
         val id = synchronized(lock) {
+            if (timer.state is TimerState.Running) {
+                context.config.mayHaveRunningTimers = true
+            }
             val existing = timer.id?.let(timerDao::getTimer)
             val id = timerDao.insertOrUpdateTimer(
                 when {
@@ -54,6 +62,7 @@ class TimerHelper(val context: Context) {
             }
             id
         }
+        EventBus.getDefault().post(TimerEvent.Refresh)
         callback(id)
     }
 
@@ -73,7 +82,7 @@ class TimerHelper(val context: Context) {
 
     /** Finishes timers that are due and schedules the next wake-up. Safe to call at any time. */
     fun reconcile() = inBackground {
-        val changed = synchronized(lock) { finishDueTimers() }
+        val changed = synchronized(lock) { context.config.mayHaveRunningTimers && finishDueTimers() }
         if (changed) {
             EventBus.getDefault().post(TimerEvent.Refresh)
         }
@@ -85,6 +94,9 @@ class TimerHelper(val context: Context) {
             val changed = synchronized(lock) {
                 val timer = timerDao.getTimer(id) ?: return@synchronized false
                 val state = change(timer.state, clock)
+                if (state is TimerState.Running) {
+                    context.config.mayHaveRunningTimers = true
+                }
                 when {
                     timer.oneShot && state is TimerState.Idle -> timerDao.deleteTimer(id)
                     state != timer.state -> timerDao.updateState(id, state)
@@ -126,6 +138,7 @@ class TimerHelper(val context: Context) {
         // The next one may have become due while a notification was built.
         if (nextEnd?.let { it <= SystemClock.elapsedRealtime() } == true) return finishDueTimers()
         TimerWakeUp.schedule(context, nextEnd)
+        context.config.mayHaveRunningTimers = nextEnd != null
         return changed
     }
 
@@ -142,7 +155,7 @@ class TimerHelper(val context: Context) {
         private val lock = Any()
 
         // One thread keeps the actions of the user in order.
-        private val executor = Executors.newSingleThreadExecutor()
+        private val executor = newSerialExecutor("TimerHelper")
 
         private fun inBackground(block: () -> Unit) = if (isOnMainThread()) executor.execute(block) else block()
     }

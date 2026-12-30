@@ -184,7 +184,7 @@ class AlarmControllerOrderingTest {
         todayBit: () -> Int = { MONDAY_BIT },
         nextTrigger: (Alarm) -> Long?,
     ): Pair<AlarmController, ExecutorService> {
-        val executor = AlarmController.createSerialExecutor()
+        val executor = newSerialExecutor("AlarmController")
         executorsToClose.add(executor)
         val controller = AlarmController(
             store = store,

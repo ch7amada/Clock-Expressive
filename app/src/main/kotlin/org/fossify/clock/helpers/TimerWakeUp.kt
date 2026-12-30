@@ -41,13 +41,18 @@ internal fun needsAlarmClock(sdk: Int, inUse: Boolean, delay: Long) =
  */
 object TimerWakeUp {
     private val handler = Handler(Looper.getMainLooper())
+    private var wakeLock: PowerManager.WakeLock? = null
 
     /** Replaces the previous wake-up. Null only cancels it. */
     fun schedule(context: Context, atElapsed: Long?) {
         handler.removeCallbacksAndMessages(null)
+        wakeLock?.release()
         val alarmManager = context.alarmManager
         if (atElapsed == null) {
-            getIntent(context, PendingIntent.FLAG_NO_CREATE)?.let(alarmManager::cancel)
+            getIntent(context, PendingIntent.FLAG_NO_CREATE)?.let {
+                alarmManager.cancel(it)
+                it.cancel()
+            }
             return
         }
 
@@ -55,9 +60,11 @@ object TimerWakeUp {
         val delay = atElapsed - SystemClock.elapsedRealtime()
         if (delay < MIN_ALARM_DISTANCE) {
             // The alarm would be late, so stay awake for the message.
-            context.getSystemService(PowerManager::class.java)
+            val lock = wakeLock ?: context.getSystemService(PowerManager::class.java)
                 .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "clock:timer")
-                .acquire(delay + WAKE_LOCK_MARGIN)
+                .apply { setReferenceCounted(false) }
+            lock.acquire(delay.coerceAtLeast(0) + WAKE_LOCK_MARGIN)
+            wakeLock = lock
         }
         handler.postDelayed({ appContext.timerHelper.reconcile() }, delay)
         try {

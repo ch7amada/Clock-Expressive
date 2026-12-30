@@ -58,8 +58,7 @@ class TimerService : Service() {
     }
 
     private fun updateNotification() {
-        timerHelper.getTimers { timers ->
-            val runningTimers = timers.filter { it.state is TimerState.Running }
+        timerHelper.getRunningTimers { runningTimers ->
             Handler(Looper.getMainLooper()).post {
                 when {
                     isStopping -> Unit

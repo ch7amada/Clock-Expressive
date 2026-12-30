@@ -1,12 +1,10 @@
 package org.fossify.clock.fragments
 
-import android.graphics.Rect
 import android.os.Bundle
 import android.os.SystemClock
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
-import android.view.ViewTreeObserver
 import androidx.activity.OnBackPressedCallback
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
@@ -19,15 +17,9 @@ import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
-import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.conflate
-import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import org.fossify.clock.R
 import org.fossify.clock.activities.SimpleActivity
@@ -39,8 +31,10 @@ import org.fossify.clock.extensions.getFormattedDuration
 import org.fossify.clock.extensions.hideTimerNotification
 import org.fossify.clock.extensions.secondsToMillis
 import org.fossify.clock.extensions.timerHelper
+import org.fossify.clock.extensions.whileTabVisible
 import org.fossify.clock.helpers.INVALID_TIMER_ID
 import org.fossify.clock.helpers.SORT_BY_TIMER_DURATION
+import org.fossify.clock.helpers.TAB_TIMER_INDEX
 import org.fossify.clock.models.Timer
 import org.fossify.clock.models.TimerEvent
 import org.fossify.clock.models.TimerState
@@ -67,6 +61,7 @@ class TimerFragment : Fragment() {
     private var selectedIds by mutableStateOf(emptySet<Int>())
     private var timerIdToScrollTo by mutableStateOf<Int?>(null)
     private var refreshRequest = 0L
+    private var stale = true
     private val pendingDeletes = mutableSetOf<Int>()
     private val pendingResets = mutableStateMapOf<Int, Job>()
     private var currentEditTimerDialog: EditTimerDialog? = null
@@ -124,22 +119,14 @@ class TimerFragment : Fragment() {
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
         requireActivity().onBackPressedDispatcher.addCallback(viewLifecycleOwner, selectionBackCallback)
-        refreshTimers()
-        viewLifecycleOwner.lifecycleScope.launch {
-            viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
-                val running = snapshotFlow { timers.mapNotNull { it.state as? TimerState.Running } }
-                view.isOnScreen().combine(running) { visible, timers -> if (visible) timers else emptyList() }
-                    .collectLatest(::tick)
-            }
+        whileTabVisible(TAB_TIMER_INDEX) {
+            snapshotFlow { timers.mapNotNull { it.state as? TimerState.Running } }.collectLatest(::tick)
         }
+    }
 
-        // The initial timer is created asynchronously on the first launch.
-        if (requireContext().config.appRunCount == 1) {
-            viewLifecycleOwner.lifecycleScope.launch {
-                delay(1000)
-                refreshTimers()
-            }
-        }
+    override fun onStart() {
+        super.onStart()
+        if (stale) refreshTimers()
     }
 
     override fun onDestroyView() {
@@ -147,12 +134,8 @@ class TimerFragment : Fragment() {
         pendingResets.clear()
         timers = emptyList()
         rows = null
+        stale = true
         super.onDestroyView()
-    }
-
-    override fun onResume() {
-        super.onResume()
-        refreshTimers()
     }
 
     fun showSortingDialog() {
@@ -164,6 +147,7 @@ class TimerFragment : Fragment() {
         val activity = activity ?: return
         val owner = viewLifecycleOwnerLiveData.value ?: return
         val request = ++refreshRequest
+        stale = false
         activity.timerHelper.getTimers { loadedTimers ->
             activity.runOnUiThread {
                 if (request != refreshRequest || owner.lifecycle.currentState == Lifecycle.State.DESTROYED) {
@@ -208,17 +192,6 @@ class TimerFragment : Fragment() {
             }
         }
     }
-
-    /** The pager keeps hidden pages started. They already need the right time when a swipe or a tab change begins. */
-    private fun View.isOnScreen() = callbackFlow {
-        val visibleArea = Rect()
-        val listener = ViewTreeObserver.OnPreDrawListener {
-            trySend(getGlobalVisibleRect(visibleArea))
-            true
-        }
-        viewTreeObserver.addOnPreDrawListener(listener)
-        awaitClose { viewTreeObserver.removeOnPreDrawListener(listener) }
-    }.conflate().distinctUntilChanged()
 
     /** Moves [now] on whenever the displayed second of a running timer changes. */
     private suspend fun tick(running: List<TimerState.Running>) {
@@ -316,12 +289,12 @@ class TimerFragment : Fragment() {
                 if (row.running != (state is TimerState.Running) || row.paused != (state is TimerState.Paused)) {
                     return@handleNotificationPermission
                 }
-                val event = when (state) {
-                    is TimerState.Idle, is TimerState.Finished -> TimerEvent.Start(id, timer.seconds.secondsToMillis)
-                    is TimerState.Paused -> TimerEvent.Start(id, state.tick)
-                    is TimerState.Running -> TimerEvent.Pause(id)
+                when (state) {
+                    is TimerState.Idle, is TimerState.Finished ->
+                        activity.timerHelper.startTimer(id, timer.seconds.secondsToMillis)
+                    is TimerState.Paused -> activity.timerHelper.startTimer(id, state.tick)
+                    is TimerState.Running -> activity.timerHelper.pauseTimer(id)
                 }
-                EventBus.getDefault().post(event)
             } else {
                 showPermissionExplanation(
                     activity = activity,
@@ -346,7 +319,7 @@ class TimerFragment : Fragment() {
             pendingResets.remove(id)
             refreshTimers()
         }
-        EventBus.getDefault().post(TimerEvent.Reset(id))
+        activity.timerHelper.resetTimer(id)
         activity.hideTimerNotification(id)
     }
 
@@ -358,14 +331,15 @@ class TimerFragment : Fragment() {
         publishTimers(timers.filterNot { it.id in ids })
         clearSelection()
         ids.forEach { id ->
-            EventBus.getDefault().post(TimerEvent.Delete(id))
+            activity.timerHelper.deleteTimer(id)
             activity.hideTimerNotification(id)
         }
     }
 
     @Subscribe(threadMode = ThreadMode.MAIN)
     fun onMessageEvent(@Suppress("unused") event: TimerEvent.Refresh) {
-        refreshTimers()
+        stale = true
+        if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) refreshTimers()
     }
 
     fun updateAlarmSound(alarmSound: AlarmSound) {
@@ -379,9 +353,6 @@ class TimerFragment : Fragment() {
 
     private fun openEditTimer(timer: Timer) {
         val activity = activity as? SimpleActivity ?: return
-        currentEditTimerDialog = EditTimerDialog(activity, timer) {
-            currentEditTimerDialog = null
-            refreshTimers()
-        }
+        currentEditTimerDialog = EditTimerDialog(activity, timer, onDismiss = { currentEditTimerDialog = null })
     }
 }

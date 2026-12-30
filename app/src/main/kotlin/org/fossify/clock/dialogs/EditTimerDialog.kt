@@ -29,7 +29,12 @@ import org.fossify.commons.extensions.getDefaultAlarmSound
 import org.fossify.commons.extensions.getFormattedDuration
 import org.fossify.commons.models.AlarmSound
 
-class EditTimerDialog(val activity: SimpleActivity, val timer: Timer, val callback: (id: Long) -> Unit) {
+class EditTimerDialog(
+    val activity: SimpleActivity,
+    val timer: Timer,
+    val onDismiss: () -> Unit = {},
+    val callback: (id: Long) -> Unit = {},
+) {
     private val dialog by lazy { ComponentDialog(activity, android.R.style.Theme_DeviceDefault_NoActionBar) }
     private val lastConfig = if (timer.id == null) activity.config.timerLastConfig else null
     private val label = TextFieldState(initialText = lastConfig?.label ?: timer.label)
@@ -55,7 +60,10 @@ class EditTimerDialog(val activity: SimpleActivity, val timer: Timer, val callba
             }
         }
         activity.lifecycle.addObserver(dismissOnDestroy)
-        dialog.setOnDismissListener { activity.lifecycle.removeObserver(dismissOnDestroy) }
+        dialog.setOnDismissListener {
+            activity.lifecycle.removeObserver(dismissOnDestroy)
+            onDismiss()
+        }
         dialog.window?.apply {
             setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
             WindowCompat.setDecorFitsSystemWindows(this, false)

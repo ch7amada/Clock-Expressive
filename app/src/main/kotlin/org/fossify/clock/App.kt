@@ -1,42 +1,30 @@
 package org.fossify.clock
 
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleObserver
-import androidx.lifecycle.OnLifecycleEvent
+import android.app.Application
+import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ProcessLifecycleOwner
 import org.fossify.clock.extensions.timerHelper
 import org.fossify.clock.helpers.Stopwatch
 import org.fossify.clock.helpers.Stopwatch.State
-import org.fossify.clock.models.TimerEvent
-import org.fossify.clock.models.TimerState
 import org.fossify.clock.services.StopwatchStopService
 import org.fossify.clock.services.TimerStopService
 import org.fossify.clock.services.startStopwatchService
 import org.fossify.clock.services.startTimerService
-import org.fossify.commons.FossifyApp
 import org.greenrobot.eventbus.EventBus
-import org.greenrobot.eventbus.Subscribe
-import org.greenrobot.eventbus.ThreadMode
 
-class App : FossifyApp(), LifecycleObserver {
+class App : Application(), DefaultLifecycleObserver {
 
     override fun onCreate() {
-        super.onCreate()
+        super<Application>.onCreate()
         ProcessLifecycleOwner.get().lifecycle.addObserver(this)
-        EventBus.getDefault().register(this)
         // Every process start, for example after a reboot, picks up the timers that were left running.
         timerHelper.reconcile()
     }
 
-    override fun onTerminate() {
-        EventBus.getDefault().unregister(this)
-        super.onTerminate()
-    }
-
-    @OnLifecycleEvent(Lifecycle.Event.ON_STOP)
-    private fun onAppBackgrounded() {
-        timerHelper.getTimers { timers ->
-            if (timers.any { it.state is TimerState.Running }) {
+    override fun onStop(owner: LifecycleOwner) {
+        timerHelper.getRunningTimers { timers ->
+            if (timers.isNotEmpty()) {
                 startTimerService(this)
             }
         }
@@ -45,24 +33,11 @@ class App : FossifyApp(), LifecycleObserver {
         }
     }
 
-    @OnLifecycleEvent(Lifecycle.Event.ON_START)
-    private fun onAppForegrounded() {
+    override fun onStart(owner: LifecycleOwner) {
         EventBus.getDefault().post(TimerStopService)
         timerHelper.reconcile()
         if (Stopwatch.state == State.RUNNING) {
             EventBus.getDefault().post(StopwatchStopService)
         }
     }
-
-    @Subscribe(threadMode = ThreadMode.MAIN)
-    fun onMessageEvent(event: TimerEvent.Reset) = timerHelper.resetTimer(event.timerId)
-
-    @Subscribe(threadMode = ThreadMode.MAIN)
-    fun onMessageEvent(event: TimerEvent.Delete) = timerHelper.deleteTimer(event.timerId)
-
-    @Subscribe(threadMode = ThreadMode.MAIN)
-    fun onMessageEvent(event: TimerEvent.Start) = timerHelper.startTimer(event.timerId, event.duration)
-
-    @Subscribe(threadMode = ThreadMode.MAIN)
-    fun onMessageEvent(event: TimerEvent.Pause) = timerHelper.pauseTimer(event.timerId)
 }

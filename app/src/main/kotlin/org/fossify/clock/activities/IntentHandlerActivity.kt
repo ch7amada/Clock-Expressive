@@ -388,31 +388,20 @@ class IntentHandlerActivity : SimpleActivity() {
                 tick = timer.seconds.secondsToMillis
             )
             val newTimer = timer.copy(state = newState)
-            fun notifyAndStartTimer() {
-                EventBus.getDefault().post(
-                    TimerEvent.Start(
-                        timerId = newTimer.id!!,
-                        duration = newTimer.seconds.secondsToMillis
-                    )
-                )
-                EventBus.getDefault().post(TimerEvent.Refresh)
+            fun storeAndStartTimer() = timerHelper.insertOrUpdateTimer(newTimer) {
+                timerHelper.startTimer(newTimer.id!!, newTimer.seconds.secondsToMillis)
+                finish()
             }
 
             if (granted) {
-                timerHelper.insertOrUpdateTimer(newTimer) {
-                    notifyAndStartTimer()
-                    finish()
-                }
+                storeAndStartTimer()
             } else {
                 showPermissionExplanation(
                     activity = this,
                     textId = org.fossify.commons.R.string.allow_notifications_reminders,
                     positiveActionCallback = {
                         openNotificationSettings()
-                        timerHelper.insertOrUpdateTimer(newTimer) {
-                            notifyAndStartTimer()
-                            finish()
-                        }
+                        storeAndStartTimer()
                     },
                     negativeActionCallback = {
                         finish()

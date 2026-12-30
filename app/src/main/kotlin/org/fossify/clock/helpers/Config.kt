@@ -103,10 +103,6 @@ class Config(context: Context) : BaseConfig(context) {
         get() = prefs.getString(TIMER_LABEL, null)
         set(label) = prefs.edit { putString(TIMER_LABEL, label) }
 
-    var toggleStopwatch: Boolean
-        get() = prefs.getBoolean(TOGGLE_STOPWATCH, false)
-        set(toggleStopwatch) = prefs.edit { putBoolean(TOGGLE_STOPWATCH, toggleStopwatch) }
-
     var alarmSort: Int
         get() = prefs.getInt(ALARMS_SORT_BY, SORT_BY_CREATION_ORDER)
         set(alarmSort) = prefs.edit { putInt(ALARMS_SORT_BY, alarmSort) }
@@ -167,6 +163,16 @@ class Config(context: Context) : BaseConfig(context) {
         }
         set(timer) = prefs.edit { putString(TIMER_LAST_CONFIG, gson.toJson(timer)) }
 
+    /** Whether the timers database has to be opened to look for running timers. False only if there are none. */
+    var mayHaveRunningTimers: Boolean
+        get() = prefs.getBoolean(MAY_HAVE_RUNNING_TIMERS, true)
+        set(value) {
+            // Saved before going on: if the process dies right after, a running timer must still be found.
+            if (value != mayHaveRunningTimers) {
+                prefs.edit(commit = true) { putBoolean(MAY_HAVE_RUNNING_TIMERS, value) }
+            }
+        }
+
     var timerChannelId: String?
         get() = prefs.getString(TIMER_CHANNEL_ID, null)
         set(id) = prefs.edit { putString(TIMER_CHANNEL_ID, id) }
@@ -174,12 +180,6 @@ class Config(context: Context) : BaseConfig(context) {
     var stopwatchLapsSort: Int
         get() = prefs.getInt(STOPWATCH_LAPS_SORT_BY, SORT_BY_LAP or SORT_DESCENDING)
         set(stopwatchLapsSort) = prefs.edit { putInt(STOPWATCH_LAPS_SORT_BY, stopwatchLapsSort) }
-
-    var wasInitialWidgetSetUp: Boolean
-        get() = prefs.getBoolean(WAS_INITIAL_WIDGET_SET_UP, false)
-        set(wasInitialWidgetSetUp) = prefs.edit {
-            putBoolean(WAS_INITIAL_WIDGET_SET_UP, wasInitialWidgetSetUp)
-        }
 
     var lastDataExportPath: String
         get() = prefs.getString(LAST_DATA_EXPORT_PATH, "")!!
