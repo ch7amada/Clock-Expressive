@@ -51,7 +51,6 @@
     <string name="upcoming_alarm">Prihajajoči alarm</string>
     <string name="not_scheduled">Ni načrtovano</string>
     <string name="missed_alarm">Zamujeni alarm</string>
-    <string name="replaced_by_another_alarm">Zamenjal ga je drug alarm</string>
     <string name="alarm_timed_out">Časovna omejitev alarma je potekla</string>
     <string name="settings_import_data">Uvozi alarme in časovnike</string>
     <string name="settings_export_data">Izvoz alarmov in časovnikov</string>

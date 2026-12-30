@@ -44,7 +44,6 @@
     <string name="upcoming_alarm">Kommende alarm</string>
     <string name="not_scheduled">Ikke planlagt</string>
     <string name="missed_alarm">Misset alarm</string>
-    <string name="replaced_by_another_alarm">Erstattet af en anden alarm</string>
     <string name="alarm_timed_out">Alarmen udløb</string>
     <string name="timers_notification_msg">Timere kører</string>
     <string name="timer_single_notification_label_msg">Timer for %s kører</string>

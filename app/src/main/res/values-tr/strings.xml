@@ -52,5 +52,4 @@
     <string name="alarm_timed_out">Alarm zaman aşımına uğradı</string>
     <string name="not_scheduled">Planlanmadı</string>
     <string name="missed_alarm">Kaçırılmış alarm</string>
-    <string name="replaced_by_another_alarm">Yerine başka bir alarm konuldu</string>
 </resources>

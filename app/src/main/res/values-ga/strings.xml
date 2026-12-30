@@ -55,5 +55,4 @@
     <string name="alarm_timed_out">Chuaigh an t-am ar an aláram amach</string>
     <string name="not_scheduled">Gan sceidealú</string>
     <string name="missed_alarm">Aláram caillte</string>
-    <string name="replaced_by_another_alarm">Cuireadh aláram eile ina áit</string>
 </resources>

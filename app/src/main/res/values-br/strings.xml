@@ -54,6 +54,5 @@
     <string name="sort_by_timer_duration">Padelezh ar munuter</string>
     <string name="not_scheduled">N\'eo ket steuñvet</string>
     <string name="missed_alarm">Alarm c\'hwitet</string>
-    <string name="replaced_by_another_alarm">Erlec\'hiet gant un alarm all</string>
     <string name="alarm_timed_out">Alarm diamzeret</string>
 </resources>

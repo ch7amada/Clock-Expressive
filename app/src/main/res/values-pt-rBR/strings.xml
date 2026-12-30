@@ -53,5 +53,4 @@
     <string name="alarm_timed_out">O tempo limite do alarme passou</string>
     <string name="not_scheduled">Não agendado</string>
     <string name="missed_alarm">Alarme perdido</string>
-    <string name="replaced_by_another_alarm">Substituído por outro alarme</string>
 </resources>
