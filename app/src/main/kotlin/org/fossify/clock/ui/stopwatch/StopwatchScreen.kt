@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -74,8 +75,6 @@ import org.fossify.clock.ui.components.confirm
 import org.fossify.clock.ui.components.itemMotion
 import org.fossify.clock.ui.components.numerals
 import org.fossify.clock.ui.components.scaleToFit
-import org.fossify.clock.ui.components.springCornerShape
-import org.fossify.clock.ui.components.springIn
 import org.fossify.clock.ui.components.tap
 import org.fossify.clock.ui.theme.tabular
 import org.fossify.commons.helpers.SORT_DESCENDING
@@ -261,7 +260,7 @@ private fun LapTable(
                 item(key = "current_lap") {
                     LapRow(
                         number = laps.size + 1,
-                        shape = springCornerShape(top = 20.dp, bottom = 4.dp),
+                        shape = lapShape(first = true, last = false),
                         color = MaterialTheme.colorScheme.primaryContainer,
                     ) {
                         LapTime(R.string.stopwatch_lap_time, { currentLapTime().formatStopwatchTime(false) })
@@ -272,8 +271,8 @@ private fun LapTable(
             itemsIndexed(laps, key = { _, lap -> lap.id }) { index, lap ->
                 LapRow(
                     number = lap.id,
-                    shape = springCornerShape(top = 4.dp, bottom = if (index == laps.lastIndex) 20.dp else 4.dp),
-                    modifier = itemMotion().springIn(animate = lap.id > shownLaps),
+                    shape = lapShape(first = false, last = index == laps.lastIndex),
+                    modifier = itemMotion(),
                 ) {
                     LapTime(
                         label = R.string.stopwatch_lap_time,
@@ -284,6 +283,12 @@ private fun LapTable(
             }
         }
     }
+}
+
+private fun lapShape(first: Boolean, last: Boolean): Shape {
+    val top = if (first) 20.dp else 4.dp
+    val bottom = if (last) 20.dp else 4.dp
+    return RoundedCornerShape(top, top, bottom, bottom)
 }
 
 @Composable

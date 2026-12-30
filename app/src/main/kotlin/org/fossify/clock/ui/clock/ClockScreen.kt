@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -29,6 +30,7 @@ import androidx.compose.runtime.LongState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.layout.LastBaseline
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -59,6 +61,7 @@ import org.fossify.clock.ui.components.ConnectedRow
 import org.fossify.clock.ui.components.Digits
 import org.fossify.clock.ui.components.ListScreen
 import org.fossify.clock.ui.components.RollingDigits
+import org.fossify.clock.ui.components.SelectionMark
 import org.fossify.clock.ui.components.TimeText
 import org.fossify.clock.ui.components.itemMotion
 import org.fossify.clock.ui.components.numerals
@@ -152,7 +155,15 @@ internal fun ClockScreen(
                             onLongClick = { onLongClick(zone.id) },
                             modifier = itemMotion(),
                         ) {
-                            ZoneContent(zone, minuteTime, localTimeZone, use24HourFormat, stacked)
+                            ZoneContent(
+                                zone = zone,
+                                minuteTime = minuteTime,
+                                localTimeZone = localTimeZone,
+                                use24HourFormat = use24HourFormat,
+                                stacked = stacked,
+                                selecting = selecting,
+                                selected = zone.id in selectedIds,
+                            )
                         }
                     }
                 }
@@ -241,6 +252,8 @@ private fun ZoneContent(
     localTimeZone: TimeZone,
     use24HourFormat: Boolean,
     stacked: Boolean,
+    selecting: Boolean,
+    selected: Boolean,
 ) {
     val context = LocalContext.current
     val locale = LocalConfiguration.current.locales[0]
@@ -269,16 +282,26 @@ private fun ZoneContent(
             )
         }
     }
-    val timeStyle = MaterialTheme.typography.displaySmall.numerals(36.sp, FontWeight.Normal)
+    // On one line there is no room for both, and nobody selects a city by its time. It keeps its place all the same.
+    val trailing: @Composable (Modifier) -> Unit = { modifier ->
+        Box(modifier, contentAlignment = Alignment.CenterEnd) {
+            TimeText(
+                time = time,
+                style = MaterialTheme.typography.displaySmall.numerals(36.sp, FontWeight.Normal),
+                modifier = if (selecting && !stacked) Modifier.alpha(0f) else Modifier.align(Alignment.CenterStart),
+            )
+            if (selecting) SelectionMark(selected)
+        }
+    }
     if (stacked) {
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             label(Modifier)
-            TimeText(time, timeStyle)
+            trailing(if (selecting) Modifier.fillMaxWidth() else Modifier)
         }
     } else {
         Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
             label(Modifier.weight(1f))
-            TimeText(time, timeStyle)
+            trailing(Modifier)
         }
     }
 }

@@ -1,13 +1,8 @@
 package org.fossify.clock.ui.components
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.VectorConverter
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.VectorConverter
-import androidx.compose.animation.expandHorizontally
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.animateOffsetAsState
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
@@ -22,11 +17,15 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
@@ -36,15 +35,13 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.contentColorFor
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.colorspace.ColorSpaces
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -66,10 +63,8 @@ import sh.calvin.reorderable.ReorderableCollectionItemScope
 import org.fossify.commons.R as CommonsR
 
 internal val ConnectedRowGap = 2.dp
-private val ConnectedRowOuterCorner = 20.dp
-private val ConnectedRowInnerCorner = 4.dp
-
-internal val ColorConverter = Color.VectorConverter(ColorSpaces.Srgb)
+private const val ConnectedRowOuterCorner = 20f
+private const val ConnectedRowInnerCorner = 4f
 
 /** Quieter text on a neutral row. An accented row has one readable content colour, so there it stays the same. */
 @Composable
@@ -93,7 +88,7 @@ internal fun RowChevron(modifier: Modifier = Modifier) {
 
 /**
  * The surface of one row in a connected list: large corners outside the group, small ones where rows meet, and large
- * ones all around while the row is pressed or dragged. Colour, corners and height spring while drawing.
+ * ones all around while the row is pressed or dragged. Colour and corners spring while drawing.
  */
 @Composable
 internal fun ConnectedRowSurface(
@@ -106,30 +101,31 @@ internal fun ConnectedRowSurface(
     content: @Composable (interactionSource: MutableInteractionSource) -> Unit,
 ) {
     val motion = MaterialTheme.motionScheme
-    val scope = rememberCoroutineScope()
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
     val lifted = pressed || dragging
-    val height = remember { SpringHeight(scope, motion.defaultSpatialSpec()) }
-    val shape = springCornerShape(
-        top = if (lifted || first) ConnectedRowOuterCorner else ConnectedRowInnerCorner,
-        bottom = if (lifted || last) ConnectedRowOuterCorner else ConnectedRowInnerCorner,
-        height = height,
+    // One spring for both corners, because lists scroll through many rows: x is the top radius in dp, y the bottom one.
+    val corners = animateOffsetAsState(
+        targetValue = Offset(
+            x = if (lifted || first) ConnectedRowOuterCorner else ConnectedRowInnerCorner,
+            y = if (lifted || last) ConnectedRowOuterCorner else ConnectedRowInnerCorner,
+        ),
+        animationSpec = motion.fastSpatialSpec(),
+        label = "Row corners",
     )
-    val drawnColor = springState(color, ColorConverter, motion.defaultEffectsSpec())
-    val scale = springState(if (dragging) 1.03f else 1f, Float.VectorConverter, motion.fastSpatialSpec())
+    val drawnColor = animateColorAsState(color, motion.defaultEffectsSpec(), label = "Row color")
     CompositionLocalProvider(LocalContentColor provides contentColor) {
         Box(
             modifier = modifier
                 .fillMaxWidth()
                 .graphicsLayer {
-                    scaleX = scale.value
-                    scaleY = scale.value
-                    this.shape = shape
+                    // A spring may overshoot to values that a corner cannot have.
+                    val top = corners.value.x.coerceAtLeast(0f).dp
+                    val bottom = corners.value.y.coerceAtLeast(0f).dp
+                    shape = RoundedCornerShape(top, top, bottom, bottom)
                     clip = true
                 }
-                .drawBehind { drawRect(drawnColor.value, size = size.copy(height = height.drawn(size.height))) }
-                .then(height.modifier),
+                .drawBehind { drawRect(drawnColor.value) },
             propagateMinConstraints = true,
         ) {
             content(interactionSource)
@@ -150,12 +146,12 @@ internal fun ConnectedRow(
     onClick: () -> Unit,
     onLongClick: () -> Unit,
     modifier: Modifier = Modifier,
+    contentModifier: Modifier = Modifier,
     dragging: Boolean = false,
     minHeight: Dp = 72.dp,
     containerColor: Color = MaterialTheme.colorScheme.surfaceContainer,
     content: @Composable RowScope.() -> Unit,
 ) {
-    val motion = MaterialTheme.motionScheme
     val colors = MaterialTheme.colorScheme
     val targetColor = when {
         selected -> colors.primaryContainer
@@ -166,11 +162,12 @@ internal fun ConnectedRow(
         first = index == 0,
         last = index == count - 1,
         color = targetColor,
-        modifier = modifier,
+        // Rows can be dragged only while selecting, so scrolling through a list does not pay for this.
+        modifier = if (selecting) modifier.lift(dragging) else modifier,
         dragging = dragging,
     ) { interactionSource ->
         Row(
-            modifier = Modifier
+            modifier = contentModifier
                 .then(if (selecting) Modifier.semantics { this.selected = selected } else Modifier)
                 .combinedClickable(
                     interactionSource = interactionSource,
@@ -181,16 +178,21 @@ internal fun ConnectedRow(
                 .heightIn(min = minHeight)
                 .padding(horizontal = 16.dp, vertical = minHeight / 6),
             verticalAlignment = Alignment.CenterVertically,
-        ) {
-            AnimatedVisibility(
-                visible = selecting,
-                enter = expandHorizontally(motion.fastSpatialSpec()) + fadeIn(motion.fastEffectsSpec()),
-                exit = shrinkHorizontally(motion.fastSpatialSpec()) + fadeOut(motion.fastEffectsSpec()),
-            ) {
-                SelectionMark(selected, Modifier.padding(end = 16.dp))
-            }
-            content()
-        }
+            content = content,
+        )
+    }
+}
+
+@Composable
+private fun Modifier.lift(dragging: Boolean): Modifier {
+    val scale = animateFloatAsState(
+        targetValue = if (dragging) 1.03f else 1f,
+        animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
+        label = "Row lift",
+    )
+    return graphicsLayer {
+        scaleX = scale.value
+        scaleY = scale.value
     }
 }
 
@@ -326,12 +328,30 @@ internal fun connectedGroup(index: Int, count: Int, heroIndex: Int): IntRange = 
     else -> index..index
 }
 
-/** An empty ring in which the check mark pops up, also when it arrives together with the first selection. */
+/**
+ * Takes the place of a row's own control while selecting, in exactly the [width] of that control, so that nothing else
+ * in the row moves. What does not fit reaches into the space around: the icon of the [handle] still ends where the
+ * control did.
+ */
 @Composable
-private fun SelectionMark(selected: Boolean, modifier: Modifier = Modifier) {
-    val spec = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
-    val check = remember { Animatable(0f) }
-    LaunchedEffect(selected) { check.animateTo(if (selected) 1f else 0f, spec) }
+internal fun SelectionControls(selected: Boolean, width: Dp, handle: @Composable () -> Unit) {
+    Row(
+        modifier = Modifier.width(width).wrapContentWidth(Alignment.End, unbounded = true).offset(x = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        SelectionMark(selected)
+        handle()
+    }
+}
+
+/** An empty ring in which the check mark pops up. */
+@Composable
+internal fun SelectionMark(selected: Boolean, modifier: Modifier = Modifier) {
+    val check = animateFloatAsState(
+        targetValue = if (selected) 1f else 0f,
+        animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
+        label = "Check mark",
+    )
     Box(modifier.size(24.dp)) {
         Box(
             Modifier
