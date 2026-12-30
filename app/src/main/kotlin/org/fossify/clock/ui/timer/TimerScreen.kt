@@ -1,8 +1,6 @@
 package org.fossify.clock.ui.timer
 
-import android.animation.ValueAnimator
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -24,16 +22,12 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
@@ -45,7 +39,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.util.lerp
 import org.fossify.clock.R
 import org.fossify.clock.ui.components.ConnectedRow
 import org.fossify.clock.ui.components.DragHandle
@@ -175,7 +168,7 @@ internal fun TimerScreen(
                                     if (index > 0) translationY = (HeroGap * growth.progress - gapAbove).toPx()
                                 }
                                 .then(growth.outside),
-                            contentModifier = growth.inside(isHero),
+                            contentModifier = if (isHero) growth.hero else growth.row,
                             dragging = isDragging,
                             minHeight = 96.dp,
                             containerColor = containerColor(timer),
@@ -207,7 +200,7 @@ internal fun TimerScreen(
                                     modifier = Modifier.weight(1f).graphicsLayer { arrive(1f - growth.progress) },
                                 ) {
                                     if (selecting) {
-                                        selectionControls(rowControlsWidth(timer))
+                                        selectionControls(timer.controlsWidth)
                                     } else {
                                         RowControls(
                                             timer = timer,
@@ -223,56 +216,6 @@ internal fun TimerScreen(
                 }
             }
         }
-    }
-}
-
-/** The new content of a timer fades in over the card while that grows or shrinks to its size. The old one is gone. */
-private fun GraphicsLayerScope.arrive(fraction: Float) {
-    alpha = fraction.coerceIn(0f, 1f)
-    scaleX = lerp(0.9f, 1f, fraction)
-    scaleY = scaleX
-}
-
-@Composable
-private fun rememberHeroGrowth(isHero: Boolean): HeroGrowth {
-    val target = if (isHero) 1f else 0f
-    val spring = animateFloatAsState(
-        targetValue = target,
-        animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
-        // Of a whole screen, so that the end of the animation is not a visible step.
-        visibilityThreshold = 0.001f,
-        label = "Hero timer",
-    )
-    // Without animations the spring still needs a frame to reach its target, and that frame would be empty.
-    val end = rememberUpdatedState(target)
-    val progress = if (ValueAnimator.areAnimatorsEnabled()) spring else end
-    return remember(progress) { HeroGrowth(progress) }
-}
-
-/**
- * Grows the card of a timer into the hero and back. The list learns the final height at once and moves the other rows
- * with the same spring, so they stay attached to the edge of the card.
- */
-private class HeroGrowth(state: State<Float>) {
-    /** 0 for a row in the list, 1 for the hero. */
-    val progress by state
-    private var rowHeight = 0
-    private var heroHeight = 0
-    private var hidden = 0
-
-    /** Inside the card: gives it the height to draw, whatever the content needs. */
-    fun inside(isHero: Boolean) = Modifier.layout { measurable, constraints ->
-        val placeable = measurable.measure(constraints)
-        if (isHero) heroHeight = placeable.height else rowHeight = placeable.height
-        val drawn = lerp(rowHeight, heroHeight, progress).coerceAtLeast(0)
-        hidden = placeable.height - drawn
-        layout(placeable.width, drawn) { placeable.place(0, 0) }
-    }
-
-    /** Around the card: gives the list the height that the content needs. */
-    val outside = Modifier.layout { measurable, constraints ->
-        val placeable = measurable.measure(constraints)
-        layout(placeable.width, placeable.height + hidden) { placeable.place(0, 0) }
     }
 }
 
@@ -394,12 +337,12 @@ private fun resetAction(visible: Boolean, onReset: () -> Unit) = SideAction(
     onClick = onReset,
 )
 
-private fun rowControlsWidth(timer: TimerListItem) = if (timer.active) 144.dp else 72.dp
+private val TimerListItem.controlsWidth get() = if (active) 144.dp else 72.dp
 
 @Composable
 private fun RowControls(timer: TimerListItem, enabled: Boolean, onToggle: () -> Unit, onReset: () -> Unit) {
     val width by animateDpAsState(
-        targetValue = rowControlsWidth(timer),
+        targetValue = timer.controlsWidth,
         animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
         label = "Row controls",
     )
@@ -418,21 +361,18 @@ private fun RowControls(timer: TimerListItem, enabled: Boolean, onToggle: () -> 
 }
 
 /**
- * The line waves while the timer runs, but the wave stands still: moving it would draw a new frame for as long as the
- * timer takes. The progress glides from second to second only where such a step is wide enough to see.
+ * The line is wavy while the timer runs, but it stands still and steps once a second with the time: a moving line would
+ * draw every frame for as long as the timer takes.
  */
 @Composable
 private fun TimerProgress(progress: () -> Float?, running: Boolean) {
     val color = LocalContentColor.current
-    val spec = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
-    val amplitude = animateFloatAsState(if (running) 1f else 0f, spec, label = "Timer wave amplitude")
-    val fraction = animateFloatAsState(progress() ?: 0f, spec, label = "Timer progress")
     LinearWavyProgressIndicator(
-        progress = { fraction.value },
+        progress = { progress() ?: 0f },
         modifier = Modifier.fillMaxWidth().height(12.dp).clearAndSetSemantics { hideFromAccessibility() },
         color = color,
         trackColor = color.copy(alpha = 0.24f),
-        amplitude = { amplitude.value },
+        amplitude = { if (running) 1f else 0f },
         waveSpeed = 0.dp,
     )
 }
