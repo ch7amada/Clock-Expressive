@@ -35,7 +35,9 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -55,6 +57,7 @@ import org.fossify.clock.ui.components.ListScreen
 import org.fossify.clock.ui.components.TimeText
 import org.fossify.clock.ui.components.numerals
 import org.fossify.clock.ui.components.scaleToFit
+import org.fossify.clock.ui.components.supportingContentColor
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -179,7 +182,10 @@ private fun LocalClock(
     Column(modifier, verticalArrangement = Arrangement.spacedBy(16.dp)) {
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
             Row(
-                modifier = Modifier.semantics(mergeDescendants = true) {}.scaleToFit(),
+                // Read out as one time, without the seconds that would change under the screen reader.
+                modifier = Modifier
+                    .clearAndSetSemantics { text = AnnotatedString("$time $period".trim()) }
+                    .scaleToFit(),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Digits(AnnotatedString(time), style.numerals(timeSize), Modifier.alignBy(LastBaseline))
@@ -200,6 +206,7 @@ private fun LocalClock(
                 Text(date, style = MaterialTheme.typography.titleMedium)
                 if (nextAlarm.isNotEmpty()) {
                     Row(
+                        modifier = Modifier.semantics(mergeDescendants = true) {},
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -255,7 +262,7 @@ private fun ZoneContent(
             Text(
                 text = details,
                 style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = supportingContentColor(),
             )
         }
     }

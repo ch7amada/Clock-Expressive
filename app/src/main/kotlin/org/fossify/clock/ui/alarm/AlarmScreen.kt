@@ -39,6 +39,7 @@ import org.fossify.clock.ui.components.EmptyList
 import org.fossify.clock.ui.components.ListScreen
 import org.fossify.clock.ui.components.TimeText
 import org.fossify.clock.ui.components.numerals
+import org.fossify.clock.ui.components.supportingContentColor
 import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.rememberReorderableLazyListState
 import org.fossify.commons.R as CommonsR
@@ -138,8 +139,8 @@ internal fun AlarmScreen(
 
 @Composable
 private fun RowScope.AlarmContent(alarm: AlarmListItem) {
-    val dimmed = MaterialTheme.colorScheme.onSurfaceVariant
-    val color = if (alarm.enabled) LocalContentColor.current else dimmed
+    val supporting = supportingContentColor()
+    val color = if (alarm.enabled) LocalContentColor.current else supporting
     Column(
         modifier = Modifier.weight(1f).padding(end = 16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -150,7 +151,7 @@ private fun RowScope.AlarmContent(alarm: AlarmListItem) {
                 .numerals(52.sp, if (alarm.enabled) FontWeight.Medium else FontWeight.Light),
             color = color,
         )
-        CompositionLocalProvider(LocalContentColor provides if (alarm.isNext) color else dimmed) {
+        CompositionLocalProvider(LocalContentColor provides supporting) {
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 if (alarm.isNext) {
                     // Sized with the text and centred on its first line.

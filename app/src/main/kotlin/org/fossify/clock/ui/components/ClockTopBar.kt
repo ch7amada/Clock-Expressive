@@ -4,6 +4,7 @@ import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.add
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.statusBars
@@ -11,17 +12,20 @@ import androidx.compose.foundation.layout.union
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import org.fossify.commons.R as CommonsR
 
@@ -29,21 +33,20 @@ import org.fossify.commons.R as CommonsR
 internal fun ClockTopBar(
     @StringRes title: Int,
     onBack: (() -> Unit)? = null,
+    horizontalPadding: Dp = 0.dp,
     actions: @Composable RowScope.() -> Unit = {},
 ) {
-    val colors = MaterialTheme.colorScheme
-    val titleStyle = MaterialTheme.typography.headlineSmallEmphasized
-    val titleHeight = with(LocalDensity.current) { titleStyle.lineHeight.toDp() }
-    TopAppBar(
+    PlainTopBar(
         title = {
             Text(
-                stringResource(title),
-                style = titleStyle,
+                text = stringResource(title),
+                modifier = Modifier.semantics { heading() },
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.semantics { heading() },
             )
         },
+        containerColor = MaterialTheme.colorScheme.surface,
+        horizontalPadding = horizontalPadding,
         navigationIcon = {
             if (onBack != null) {
                 IconButton(onClick = onBack) {
@@ -55,10 +58,30 @@ internal fun ClockTopBar(
             }
         },
         actions = actions,
+    )
+}
+
+/** The frame shared by [ClockTopBar] and [SelectionBar], so that one replaces the other without moving the content. */
+@Composable
+internal fun PlainTopBar(
+    title: @Composable () -> Unit,
+    containerColor: Color,
+    horizontalPadding: Dp,
+    navigationIcon: @Composable () -> Unit,
+    actions: @Composable RowScope.() -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val titleStyle = MaterialTheme.typography.headlineSmallEmphasized
+    val titleHeight = with(LocalDensity.current) { titleStyle.lineHeight.toDp() }
+    TopAppBar(
+        title = { ProvideTextStyle(titleStyle, title) },
+        navigationIcon = navigationIcon,
+        actions = actions,
         expandedHeight = maxOf(64.dp, titleHeight + 16.dp),
-        windowInsets = WindowInsets.statusBars.union(WindowInsets.displayCutout).only(WindowInsetsSides.Top),
+        windowInsets = WindowInsets.statusBars.union(WindowInsets.displayCutout).only(WindowInsetsSides.Top)
+            .add(WindowInsets(left = horizontalPadding, right = horizontalPadding)),
         colors = TopAppBarDefaults.topAppBarColors(
-            containerColor = colors.surface,
+            containerColor = containerColor,
             titleContentColor = colors.onSurface,
             navigationIconContentColor = colors.onSurface,
             actionIconContentColor = colors.onSurfaceVariant,

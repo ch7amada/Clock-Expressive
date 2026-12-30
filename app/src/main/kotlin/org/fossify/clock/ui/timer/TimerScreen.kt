@@ -2,7 +2,8 @@ package org.fossify.clock.ui.timer
 
 import android.animation.ValueAnimator
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.FiniteAnimationSpec
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
@@ -28,7 +29,11 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -52,7 +57,9 @@ import org.fossify.clock.ui.components.PlaybackControls
 import org.fossify.clock.ui.components.SideAction
 import org.fossify.clock.ui.components.SideActionButton
 import org.fossify.clock.ui.components.TimeText
+import org.fossify.clock.ui.components.connectedGroup
 import org.fossify.clock.ui.components.numerals
+import org.fossify.clock.ui.components.supportingContentColor
 import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.rememberReorderableLazyListState
 import org.fossify.commons.R as CommonsR
@@ -97,11 +104,11 @@ internal fun TimerScreen(
     val motion = MaterialTheme.motionScheme
     val listState = rememberLazyListState()
     val haptics = LocalHapticFeedback.current
-    val placement = motion.defaultSpatialSpec<IntOffset>().takeIf { animatePlacement }
     val reorderState = rememberReorderableLazyListState(listState) { from, to ->
         onMove(from.key as Int, to.key as Int)
         haptics.performHapticFeedback(HapticFeedbackType.SegmentFrequentTick)
     }
+    val placement = placementSpec(selecting, reorderState.isAnyItemDragging).takeIf { animatePlacement }
     val targetIndex = items.indexOfFirst { it.id == timerIdToScrollTo }
     LaunchedEffect(timerIdToScrollTo, targetIndex) {
         if (timerIdToScrollTo != null && targetIndex >= 0) {
@@ -110,7 +117,7 @@ internal fun TimerScreen(
         }
     }
     // One active timer is what the screen is about; several share the list as equals.
-    val heroId = items.singleOrNull { it.active }?.id.takeIf { !selecting }
+    val heroIndex = if (selecting || items.count { it.active } != 1) -1 else items.indexOfFirst { it.active }
 
     ListScreen(
         selectedCount = selectedIds.size,
@@ -145,31 +152,35 @@ internal fun TimerScreen(
                             fadeOutSpec = null,
                         ),
                     ) { isDragging ->
+                        val isHero = index == heroIndex
+                        val heroGap by animateDpAsState(
+                            targetValue = if (isHero) 10.dp else 0.dp,
+                            animationSpec = motion.defaultSpatialSpec(),
+                            label = "Hero gap",
+                        )
+                        val group = connectedGroup(index, items.size, heroIndex)
                         ConnectedRow(
-                            index = index,
-                            count = items.size,
+                            index = index - group.first,
+                            count = group.count(),
                             selecting = selecting,
                             selected = timer.id in selectedIds,
                             onClick = { onClick(timer.id) },
                             onLongClick = { onLongClick(timer.id) },
-                            modifier = Modifier.animateContentSize(motion.defaultSpatialSpec()),
+                            modifier = Modifier.padding(
+                                top = if (index > 0) heroGap.coerceAtLeast(0.dp) else 0.dp,
+                                bottom = if (index < items.lastIndex) heroGap.coerceAtLeast(0.dp) else 0.dp,
+                            ),
                             dragging = isDragging,
+                            animateHeight = true,
                             minHeight = 96.dp,
-                            containerColor = with(MaterialTheme.colorScheme) {
-                                when {
-                                    timer.finished -> tertiaryContainer
-                                    timer.running -> primaryContainer
-                                    timer.paused -> secondaryContainer
-                                    else -> surfaceContainer
-                                }
-                            },
+                            containerColor = containerColor(timer),
                         ) {
-                            val readout = TimerReadout({ time(timer.id) }, { progress(timer.id) })
                             val controlsEnabled = timer.id !in pendingResetIds
-                            if (timer.id == heroId) {
+                            if (isHero) {
                                 HeroTimer(
                                     timer = timer,
-                                    readout = readout,
+                                    time = { time(timer.id) },
+                                    progress = { progress(timer.id) },
                                     compactHeight = compactHeight,
                                     controlsEnabled = controlsEnabled,
                                     onToggle = { onToggle(timer) },
@@ -178,7 +189,8 @@ internal fun TimerScreen(
                             } else {
                                 TimerContent(
                                     timer = timer,
-                                    readout = readout,
+                                    time = { time(timer.id) },
+                                    progress = { progress(timer.id) },
                                     modifier = Modifier.weight(1f),
                                     trailing = {
                                         if (selecting) {
@@ -202,12 +214,32 @@ internal fun TimerScreen(
     }
 }
 
-private class TimerReadout(val time: () -> String, val progress: () -> Float?)
+/**
+ * Rows glide only once a drag has started. At any other time a neighbour may be growing or shrinking, and a row that
+ * glides after it lags behind and covers it.
+ */
+@Composable
+private fun placementSpec(selecting: Boolean, dragging: Boolean): FiniteAnimationSpec<IntOffset>? {
+    var reordering by remember(selecting) { mutableStateOf(false) }
+    LaunchedEffect(dragging) { if (dragging) reordering = true }
+    return MaterialTheme.motionScheme.defaultSpatialSpec<IntOffset>().takeIf { dragging || reordering }
+}
+
+@Composable
+private fun containerColor(timer: TimerListItem) = with(MaterialTheme.colorScheme) {
+    when {
+        timer.finished -> tertiaryContainer
+        timer.running -> primaryContainer
+        timer.paused -> secondaryContainer
+        else -> surfaceContainer
+    }
+}
 
 @Composable
 private fun TimerContent(
     timer: TimerListItem,
-    readout: TimerReadout,
+    time: () -> String,
+    progress: () -> Float?,
     modifier: Modifier = Modifier,
     trailing: @Composable () -> Unit,
 ) {
@@ -215,7 +247,7 @@ private fun TimerContent(
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f).padding(end = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 TimerTime(
-                    time = readout.time,
+                    time = time,
                     style = MaterialTheme.typography.displayMedium
                         .numerals(52.sp, if (timer.active) FontWeight.Medium else FontWeight.Normal),
                 )
@@ -223,14 +255,15 @@ private fun TimerContent(
             }
             trailing()
         }
-        if (timer.running || timer.paused) TimerProgress(readout.progress, timer.running)
+        if (timer.running || timer.paused) TimerProgress(progress, timer.running)
     }
 }
 
 @Composable
 private fun HeroTimer(
     timer: TimerListItem,
-    readout: TimerReadout,
+    time: () -> String,
+    progress: () -> Float?,
     compactHeight: Boolean,
     controlsEnabled: Boolean,
     onToggle: () -> Unit,
@@ -243,10 +276,10 @@ private fun HeroTimer(
     ) {
         TimerLabel(timer)
         TimerTime(
-            time = readout.time,
+            time = time,
             style = MaterialTheme.typography.displayLarge.numerals(if (compactHeight) 88.sp else 128.sp),
         )
-        if (!timer.finished) TimerProgress(readout.progress, timer.running)
+        if (!timer.finished) TimerProgress(progress, timer.running)
         PlaybackControls(
             running = timer.running,
             paused = timer.paused,
@@ -278,7 +311,9 @@ private fun toggleColor(timer: TimerListItem) = with(MaterialTheme.colorScheme) 
 
 @Composable
 private fun TimerTime(time: () -> String, style: TextStyle) {
-    TimeText(time(), style)
+    // All timers may share one source of ticks; only a new text recomposes.
+    val text by remember(time) { derivedStateOf(time) }
+    TimeText(text, style)
 }
 
 @Composable
@@ -288,7 +323,7 @@ private fun TimerLabel(timer: TimerListItem) {
     if (text.isEmpty()) return
     Text(
         text = text,
-        color = if (timer.active) LocalContentColor.current else MaterialTheme.colorScheme.onSurfaceVariant,
+        color = if (timer.active) LocalContentColor.current else supportingContentColor(),
         style = MaterialTheme.typography.bodyLarge,
         maxLines = 2,
         overflow = TextOverflow.Ellipsis,
@@ -335,8 +370,9 @@ private fun TimerProgress(progress: () -> Float?, running: Boolean) {
         animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
         label = "Timer wave amplitude",
     )
+    val fraction by remember(progress) { derivedStateOf { progress() ?: 0f } }
     LinearWavyProgressIndicator(
-        progress = { progress() ?: 0f },
+        progress = { fraction },
         modifier = Modifier.fillMaxWidth().height(12.dp).clearAndSetSemantics { hideFromAccessibility() },
         color = color,
         trackColor = color.copy(alpha = 0.24f),

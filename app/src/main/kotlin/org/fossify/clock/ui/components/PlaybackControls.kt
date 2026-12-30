@@ -109,7 +109,7 @@ internal fun SideActionButton(
 
 /** An action next to the play button; it takes no space while not [visible]. */
 @Immutable
-internal class SideAction(
+internal data class SideAction(
     val icon: Int,
     val description: String,
     val visible: Boolean = true,

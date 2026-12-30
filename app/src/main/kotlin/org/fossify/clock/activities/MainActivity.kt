@@ -9,6 +9,10 @@ import android.graphics.drawable.LayerDrawable
 import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.compose.setContent
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,11 +20,11 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.only
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.rememberScrollState
@@ -38,6 +42,7 @@ import androidx.compose.material3.ShortNavigationBarItem
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -48,6 +53,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.FragmentManager
@@ -83,6 +89,9 @@ import org.fossify.clock.helpers.TAB_TIMER_INDEX
 import org.fossify.clock.helpers.TIMER_ID
 import org.fossify.clock.helpers.TOGGLE_STOPWATCH
 import org.fossify.clock.ui.components.ClockTopBar
+import org.fossify.clock.ui.components.ListSelection
+import org.fossify.clock.ui.components.LocalListSelection
+import org.fossify.clock.ui.components.SelectionBar
 import org.fossify.clock.ui.components.scaleToFit
 import org.fossify.clock.ui.theme.ClockTheme
 import org.fossify.commons.extensions.appLaunched
@@ -213,6 +222,7 @@ class MainActivity : SimpleActivity() {
         val configuration = LocalConfiguration.current
         val useRail = configuration.screenWidthDp >= 600 ||
             configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+        val selections = remember { List(TABS_COUNT) { mutableStateOf<ListSelection?>(null) } }
         val selectTab: (Int) -> Unit = { page ->
             if (page != pagerState.currentPage || pagerState.isScrollInProgress) {
                 scope.launch { pagerState.animateScrollToPage(page) }
@@ -224,9 +234,18 @@ class MainActivity : SimpleActivity() {
                 Column(
                     modifier = Modifier
                         .weight(1f)
-                        .then(if (useRail) Modifier.navigationBarsPadding() else Modifier),
+                        .then(
+                            // The host is already padded for a navigation bar on the side.
+                            if (useRail) {
+                                Modifier.windowInsetsPadding(
+                                    WindowInsets.navigationBars.only(WindowInsetsSides.Bottom),
+                                )
+                            } else {
+                                Modifier
+                            },
+                        ),
                 ) {
-                    Box(Modifier.padding(horizontal = if (useRail) 8.dp else 0.dp)) { MainHeader() }
+                    MainHeader(selections[pagerState.targetPage].value, horizontalPadding = if (useRail) 8.dp else 0.dp)
                     HorizontalPager(
                         state = pagerState,
                         modifier = Modifier.weight(1f),
@@ -236,15 +255,17 @@ class MainActivity : SimpleActivity() {
                     ) { page ->
                         val maxLifecycle = if (page == selectedTab) Lifecycle.State.RESUMED else Lifecycle.State.STARTED
                         val modifier = Modifier.fillMaxSize()
-                        when (page) {
-                            TAB_CLOCK_INDEX -> AndroidFragment<ClockFragment>(modifier, maxLifecycle = maxLifecycle)
-                            TAB_ALARM_INDEX -> AndroidFragment<AlarmFragment>(modifier, maxLifecycle = maxLifecycle)
-                            TAB_STOPWATCH_INDEX -> AndroidFragment<StopwatchFragment>(
-                                modifier, maxLifecycle = maxLifecycle, onUpdate = { deliverTabRequest() },
-                            )
-                            TAB_TIMER_INDEX -> AndroidFragment<TimerFragment>(
-                                modifier, maxLifecycle = maxLifecycle, onUpdate = { deliverTabRequest() },
-                            )
+                        CompositionLocalProvider(LocalListSelection provides selections[page]) {
+                            when (page) {
+                                TAB_CLOCK_INDEX -> AndroidFragment<ClockFragment>(modifier, maxLifecycle = maxLifecycle)
+                                TAB_ALARM_INDEX -> AndroidFragment<AlarmFragment>(modifier, maxLifecycle = maxLifecycle)
+                                TAB_STOPWATCH_INDEX -> AndroidFragment<StopwatchFragment>(
+                                    modifier, maxLifecycle = maxLifecycle, onUpdate = { deliverTabRequest() },
+                                )
+                                TAB_TIMER_INDEX -> AndroidFragment<TimerFragment>(
+                                    modifier, maxLifecycle = maxLifecycle, onUpdate = { deliverTabRequest() },
+                                )
+                            }
                         }
                     }
                     if (!useRail) MainNavigationBar(selectTab)
@@ -254,22 +275,37 @@ class MainActivity : SimpleActivity() {
     }
 
     @Composable
-    private fun MainHeader() {
-        val tab = MainTab.entries[pagerState.targetPage]
-        ClockTopBar(
-            title = tab.label,
-            actions = {
-                if (tab == MainTab.ALARM || tab == MainTab.TIMER) {
-                    IconButton(onClick = ::showSortDialog) {
-                        Icon(
-                            painter = painterResource(org.fossify.commons.R.drawable.ic_sort_vector),
-                            contentDescription = stringResource(org.fossify.commons.R.string.sort_by),
-                        )
-                    }
-                }
-                MainOverflowMenu()
+    private fun MainHeader(selection: ListSelection?, horizontalPadding: Dp) {
+        val motion = MaterialTheme.motionScheme
+        AnimatedContent(
+            targetState = selection,
+            transitionSpec = {
+                fadeIn(motion.fastEffectsSpec()) togetherWith fadeOut(motion.fastEffectsSpec())
             },
-        )
+            contentKey = { it != null },
+            label = "Header",
+        ) { current ->
+            if (current != null) {
+                SelectionBar(current, horizontalPadding)
+            } else {
+                val tab = MainTab.entries[pagerState.targetPage]
+                ClockTopBar(
+                    title = tab.label,
+                    horizontalPadding = horizontalPadding,
+                    actions = {
+                        if (tab == MainTab.ALARM || tab == MainTab.TIMER) {
+                            IconButton(onClick = ::showSortDialog) {
+                                Icon(
+                                    painter = painterResource(org.fossify.commons.R.drawable.ic_sort_vector),
+                                    contentDescription = stringResource(org.fossify.commons.R.string.sort_by),
+                                )
+                            }
+                        }
+                        MainOverflowMenu()
+                    },
+                )
+            }
+        }
     }
 
     @Composable
