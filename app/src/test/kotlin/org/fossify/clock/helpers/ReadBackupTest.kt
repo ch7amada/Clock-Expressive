@@ -47,7 +47,9 @@ class ReadBackupTest {
 
     @Test
     fun `unknown keys are ignored`() {
-        val json = """{"version":9,"alarms":[${alarm(extra = ""","volume":3""")}],"timers":[${timer(extra = ""","x":{}""")}],"clocks":[]}"""
+        val alarm = alarm(extra = ""","volume":3""")
+        val timer = timer(extra = ""","x":{}""")
+        val json = """{"version":9,"alarms":[$alarm],"timers":[$timer],"clocks":[]}"""
         assertEquals(1, read(json).alarms.size)
         assertEquals(1, read(json).timers.size)
     }
