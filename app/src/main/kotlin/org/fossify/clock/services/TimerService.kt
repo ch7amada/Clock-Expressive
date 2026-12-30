@@ -12,6 +12,7 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.os.SystemClock
+import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
@@ -81,7 +82,7 @@ class TimerService : Service() {
             startForeground(TIMER_RUNNING_NOTIFICATION_ID, notification)
         } catch (e: IllegalStateException) {
             // Android 12+ may refuse this in the background. The timers end on time without it.
-            e.printStackTrace()
+            Log.w("TimerService", "Not allowed in the foreground", e)
             notificationManager.notify(TIMER_RUNNING_NOTIFICATION_ID, notification)
         }
     }
@@ -163,7 +164,7 @@ fun startTimerService(context: Context) {
             ContextCompat.startForegroundService(context, Intent(context, TimerService::class.java))
         } catch (e: IllegalStateException) {
             // The system refuses the service. The notification counts by itself and the timers end on time without it.
-            e.printStackTrace()
+            Log.w("TimerService", "Start refused", e)
             showRunningTimersWithoutService(context)
         }
     }

@@ -64,7 +64,9 @@ class TimerHelper(val context: Context) {
     fun resetTimer(id: Int) = changeState(id) { _, _ -> TimerState.Idle }
 
     /** Only ends the reminder. The timer may have been started again since the notification was shown. */
-    fun dismissTimer(id: Int) = changeState(id) { state, _ -> if (state is TimerState.Finished) TimerState.Idle else state }
+    fun dismissTimer(id: Int) = changeState(id) { state, _ ->
+        if (state is TimerState.Finished) TimerState.Idle else state
+    }
 
     fun deleteTimer(id: Int) = inBackground {
         synchronized(lock) {

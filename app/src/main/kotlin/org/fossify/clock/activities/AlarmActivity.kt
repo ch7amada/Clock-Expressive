@@ -43,6 +43,7 @@ internal fun Context.openRingingAlarm() {
 }
 
 /** Shows the alarm [AlarmService] is ringing for, then the next one, and closes when none is left. */
+@Suppress("TooManyFunctions")
 class AlarmActivity : SimpleActivity() {
     private var alarm by mutableStateOf<Alarm?>(null)
     private var time by mutableStateOf("")

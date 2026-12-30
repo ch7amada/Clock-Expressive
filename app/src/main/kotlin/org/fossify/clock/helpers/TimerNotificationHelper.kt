@@ -9,6 +9,7 @@ import android.media.MediaPlayer
 import android.media.RingtoneManager
 import android.net.Uri
 import android.provider.Settings
+import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.net.toUri
 import org.fossify.clock.R
@@ -109,7 +110,7 @@ internal class TimerNotificationHelper(private val context: Context) {
                 return createChannel(timer, sound)
             } catch (e: SecurityException) {
                 // The system checks whether this app may share the sound.
-                e.printStackTrace()
+                Log.w("TimerNotificationHelper", "Sound cannot be shared", e)
             }
         }
         return createChannel(timer.copy(vibrate = true), null)
@@ -149,6 +150,8 @@ internal class TimerNotificationHelper(private val context: Context) {
             )
     }
 
+    // The player throws many kinds of exceptions, and whatever is wrong, the timer needs another sound.
+    @Suppress("TooGenericExceptionCaught")
     private fun isPlayable(sound: Uri): Boolean {
         val player = MediaPlayer()
         return try {
@@ -156,7 +159,7 @@ internal class TimerNotificationHelper(private val context: Context) {
             player.prepare()
             true
         } catch (e: Exception) {
-            e.printStackTrace()
+            Log.w("TimerNotificationHelper", "Sound cannot be played", e)
             false
         } finally {
             player.release()

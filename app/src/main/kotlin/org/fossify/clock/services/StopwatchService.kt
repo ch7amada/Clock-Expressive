@@ -10,6 +10,7 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.os.SystemClock
+import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
@@ -44,7 +45,7 @@ class StopwatchService : Service() {
             startForeground(STOPWATCH_RUNNING_NOTIFICATION_ID, getNotification())
         } catch (e: IllegalStateException) {
             // Android 12+ may refuse this in the background. The stopwatch only keeps the moment it was started at.
-            e.printStackTrace()
+            Log.w("StopwatchService", "Not allowed in the foreground", e)
             stopSelf(startId)
             return START_NOT_STICKY
         }
@@ -121,7 +122,7 @@ fun startStopwatchService(context: Context) {
             )
         } catch (e: IllegalStateException) {
             // The system refuses the service, for example because the user restricted the app in the background.
-            e.printStackTrace()
+            Log.w("StopwatchService", "Start refused", e)
         }
     }
 }

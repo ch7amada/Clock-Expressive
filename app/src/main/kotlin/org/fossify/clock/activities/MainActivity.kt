@@ -146,8 +146,8 @@ class MainActivity : SimpleActivity() {
             preserveOverrides = true,
         ) { summary ->
             // The question would cover the ringing screen. It can wait for the next start.
-            val isRinging = AlarmService.ringing.value.active != null
-            if (!isFinishing && !isDestroyed && summary.hasEnabledAlarms && !isRinging) {
+            if (AlarmService.ringing.value.active != null) return@rescheduleEnabledAlarmsAsync
+            if (!isFinishing && !isDestroyed && summary.hasEnabledAlarms) {
                 handleFullScreenNotificationsPermission { granted ->
                     if (!granted) {
                         toast(org.fossify.commons.R.string.notifications_disabled)
