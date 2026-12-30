@@ -19,13 +19,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -40,6 +37,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import com.google.gson.Gson
@@ -216,6 +214,7 @@ private fun ReminderSoundContent(
                             first = customSounds.isEmpty(),
                             last = true,
                             outerCorner = DialogRowOuterCorner,
+                            innerCorner = DialogRowInnerCorner,
                         ),
                         color = colors.surfaceContainerLow,
                         contentColor = colors.primary,
@@ -262,22 +261,29 @@ private fun ReminderSoundContent(
     }
 
     pendingRemoval?.let { option ->
-        AlertDialog(
-            onDismissRequest = { pendingRemoval = null },
-            title = { Text(removeLabel) },
-            text = { Text(option.sound.title) },
-            dismissButton = {
-                TextButton(onClick = { pendingRemoval = null }) { Text(stringResource(CommonsR.string.cancel)) }
-            },
-            confirmButton = {
-                Button(onClick = {
-                    pendingRemoval = null
-                    onRemove(option)
-                }) {
-                    Text(removeLabel)
+        Dialog(onDismissRequest = { pendingRemoval = null }) {
+            DialogSurface(paneTitleText = removeLabel) {
+                Column(
+                    modifier = Modifier.padding(24.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                ) {
+                    DialogTitle(title = removeLabel)
+                    Text(
+                        text = option.sound.title,
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    DialogActionRow(
+                        confirmLabel = removeLabel,
+                        onConfirm = {
+                            pendingRemoval = null
+                            onRemove(option)
+                        },
+                        onCancel = { pendingRemoval = null },
+                    )
                 }
-            },
-        )
+            }
+        }
     }
 }
 
@@ -288,7 +294,7 @@ private fun SoundSectionHeading(title: String, modifier: Modifier = Modifier) {
         style = MaterialTheme.typography.titleSmall,
         color = MaterialTheme.colorScheme.primary,
         modifier = modifier
-            .padding(horizontal = 8.dp, vertical = 4.dp)
+            .padding(horizontal = 16.dp, vertical = 4.dp)
             .semantics { heading() },
     )
 }

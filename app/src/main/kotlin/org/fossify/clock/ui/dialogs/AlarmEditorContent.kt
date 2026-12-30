@@ -64,11 +64,12 @@ internal fun AlarmEditorContent(
 ) {
     val focus = LocalFocusManager.current
     val narrow = LocalConfiguration.current.screenWidthDp < 360
-    val margin = if (narrow) 8.dp else 16.dp
-    val padding = if (narrow) 16.dp else 20.dp
+    val margin = if (narrow) 8.dp else 12.dp
+    val padding = 16.dp
     val dayNames = stringArrayResource(CommonsR.array.week_days)
     val dayShortNames = stringArrayResource(CommonsR.array.week_days_short)
     val selectTime = stringResource(MaterialR.string.material_timepicker_select_time)
+    val paneTitle = stringResource(CommonsR.string.alarm)
 
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         Box(
@@ -84,7 +85,7 @@ internal fun AlarmEditorContent(
                 .padding(margin),
             contentAlignment = Alignment.Center,
         ) {
-            DialogSurface {
+            DialogSurface(paneTitleText = paneTitle) {
                 Column {
                     Column(
                         modifier = Modifier
@@ -157,11 +158,16 @@ private fun AlarmDaysSelector(
             modifier = Modifier.semantics { heading() },
         )
         BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val singleRow = maxWidth >= 344.dp && LocalDensity.current.fontScale < 1.3f
             FlowRow(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-                maxItemsInEachRow = if (maxWidth < 360.dp || LocalDensity.current.fontScale >= 1.3f) 4 else 7,
+                horizontalArrangement = if (singleRow) {
+                    Arrangement.SpaceBetween
+                } else {
+                    Arrangement.spacedBy(6.dp)
+                },
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+                maxItemsInEachRow = if (singleRow) 7 else 4,
             ) {
                 dayIndexes.forEach { dayIndex ->
                     DayTogglePill(

@@ -39,13 +39,16 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import org.fossify.clock.R
 import org.fossify.clock.helpers.ClockPalette
@@ -345,7 +348,12 @@ private fun SettingsConnectedSection(
             rows.forEachIndexed { index, row ->
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
-                    shape = connectedRowShape(first = index == 0, last = index == rows.lastIndex),
+                    shape = connectedRowShape(
+                        first = index == 0,
+                        last = index == rows.lastIndex,
+                        outerCorner = 20.dp,
+                        innerCorner = 4.dp,
+                    ),
                     color = colors.surfaceContainer,
                     contentColor = colors.onSurface,
                     content = row,
@@ -395,10 +403,13 @@ private fun SettingsAction(
             }
         }
         trailingContent?.invoke()
+        val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
         Icon(
             painter = painterResource(CommonsR.drawable.ic_chevron_right_vector),
             contentDescription = null,
-            modifier = Modifier.size(20.dp),
+            modifier = Modifier
+                .size(20.dp)
+                .graphicsLayer { if (isRtl) scaleX = -1f },
             tint = colors.onSurfaceVariant,
         )
     }

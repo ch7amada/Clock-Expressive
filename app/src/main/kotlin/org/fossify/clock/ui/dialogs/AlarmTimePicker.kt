@@ -118,7 +118,12 @@ private fun AlarmTimePicker(
     val focusManager = LocalFocusManager.current
     val colors = MaterialTheme.colorScheme
     val configuration = LocalConfiguration.current
-    val margin = if (configuration.screenWidthDp < 360) 8.dp else 16.dp
+    val compactHeight = configuration.screenHeightDp < 480
+    val margin = when {
+        compactHeight -> 6.dp
+        configuration.screenWidthDp < 360 -> 8.dp
+        else -> 16.dp
+    }
     val dialogMaxWidth = if (configuration.screenWidthDp > configuration.screenHeightDp) 648.dp else 400.dp
     val title = stringResource(MaterialR.string.material_timepicker_select_time)
 
@@ -140,13 +145,14 @@ private fun AlarmTimePicker(
                 BoxWithConstraints {
                     val availableWidth = this.maxWidth
                     val horizontalPadding = if (availableWidth < 336.dp) 12.dp else 20.dp
+                    val verticalPadding = if (compactHeight) 10.dp else 16.dp
                     val layout = if (availableWidth >= 628.dp) {
                         TimePickerLayoutType.Horizontal
                     } else {
                         TimePickerLayoutType.Vertical
                     }
 
-                    Column(Modifier.padding(horizontal = horizontalPadding, vertical = 16.dp)) {
+                    Column(Modifier.padding(horizontal = horizontalPadding, vertical = verticalPadding)) {
                         Column(
                             modifier = Modifier
                                 .weight(1f, fill = false)
@@ -158,7 +164,7 @@ private fun AlarmTimePicker(
                                 title = title,
                                 modifier = Modifier
                                     .align(Alignment.Start)
-                                    .padding(bottom = 12.dp),
+                                    .padding(bottom = if (compactHeight) 4.dp else 12.dp),
                             )
                             if (useKeyboard) {
                                 TimeInput(state = state)
@@ -182,7 +188,7 @@ private fun AlarmTimePicker(
                             onConfirm = onConfirm,
                             onCancel = onCancel,
                             confirmEnabled = state.isInputValid,
-                            modifier = Modifier.padding(top = 8.dp),
+                            modifier = Modifier.padding(top = if (compactHeight) 4.dp else 8.dp),
                             leadingContent = {
                                 IconButton(onClick = {
                                     focusManager.clearFocus()

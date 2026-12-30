@@ -35,12 +35,15 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import org.fossify.clock.BuildConfig
 import org.fossify.clock.R
@@ -265,7 +268,7 @@ private fun AboutLinkRow(link: AboutLink, first: Boolean, last: Boolean) {
     val colors = MaterialTheme.colorScheme
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = connectedRowShape(first = first, last = last),
+        shape = connectedRowShape(first = first, last = last, outerCorner = 20.dp, innerCorner = 4.dp),
         color = colors.surfaceContainer,
         contentColor = colors.onSurface,
     ) {
@@ -289,10 +292,13 @@ private fun AboutLinkRow(link: AboutLink, first: Boolean, last: Boolean) {
                 modifier = Modifier.weight(1f),
                 style = MaterialTheme.typography.titleMedium,
             )
+            val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
             Icon(
                 painter = painterResource(CommonsR.drawable.ic_chevron_right_vector),
                 contentDescription = null,
-                modifier = Modifier.size(20.dp),
+                modifier = Modifier
+                    .size(20.dp)
+                    .graphicsLayer { if (isRtl) scaleX = -1f },
                 tint = colors.onSurfaceVariant,
             )
         }

@@ -41,9 +41,10 @@ internal fun TimerEditorContent(
 ) {
     val focus = LocalFocusManager.current
     val narrow = LocalConfiguration.current.screenWidthDp < 360
-    val margin = if (narrow) 8.dp else 16.dp
-    val padding = if (narrow) 16.dp else 20.dp
+    val margin = if (narrow) 8.dp else 12.dp
+    val padding = 16.dp
     val durationLabel = stringResource(CommonsR.string.duration)
+    val paneTitle = stringResource(R.string.timer)
 
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         Box(
@@ -59,7 +60,7 @@ internal fun TimerEditorContent(
                 .padding(margin),
             contentAlignment = Alignment.Center,
         ) {
-            DialogSurface {
+            DialogSurface(paneTitleText = paneTitle) {
                 Column {
                     Column(
                         modifier = Modifier

@@ -137,6 +137,7 @@ private fun TimeZonePicker(
                         checked = selected,
                         first = index == 0,
                         last = index == results.lastIndex,
+                        tabularLabel = true,
                         onCheckedChange = { checked ->
                             selectedIds = if (checked) selectedIds + id else selectedIds - id
                         },
