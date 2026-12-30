@@ -6,15 +6,17 @@ import android.content.Context
 import android.content.Intent
 import org.fossify.clock.extensions.alarmController
 import org.fossify.clock.extensions.goAsync
+import org.fossify.clock.extensions.timerHelper
 
 /**
- * Receiver responsible for rescheduling alarms in background.
+ * Receiver responsible for rescheduling alarms and timers in background.
  */
 class RescheduleAlarmsReceiver : BroadcastReceiver() {
 
     @SuppressLint("UnsafeProtectedBroadcastReceiver")
     override fun onReceive(context: Context, intent: Intent) {
         goAsync {
+            context.timerHelper.reconcile()
             context.alarmController.rescheduleEnabledAlarms()
         }
     }
