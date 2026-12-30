@@ -9,6 +9,7 @@ import java.util.concurrent.CopyOnWriteArraySet
  * often as needed, so a running stopwatch does no work by itself.
  */
 object Stopwatch {
+    internal var now: () -> Long = SystemClock::elapsedRealtime // replaced in tests
     private var startTime = 0L
     private var accumulatedTime = 0L
     private var lapStartTime = 0L
@@ -76,7 +77,6 @@ object Stopwatch {
         stateListeners.remove(listener)
     }
 
-    private fun now() = SystemClock.elapsedRealtime()
 
     enum class State {
         RUNNING,
