@@ -184,6 +184,7 @@ private fun TimerDurationPicker(initialSeconds: Int, onCancel: () -> Unit, onCon
                             state = fields[index],
                             modifier = Modifier.fillMaxWidth(),
                             label = { Text(stringResource(unit.label)) },
+                            supportingText = { Text("${formatter.format(0)}–${formatter.format(unit.maximum)}") },
                             isError = fieldValues[index]?.let { it !in 0..unit.maximum } == true,
                             shape = MaterialTheme.shapes.medium,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
