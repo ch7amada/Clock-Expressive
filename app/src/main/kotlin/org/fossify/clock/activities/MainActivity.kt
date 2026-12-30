@@ -12,12 +12,8 @@ import android.view.ViewTreeObserver
 import android.view.WindowManager
 import androidx.activity.compose.setContent
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -57,7 +53,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -65,7 +60,6 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.util.lerp
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.FragmentManager
 import androidx.fragment.app.commitNow
@@ -265,12 +259,11 @@ class MainActivity : SimpleActivity() {
         val useRail = configuration.screenWidthDp >= 600 ||
             configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
         val selections = remember { List(TABS_COUNT) { mutableStateOf<ListSelection?>(null) } }
-        val motion = MaterialTheme.motionScheme
         val haptics = LocalHapticFeedback.current
         val selectTab: (Int) -> Unit = { page ->
             if (page != pagerState.currentPage || pagerState.isScrollInProgress) {
                 if (page != pagerState.targetPage) haptics.tap()
-                scope.launch { pagerState.animateScrollToPage(page, animationSpec = motion.slowEffectsSpec()) }
+                scope.launch { pagerState.animateScrollToPage(page) }
             }
         }
         Surface(color = MaterialTheme.colorScheme.surface) {
@@ -338,11 +331,7 @@ class MainActivity : SimpleActivity() {
                     title = tab.label,
                     horizontalPadding = horizontalPadding,
                     actions = {
-                        AnimatedVisibility(
-                            visible = tab == MainTab.ALARM || tab == MainTab.TIMER,
-                            enter = fadeIn(motion.defaultEffectsSpec()) + scaleIn(motion.fastSpatialSpec()),
-                            exit = fadeOut(motion.fastEffectsSpec()) + scaleOut(motion.fastSpatialSpec()),
-                        ) {
+                        if (tab == MainTab.ALARM || tab == MainTab.TIMER) {
                             IconButton(onClick = ::showSortDialog, shapes = IconButtonDefaults.shapes()) {
                                 Icon(
                                     painter = painterResource(org.fossify.commons.R.drawable.ic_sort_vector),
@@ -462,27 +451,7 @@ class MainActivity : SimpleActivity() {
 
     @Composable
     private fun TabIcon(tab: MainTab, selected: Boolean) {
-        val filled = animateFloatAsState(
-            targetValue = if (selected) 1f else 0f,
-            animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
-            label = "Tab icon",
-        )
-        Box {
-            Icon(
-                painter = painterResource(tab.outlineIcon),
-                contentDescription = null,
-                modifier = Modifier.graphicsLayer { alpha = 1f - filled.value },
-            )
-            Icon(
-                painter = painterResource(tab.filledIcon),
-                contentDescription = null,
-                modifier = Modifier.graphicsLayer {
-                    alpha = filled.value
-                    scaleX = lerp(0.8f, 1f, filled.value)
-                    scaleY = scaleX
-                },
-            )
-        }
+        Icon(painterResource(if (selected) tab.filledIcon else tab.outlineIcon), contentDescription = null)
     }
 
     @Composable

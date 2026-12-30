@@ -27,8 +27,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 
-// Every spring in the app comes from MaterialTheme.motionScheme. Compose ends all of them while the animator duration
-// scale is 0, but only in the next frame. What would look wrong for that one frame asks ValueAnimator itself.
+// Springs come from MaterialTheme.motionScheme. Compose ends them while the animator duration scale is 0, but only in the
+// next frame. What would look wrong for that one frame asks ValueAnimator itself.
 
 /** One small piece of content replacing another in the same place. The surroundings take the new size at once. */
 internal fun MotionScheme.swap(
@@ -44,19 +44,6 @@ internal fun MotionScheme.swap(
 internal fun LazyItemScope.itemMotion(): Modifier = with(MaterialTheme.motionScheme) {
     if (!ValueAnimator.areAnimatorsEnabled()) return Modifier
     Modifier.animateItem(defaultEffectsSpec(), defaultSpatialSpec(), fastEffectsSpec())
-}
-
-/** Appears once by growing slightly. The content is readable and usable from the first frame. */
-@Composable
-internal fun Modifier.springIn(): Modifier {
-    if (!ValueAnimator.areAnimatorsEnabled()) return this
-    val spec = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
-    val scale = remember { Animatable(0.9f) }
-    LaunchedEffect(Unit) { scale.animateTo(1f, spec) }
-    return graphicsLayer {
-        scaleX = scale.value
-        scaleY = scale.value
-    }
 }
 
 /** A single bounce at the moment [active] turns true, but not when it already was on arrival. */

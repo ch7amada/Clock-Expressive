@@ -132,7 +132,7 @@ internal fun LazyListLayoutInfo.addButtonCovers(index: Int, controlsWidth: Dp, d
 @Composable
 internal fun EmptyList(icon: Int, text: String, modifier: Modifier = Modifier) {
     Column(
-        modifier = modifier.springIn().padding(horizontal = 32.dp),
+        modifier = modifier.padding(horizontal = 32.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
