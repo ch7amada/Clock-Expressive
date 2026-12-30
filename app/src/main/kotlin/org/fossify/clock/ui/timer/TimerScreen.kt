@@ -51,8 +51,10 @@ import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -71,6 +73,7 @@ import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -91,18 +94,22 @@ import org.fossify.commons.R as CommonsR
 @Immutable
 internal data class TimerListItem(
     val id: Int,
-    val time: String,
     val label: String,
     val running: Boolean,
     val paused: Boolean,
     val finished: Boolean,
     val canReset: Boolean,
-    val progress: Float?,
 )
 
+/**
+ * [timers] stays the same while timers run. [timeText] and [progress] take the id of a timer and change with every
+ * tick, so they are only read where they are shown.
+ */
 @Composable
 internal fun TimerScreen(
     timers: List<TimerListItem>?,
+    timeText: (Int) -> String,
+    progress: (Int) -> Float,
     pendingResetIds: Set<Int>,
     selectedIds: Set<Int>,
     timerIdToScrollTo: Int?,
@@ -200,6 +207,8 @@ internal fun TimerScreen(
                             ) { isDragging ->
                                 TimerRow(
                                     timer = timer,
+                                    timeText = timeText,
+                                    progress = progress,
                                     modifier = cardBounce.modifier(timer.running, index, columns),
                                     compactLandscape = compactLandscape,
                                     selected = timer.id in selectedIds,
@@ -282,6 +291,8 @@ internal fun TimerScreen(
 @Composable
 private fun TimerRow(
     timer: TimerListItem,
+    timeText: (Int) -> String,
+    progress: (Int) -> Float,
     modifier: Modifier,
     compactLandscape: Boolean,
     selected: Boolean,
@@ -389,13 +400,9 @@ private fun TimerRow(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            Text(
-                text = timer.time,
-                maxLines = 1,
-                autoSize = TextAutoSize.StepBased(
-                    minFontSize = 20.sp,
-                    maxFontSize = if (compactLandscape) 46.sp else 64.sp,
-                ),
+            TimerTime(
+                text = { timeText(timer.id) },
+                maxFontSize = if (compactLandscape) 46.sp else 64.sp,
                 style = MaterialTheme.typography.displayLargeEmphasized.copy(
                     fontFamily = ClockCondensedFamily,
                     fontFeatureSettings = "tnum",
@@ -408,7 +415,7 @@ private fun TimerRow(
                 Text(stringResource(R.string.timer_finished), style = MaterialTheme.typography.labelLarge)
             } else {
                 Box(Modifier.fillMaxWidth().padding(horizontal = 4.dp).height(20.dp)) {
-                    timer.progress?.let { TimerProgress(it, timer.running) }
+                    if (active) TimerProgress({ progress(timer.id) }, timer.running)
                 }
             }
             Row(
@@ -452,7 +459,20 @@ private fun TimerRow(
 }
 
 @Composable
-private fun TimerProgress(progress: Float, running: Boolean) {
+private fun TimerTime(text: () -> String, maxFontSize: TextUnit, style: TextStyle) {
+    val currentText by rememberUpdatedState(text)
+    // Other timers tick at other moments, which must not recompose this one.
+    val time by remember { derivedStateOf { currentText() } }
+    Text(
+        text = time,
+        maxLines = 1,
+        autoSize = TextAutoSize.StepBased(minFontSize = 20.sp, maxFontSize = maxFontSize),
+        style = style,
+    )
+}
+
+@Composable
+private fun TimerProgress(progress: () -> Float, running: Boolean) {
     val color = LocalContentColor.current
     val stroke = with(LocalDensity.current) { Stroke(5.dp.toPx(), cap = StrokeCap.Round) }
     val waveAmplitude by animateFloatAsState(
@@ -461,7 +481,7 @@ private fun TimerProgress(progress: Float, running: Boolean) {
         label = "Timer wave amplitude",
     )
     LinearWavyProgressIndicator(
-        progress = { progress },
+        progress = progress,
         modifier = Modifier.fillMaxSize().clearAndSetSemantics { hideFromAccessibility() },
         color = color,
         trackColor = color.copy(alpha = 0.28f),

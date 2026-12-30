@@ -43,6 +43,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -87,14 +88,15 @@ import org.fossify.commons.R as CommonsR
 
 private const val MINUTE_MILLIS = 60_000L
 
+@Immutable
 internal data class StopwatchUiState(
     val status: Stopwatch.State = Stopwatch.State.STOPPED,
-    val totalTime: Long = 0,
-    val useLongerMSFormat: Boolean = false,
     val sorting: Int = 0,
     val laps: List<StopwatchLap> = emptyList(),
 )
 
+/** The row with [STOPWATCH_LIVE_LAP_ID] only marks the place of the running lap, whose times are passed separately. */
+@Immutable
 internal data class StopwatchLap(
     val id: Int,
     val number: Int,
@@ -102,9 +104,15 @@ internal data class StopwatchLap(
     val totalTime: Long,
 )
 
+/**
+ * [state] stays the same while the stopwatch runs. [totalTime] and [lapTime] change with every tick, so they are only
+ * read where they are shown.
+ */
 @Composable
 internal fun StopwatchScreen(
     state: StopwatchUiState,
+    totalTime: () -> Long,
+    lapTime: () -> Long,
     onToggle: () -> Unit,
     onReset: () -> Unit,
     onLap: () -> Unit,
@@ -135,7 +143,7 @@ internal fun StopwatchScreen(
         val sideBySide = wideLandscape && maxHeight >= 128.dp
         val compactHeight = maxHeight < (328 + 152 * LocalDensity.current.fontScale).dp
         val controls: @Composable () -> Unit = {
-            StopwatchControls(state, wideLandscape || compactHeight, onToggle, onReset, recordLap)
+            StopwatchControls(state, totalTime, wideLandscape || compactHeight, onToggle, onReset, recordLap)
         }
         val table: @Composable (Modifier) -> Unit = { modifier ->
             Column(modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -145,7 +153,7 @@ internal fun StopwatchScreen(
                     verticalArrangement = Arrangement.spacedBy(3.dp),
                     contentPadding = PaddingValues(bottom = 12.dp),
                 ) {
-                    lapRows(state.laps, changeSorting, liveLapAlpha)
+                    lapRows(state.laps, totalTime, lapTime, changeSorting, liveLapAlpha)
                 }
             }
         }
@@ -174,7 +182,7 @@ internal fun StopwatchScreen(
                     item(key = "lap_header") {
                         Box(Modifier.padding(bottom = 4.dp)) { LapHeader(state.sorting, changeSorting) }
                     }
-                    lapRows(state.laps, changeSorting, liveLapAlpha)
+                    lapRows(state.laps, totalTime, lapTime, changeSorting, liveLapAlpha)
                 }
             }
         } else {
@@ -195,6 +203,7 @@ internal fun StopwatchScreen(
 @Composable
 private fun StopwatchControls(
     state: StopwatchUiState,
+    totalTime: () -> Long,
     compactFace: Boolean,
     onToggle: () -> Unit,
     onReset: () -> Unit,
@@ -273,39 +282,18 @@ private fun StopwatchControls(
                 verticalArrangement = Arrangement.Center,
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                val formattedTime = state.totalTime.formatStopwatchTime(state.useLongerMSFormat)
-                val fractionColor = heroContentColor.copy(alpha = 0.72f)
-                val time = remember(formattedTime, fractionColor) {
-                    buildAnnotatedString {
-                        append(formattedTime)
-                        val fractionStart = formattedTime.lastIndexOf('.')
-                        if (fractionStart >= 0) {
-                            addStyle(
-                                SpanStyle(
-                                    fontSize = 0.52.em,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = fractionColor,
-                                ),
-                                fractionStart,
-                                formattedTime.length,
-                            )
-                        }
-                    }
-                }
-                Text(
-                    text = time,
-                    maxLines = 1,
-                    textAlign = TextAlign.Center,
+                StopwatchTime(
+                    time = totalTime,
+                    showMillis = state.status == Stopwatch.State.PAUSED,
+                    fractionColor = heroContentColor.copy(alpha = 0.72f),
                     style = style,
-                    autoSize = TextAutoSize.StepBased(minFontSize = 14.sp, maxFontSize = style.fontSize),
                 )
                 if (!compactFace) {
                     Box(Modifier.height(28.dp), contentAlignment = Alignment.BottomCenter) {
                         if (!stopped) {
-                            val minuteProgress = Math.floorMod(state.totalTime, MINUTE_MILLIS).toFloat() / MINUTE_MILLIS
                             val stroke = with(LocalDensity.current) { Stroke(4.5.dp.toPx(), cap = StrokeCap.Round) }
                             LinearWavyProgressIndicator(
-                                progress = { minuteProgress },
+                                progress = { (totalTime() % MINUTE_MILLIS).toFloat() / MINUTE_MILLIS },
                                 modifier = Modifier
                                     .fillMaxWidth(0.72f)
                                     .height(14.dp)
@@ -399,6 +387,35 @@ private fun StopwatchControls(
 }
 
 @Composable
+private fun StopwatchTime(time: () -> Long, showMillis: Boolean, fractionColor: Color, style: TextStyle) {
+    val formattedTime = time().formatStopwatchTime(showMillis)
+    val text = remember(formattedTime, fractionColor) {
+        buildAnnotatedString {
+            append(formattedTime)
+            val fractionStart = formattedTime.lastIndexOf('.')
+            if (fractionStart >= 0) {
+                addStyle(
+                    SpanStyle(
+                        fontSize = 0.52.em,
+                        fontWeight = FontWeight.SemiBold,
+                        color = fractionColor,
+                    ),
+                    fractionStart,
+                    formattedTime.length,
+                )
+            }
+        }
+    }
+    Text(
+        text = text,
+        maxLines = 1,
+        textAlign = TextAlign.Center,
+        style = style,
+        autoSize = TextAutoSize.StepBased(minFontSize = 14.sp, maxFontSize = style.fontSize),
+    )
+}
+
+@Composable
 private fun TonalAction(
     label: String,
     onClick: () -> Unit,
@@ -480,18 +497,27 @@ private fun RowScope.SortHeader(
     }
 }
 
-private fun LazyListScope.lapRows(laps: List<StopwatchLap>, onSort: (Int) -> Unit, liveLapAlpha: State<Float>) {
+private fun LazyListScope.lapRows(
+    laps: List<StopwatchLap>,
+    totalTime: () -> Long,
+    lapTime: () -> Long,
+    onSort: (Int) -> Unit,
+    liveLapAlpha: State<Float>,
+) {
     val nonLiveIndices = laps.indices.filter { laps[it].id != STOPWATCH_LIVE_LAP_ID }
     val firstCompleted = nonLiveIndices.firstOrNull()
     val lastCompleted = nonLiveIndices.lastOrNull()
     itemsIndexed(laps, key = { _, lap -> lap.id }) { index, lap ->
-        val modifier = if (lap.id == STOPWATCH_LIVE_LAP_ID) {
+        val live = lap.id == STOPWATCH_LIVE_LAP_ID
+        val modifier = if (live) {
             Modifier.graphicsLayer { alpha = liveLapAlpha.value }
         } else {
             Modifier
         }
         LapRow(
             lap = lap,
+            lapTime = if (live) lapTime else { -> lap.lapTime },
+            totalTime = if (live) totalTime else { -> lap.totalTime },
             first = index == firstCompleted,
             last = index == lastCompleted,
             onSort = onSort,
@@ -503,6 +529,8 @@ private fun LazyListScope.lapRows(laps: List<StopwatchLap>, onSort: (Int) -> Uni
 @Composable
 private fun LapRow(
     lap: StopwatchLap,
+    lapTime: () -> Long,
+    totalTime: () -> Long,
     first: Boolean,
     last: Boolean,
     onSort: (Int) -> Unit,
@@ -532,7 +560,7 @@ private fun LapRow(
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             LapCell(
-                value = numberFormat.format(lap.number),
+                value = { numberFormat.format(lap.number) },
                 column = SORT_BY_LAP,
                 weight = 1f,
                 style = totalStyle,
@@ -543,15 +571,15 @@ private fun LapRow(
                     .padding(horizontal = 10.dp, vertical = 3.dp),
                 color = if (live) colors.tertiaryContainer else colors.onSurface,
             )
-            LapCell(lap.lapTime.formatStopwatchTime(false), SORT_BY_LAP_TIME, 2f, lapStyle, onSort)
-            LapCell(lap.totalTime.formatStopwatchTime(false), SORT_BY_TOTAL_TIME, 2f, totalStyle, onSort)
+            LapCell({ lapTime().formatStopwatchTime(false) }, SORT_BY_LAP_TIME, 2f, lapStyle, onSort)
+            LapCell({ totalTime().formatStopwatchTime(false) }, SORT_BY_TOTAL_TIME, 2f, totalStyle, onSort)
         }
     }
 }
 
 @Composable
 private fun RowScope.LapCell(
-    value: String,
+    value: () -> String,
     column: Int,
     weight: Float,
     style: TextStyle,
@@ -568,7 +596,7 @@ private fun RowScope.LapCell(
         contentAlignment = Alignment.Center,
     ) {
         Text(
-            text = value,
+            text = value(),
             modifier = textModifier,
             color = color,
             style = style,

@@ -1,5 +1,6 @@
 package org.fossify.clock.services
 
+import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.Service
@@ -8,16 +9,16 @@ import android.content.Intent
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.os.SystemClock
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import org.fossify.clock.R
-import org.fossify.clock.extensions.getFormattedDuration
 import org.fossify.clock.extensions.getOpenStopwatchTabIntent
 import org.fossify.clock.helpers.STOPWATCH_RUNNING_NOTIFICATION_ID
 import org.fossify.clock.helpers.Stopwatch
 import org.fossify.clock.helpers.Stopwatch.State
-import org.fossify.clock.helpers.Stopwatch.UpdateListener
+import org.fossify.clock.helpers.setChronometer
 import org.fossify.commons.extensions.notificationManager
 import org.fossify.commons.extensions.showErrorToast
 import org.greenrobot.eventbus.EventBus
@@ -26,47 +27,35 @@ import org.greenrobot.eventbus.ThreadMode
 
 class StopwatchService : Service() {
     private val bus = EventBus.getDefault()
-    private lateinit var notificationBuilder: NotificationCompat.Builder
-    private var isStopping = false
+    private var lastStartId = 0
 
     override fun onCreate() {
         super.onCreate()
         bus.register(this)
-        notificationBuilder = getServiceNotificationBuilder(
-            getString(R.string.app_name),
-            getString(R.string.stopwatch)
-        )
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         super.onStartCommand(intent, flags, startId)
-        isStopping = false
-        startForeground(
-            STOPWATCH_RUNNING_NOTIFICATION_ID,
-            notificationBuilder.build()
-        )
-        Stopwatch.addUpdateListener(updateListener)
+        lastStartId = startId
+        startForeground(STOPWATCH_RUNNING_NOTIFICATION_ID, getNotification())
+        Stopwatch.addStateListener(stateListener)
         return START_NOT_STICKY
     }
 
     override fun onDestroy() {
         bus.unregister(this)
-        Stopwatch.removeUpdateListener(updateListener)
+        Stopwatch.removeStateListener(stateListener)
         super.onDestroy()
     }
 
     @Subscribe(threadMode = ThreadMode.MAIN)
     fun onMessageEvent(event: StopwatchStopService) {
-        isStopping = true
         stopForegroundService()
     }
 
-    private fun getServiceNotificationBuilder(
-        title: String,
-        contentText: String,
-    ): NotificationCompat.Builder {
+    private fun getNotification(): Notification {
         val channelId = "simple_alarm_stopwatch"
         val label = getString(R.string.stopwatch)
         val importance = NotificationManager.IMPORTANCE_DEFAULT
@@ -76,8 +65,8 @@ class StopwatchService : Service() {
         }
 
         return NotificationCompat.Builder(this, channelId)
-            .setContentTitle(title)
-            .setContentText(contentText)
+            .setContentTitle(getString(R.string.app_name))
+            .setContentText(label)
             .setSmallIcon(R.drawable.ic_stopwatch_vector)
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .setSound(null)
@@ -85,39 +74,26 @@ class StopwatchService : Service() {
             .setAutoCancel(true)
             .setContentIntent(getOpenStopwatchTabIntent())
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setChronometer(
+                context = this,
+                base = SystemClock.elapsedRealtime() - Stopwatch.totalTime,
+                countDown = false,
+                text = label,
+            )
+            .build()
     }
 
-    private fun updateNotification(totalTime: Long) {
-        val formattedDuration = totalTime.getFormattedDuration()
-        notificationBuilder.setContentTitle(formattedDuration)
-            .setContentText(getString(R.string.stopwatch))
-        notificationManager.notify(STOPWATCH_RUNNING_NOTIFICATION_ID, notificationBuilder.build())
-    }
-
-    private val updateListener = object : UpdateListener {
-        private val MIN_NOTIFICATION_UPDATE_INTERVAL = 500L
-        private var lastUpdateTime = 0L
-        override fun onUpdate(totalTime: Long, lapTime: Long, useLongerMSFormat: Boolean) {
-            if (!isStopping && shouldNotificationBeUpdated()) {
-                lastUpdateTime = System.currentTimeMillis()
-                updateNotification(totalTime)
-            }
-        }
-
-        override fun onStateChanged(state: State) {
-            if (state == State.STOPPED) {
-                stopForegroundService()
-            }
-        }
-
-        private fun shouldNotificationBeUpdated(): Boolean {
-            return (System.currentTimeMillis() - lastUpdateTime) > MIN_NOTIFICATION_UPDATE_INTERVAL
+    // The app is in the foreground whenever the stopwatch can be paused or reset.
+    private val stateListener = Stopwatch.StateListener { state ->
+        if (state != State.RUNNING) {
+            stopForegroundService()
         }
     }
 
     private fun stopForegroundService() {
-        ServiceCompat.stopForeground(this@StopwatchService, ServiceCompat.STOP_FOREGROUND_REMOVE)
-        stopSelf()
+        ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+        // Keeps the service if another start is already on its way.
+        stopSelf(lastStartId)
     }
 }
 

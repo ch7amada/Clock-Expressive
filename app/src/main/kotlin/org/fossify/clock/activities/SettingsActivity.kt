@@ -22,6 +22,7 @@ import org.fossify.clock.helpers.ExportHelper
 import org.fossify.clock.helpers.IMPORT_BACKUP_MIME_TYPES
 import org.fossify.clock.helpers.ImportHelper
 import org.fossify.clock.helpers.TimerHelper
+import org.fossify.clock.helpers.readTimerClock
 import org.fossify.clock.models.AlarmTimerBackup
 import org.fossify.clock.ui.dialogs.showReminderDurationDialog
 import org.fossify.clock.ui.settings.ClockSettingsScreen
@@ -177,7 +178,8 @@ class SettingsActivity : SimpleActivity() {
 
     private fun exportData(outputUri: Uri) {
         val alarms = dbHelper.getAlarms()
-        val timers = timerDb.getTimers()
+        val clock = readTimerClock()
+        val timers = timerDb.getTimers().map { it.copy(state = it.state.forBackup(clock)) }
         if (alarms.isEmpty() && timers.isEmpty()) {
             toast(org.fossify.commons.R.string.no_entries_for_exporting)
         } else {

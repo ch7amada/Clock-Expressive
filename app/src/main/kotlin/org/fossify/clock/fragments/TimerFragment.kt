@@ -1,21 +1,26 @@
 package org.fossify.clock.fragments
 
 import android.os.Bundle
+import android.os.SystemClock
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import androidx.activity.OnBackPressedCallback
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import org.fossify.clock.R
 import org.fossify.clock.activities.SimpleActivity
@@ -32,6 +37,7 @@ import org.fossify.clock.helpers.SORT_BY_TIMER_DURATION
 import org.fossify.clock.models.Timer
 import org.fossify.clock.models.TimerEvent
 import org.fossify.clock.models.TimerState
+import org.fossify.clock.models.millisToNextSecond
 import org.fossify.clock.ui.dialogs.showPermissionExplanation
 import org.fossify.clock.ui.theme.ClockTheme
 import org.fossify.clock.ui.timer.TimerListItem
@@ -48,7 +54,8 @@ import org.greenrobot.eventbus.ThreadMode
 import org.fossify.commons.R as CommonsR
 
 class TimerFragment : Fragment() {
-    private var timers = emptyList<Timer>()
+    private var timers by mutableStateOf(emptyList<Timer>())
+    private var now by mutableLongStateOf(SystemClock.elapsedRealtime())
     private var rows by mutableStateOf<List<TimerListItem>?>(null)
     private var selectedIds by mutableStateOf(emptySet<Int>())
     private var timerIdToScrollTo by mutableStateOf<Int?>(null)
@@ -84,6 +91,8 @@ class TimerFragment : Fragment() {
             ClockTheme {
                 TimerScreen(
                     timers = rows,
+                    timeText = ::getTimeText,
+                    progress = ::getProgress,
                     pendingResetIds = pendingResets.keys.toSet(),
                     selectedIds = selectedIds,
                     timerIdToScrollTo = timerIdToScrollTo,
@@ -112,6 +121,11 @@ class TimerFragment : Fragment() {
         super.onViewCreated(view, savedInstanceState)
         requireActivity().onBackPressedDispatcher.addCallback(viewLifecycleOwner, selectionBackCallback)
         refreshTimers()
+        viewLifecycleOwner.lifecycleScope.launch {
+            viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                snapshotFlow { timers.mapNotNull { it.state as? TimerState.Running } }.collectLatest(::tick)
+            }
+        }
 
         // The initial timer is created asynchronously on the first launch.
         if (requireContext().config.appRunCount == 1) {
@@ -194,36 +208,47 @@ class TimerFragment : Fragment() {
         }
     }
 
+    /** Moves [now] on whenever the displayed second of a running timer changes. */
+    private suspend fun tick(running: List<TimerState.Running>) {
+        while (running.isNotEmpty()) {
+            now = SystemClock.elapsedRealtime()
+            delay(running.minOf { millisToNextSecond(it.remaining(now)) })
+        }
+    }
+
+    // These are read while a row is composed or drawn, so a tick updates the text and the progress but not the row.
+    private fun getTimeText(id: Int): String {
+        val timer = timers.firstOrNull { it.id == id } ?: return ""
+        return when (val state = timer.state) {
+            is TimerState.Finished -> 0.getFormattedDuration()
+            is TimerState.Idle -> timer.seconds.getFormattedDuration()
+            is TimerState.Paused -> state.tick.getFormattedDuration()
+            is TimerState.Running -> state.remaining(now).getFormattedDuration()
+        }
+    }
+
+    private fun getProgress(id: Int): Float = when (val state = timers.firstOrNull { it.id == id }?.state) {
+        is TimerState.Running -> remainingProgress(state.remaining(now), state.duration)
+        is TimerState.Paused -> remainingProgress(state.tick, state.duration)
+        else -> 0f
+    }
+
     private fun publishTimers(timers: List<Timer>) {
         this.timers = timers
         rows = timers.map { timer ->
-            val time = when (val state = timer.state) {
-                is TimerState.Finished -> 0.getFormattedDuration()
-                is TimerState.Idle -> timer.seconds.getFormattedDuration()
-                is TimerState.Paused -> state.tick.getFormattedDuration()
-                is TimerState.Running -> state.tick.getFormattedDuration()
-            }
-            val progress = when (val state = timer.state) {
-                is TimerState.Running -> remainingProgress(state.tick, state.duration)
-                is TimerState.Paused -> remainingProgress(state.tick, state.duration)
-                is TimerState.Finished -> 0f
-                is TimerState.Idle -> null
-            }
             TimerListItem(
                 id = checkNotNull(timer.id),
-                time = time,
                 label = timer.label,
                 running = timer.state is TimerState.Running,
                 paused = timer.state is TimerState.Paused,
                 finished = timer.state is TimerState.Finished,
                 canReset = timer.state !is TimerState.Idle,
-                progress = progress,
             )
         }
     }
 
-    private fun remainingProgress(tick: Long, duration: Long): Float? =
-        if (duration > 0) (tick.toDouble() / duration).coerceIn(0.0, 1.0).toFloat() else null
+    private fun remainingProgress(tick: Long, duration: Long): Float =
+        if (duration > 0) (tick.toDouble() / duration).coerceIn(0.0, 1.0).toFloat() else 0f
 
     private fun addTimer() {
         val activity = activity as? SimpleActivity ?: return
@@ -283,7 +308,7 @@ class TimerFragment : Fragment() {
                 val event = when (state) {
                     is TimerState.Idle, is TimerState.Finished -> TimerEvent.Start(id, timer.seconds.secondsToMillis)
                     is TimerState.Paused -> TimerEvent.Start(id, state.tick)
-                    is TimerState.Running -> TimerEvent.Pause(id, state.tick)
+                    is TimerState.Running -> TimerEvent.Pause(id)
                 }
                 EventBus.getDefault().post(event)
             } else {

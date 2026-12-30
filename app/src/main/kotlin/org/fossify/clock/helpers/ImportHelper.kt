@@ -58,11 +58,8 @@ class ImportHelper(
         var insertedCount = 0
         timers.forEach { timer ->
             timerHelper.getTimers { existingTimers ->
-                timer.id = if (existingTimers.isNotEmpty()) {
-                    existingTimers.last().id?.plus(1)
-                } else {
-                    1
-                }
+                // The id of the backup may belong to another timer here, so let the database assign a new one.
+                timer.id = null
                 if (!isTimerAlreadyInserted(timer, existingTimers)) {
                     timerHelper.insertOrUpdateTimer(timer) { id ->
                         if (id != -1L) {

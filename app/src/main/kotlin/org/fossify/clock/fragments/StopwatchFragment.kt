@@ -5,17 +5,23 @@ import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.fragment.app.Fragment
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import org.fossify.clock.R
 import org.fossify.clock.activities.SimpleActivity
 import org.fossify.clock.extensions.config
 import org.fossify.clock.helpers.STOPWATCH_LIVE_LAP_ID
 import org.fossify.clock.helpers.Stopwatch
 import org.fossify.clock.models.Lap
+import org.fossify.clock.models.liveLapIndex
 import org.fossify.clock.ui.dialogs.showPermissionExplanation
 import org.fossify.clock.ui.stopwatch.StopwatchLap
 import org.fossify.clock.ui.stopwatch.StopwatchScreen
@@ -26,8 +32,13 @@ import org.fossify.commons.extensions.openNotificationSettings
 import org.fossify.commons.helpers.SORT_DESCENDING
 
 class StopwatchFragment : Fragment() {
+    // The state changes with laps and actions only. The times change with every tick and are read where they are shown.
     private var uiState by mutableStateOf(StopwatchUiState())
-    private var latestLapTime = 0L
+    private var totalTime by mutableLongStateOf(0L)
+    private var lapTime by mutableLongStateOf(0L)
+    private var sortedLaps = emptyList<Lap>()
+    private var liveLapIndex = 0
+    private var ticker: Job? = null
 
     override fun onCreateView(
         inflater: LayoutInflater,
@@ -40,6 +51,8 @@ class StopwatchFragment : Fragment() {
             ClockTheme {
                 StopwatchScreen(
                     state = uiState,
+                    totalTime = ::totalTime,
+                    lapTime = ::lapTime,
                     onToggle = ::togglePlayPause,
                     onReset = Stopwatch::reset,
                     onLap = ::recordLap,
@@ -53,7 +66,7 @@ class StopwatchFragment : Fragment() {
         super.onResume()
         val config = requireContext().config
         Lap.sorting = config.stopwatchLapsSort
-        Stopwatch.addUpdateListener(updateListener)
+        Stopwatch.addStateListener(stateListener)
 
         if (config.toggleStopwatch) {
             config.toggleStopwatch = false
@@ -62,7 +75,8 @@ class StopwatchFragment : Fragment() {
     }
 
     override fun onPause() {
-        Stopwatch.removeUpdateListener(updateListener)
+        Stopwatch.removeStateListener(stateListener)
+        ticker?.cancel()
         super.onPause()
     }
 
@@ -90,9 +104,8 @@ class StopwatchFragment : Fragment() {
     private fun recordLap() {
         if (Stopwatch.state != Stopwatch.State.RUNNING) return
         Stopwatch.lap()
-        latestLapTime = 0
-        val totalTime = Stopwatch.laps.first().totalTime
-        publishSnapshot(totalTime)
+        updateTimes()
+        publishLaps()
     }
 
     private fun changeSorting(column: Int) {
@@ -103,39 +116,56 @@ class StopwatchFragment : Fragment() {
         }
         Lap.sorting = sorting
         requireContext().config.stopwatchLapsSort = sorting
-        publishSnapshot()
+        publishLaps()
     }
 
-    private fun publishSnapshot(
-        totalTime: Long = uiState.totalTime,
-        useLongerMSFormat: Boolean = uiState.useLongerMSFormat,
-    ) {
-        val state = Stopwatch.state
-        val recordedLaps = Stopwatch.laps
-        val laps = if (state == Stopwatch.State.STOPPED || recordedLaps.isEmpty()) {
+    private fun publishLaps() {
+        sortedLaps = Stopwatch.laps.sorted()
+        liveLapIndex = findLiveLapIndex()
+        publishState()
+    }
+
+    private fun publishState() {
+        val laps = if (sortedLaps.isEmpty()) {
             emptyList()
         } else {
-            val live = Lap(STOPWATCH_LIVE_LAP_ID, latestLapTime, totalTime)
-            (recordedLaps + live).sorted().map { lap ->
-                StopwatchLap(
-                    id = lap.id,
-                    number = if (lap === live) recordedLaps.size + 1 else lap.id,
-                    lapTime = lap.lapTime,
-                    totalTime = lap.totalTime,
-                )
-            }
+            val live = StopwatchLap(STOPWATCH_LIVE_LAP_ID, number = sortedLaps.size + 1, lapTime = 0, totalTime = 0)
+            sortedLaps.mapTo(ArrayList(sortedLaps.size + 1)) { StopwatchLap(it.id, it.id, it.lapTime, it.totalTime) }
+                .apply { add(liveLapIndex, live) }
         }
-        uiState = StopwatchUiState(state, totalTime, useLongerMSFormat, Lap.sorting, laps)
+        uiState = StopwatchUiState(Stopwatch.state, Lap.sorting, laps)
     }
 
-    private val updateListener = object : Stopwatch.UpdateListener {
-        override fun onUpdate(totalTime: Long, lapTime: Long, useLongerMSFormat: Boolean) {
-            latestLapTime = lapTime
-            publishSnapshot(totalTime, useLongerMSFormat)
-        }
+    private fun findLiveLapIndex() = liveLapIndex(sortedLaps, Lap(STOPWATCH_LIVE_LAP_ID, lapTime, totalTime))
 
-        override fun onStateChanged(state: Stopwatch.State) {
-            uiState = uiState.copy(status = state)
+    private fun updateTimes() {
+        totalTime = Stopwatch.totalTime
+        lapTime = Stopwatch.lapTime
+    }
+
+    private suspend fun tick() {
+        while (true) {
+            updateTimes()
+            // The live lap moves between the others when they are sorted by lap time.
+            val index = findLiveLapIndex()
+            if (index != liveLapIndex) {
+                liveLapIndex = index
+                publishState()
+            }
+            delay(TICK_MS - totalTime % TICK_MS)
         }
+    }
+
+    private val stateListener = Stopwatch.StateListener { state ->
+        ticker?.cancel()
+        updateTimes()
+        publishLaps()
+        if (state == Stopwatch.State.RUNNING) {
+            ticker = lifecycleScope.launch { tick() }
+        }
+    }
+
+    private companion object {
+        const val TICK_MS = 100L // the last digit shown while running
     }
 }
