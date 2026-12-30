@@ -11,6 +11,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import org.fossify.clock.dialogs.ExportDataDialog
+import org.fossify.clock.extensions.alarmController
 import org.fossify.clock.extensions.config
 import org.fossify.clock.extensions.dbHelper
 import org.fossify.clock.extensions.timerDb
@@ -219,7 +220,7 @@ class SettingsActivity : SimpleActivity() {
     private fun importData(uri: Uri) {
         val result = ImportHelper(
             context = this,
-            dbHelper = dbHelper,
+            alarmController = alarmController,
             timerHelper = TimerHelper(this)
         ).importData(uri)
 

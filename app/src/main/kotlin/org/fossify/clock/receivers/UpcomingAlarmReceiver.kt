@@ -36,6 +36,7 @@ class UpcomingAlarmReceiver : BroadcastReceiver() {
 
     private fun showUpcomingAlarmNotification(context: Context, alarmId: Int) {
         val alarmString = context.getClosestEnabledAlarmStringSync()
+        if (alarmString.isEmpty()) return
         val notificationManager = context.notificationManager
         NotificationChannel(
             UPCOMING_ALARM_CHANNEL_ID,

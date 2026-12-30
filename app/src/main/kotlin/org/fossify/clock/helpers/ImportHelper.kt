@@ -12,7 +12,7 @@ import org.fossify.commons.extensions.showErrorToast
 
 class ImportHelper(
     private val context: Context,
-    private val dbHelper: DBHelper,
+    private val alarmController: AlarmController,
     private val timerHelper: TimerHelper,
 ) {
 
@@ -41,18 +41,7 @@ class ImportHelper(
         }
     }
 
-    private fun insertAlarms(alarms: List<Alarm>): Int {
-        val existingAlarms = dbHelper.getAlarms()
-        var insertedCount = 0
-        alarms.forEach { alarm ->
-            if (!isAlarmAlreadyInserted(alarm, existingAlarms)) {
-                if (dbHelper.insertAlarm(alarm) != -1) {
-                    insertedCount++
-                }
-            }
-        }
-        return insertedCount
-    }
+    private fun insertAlarms(alarms: List<Alarm>): Int = alarmController.importAlarms(alarms)
 
     private fun insertTimers(timers: List<Timer>): Int {
         var insertedCount = 0
@@ -73,23 +62,6 @@ class ImportHelper(
             }
         }
         return insertedCount
-    }
-
-    private fun isAlarmAlreadyInserted(alarm: Alarm, existingAlarms: List<Alarm>): Boolean {
-        for (existingAlarm in existingAlarms) {
-            if (alarm.timeInMinutes == existingAlarm.timeInMinutes &&
-                // One-time days are relative to the day they were saved on, so they differ between backups.
-                (alarm.days == existingAlarm.days || (!alarm.isRecurring() && !existingAlarm.isRecurring())) &&
-                alarm.vibrate == existingAlarm.vibrate &&
-                alarm.soundTitle == existingAlarm.soundTitle &&
-                alarm.soundUri == existingAlarm.soundUri &&
-                alarm.label == existingAlarm.label &&
-                alarm.oneShot == existingAlarm.oneShot
-            ) {
-                return true
-            }
-        }
-        return false
     }
 
     private fun isTimerAlreadyInserted(timer: Timer, existingTimers: List<Timer>): Boolean {

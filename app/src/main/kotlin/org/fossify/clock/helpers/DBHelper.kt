@@ -5,7 +5,7 @@ import android.content.ContentValues
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
-import org.fossify.clock.extensions.cancelAlarmClock
+import org.fossify.clock.extensions.cancelAlarmClockOnly
 import org.fossify.clock.extensions.createNewAlarm
 import org.fossify.clock.models.Alarm
 import org.fossify.commons.helpers.FRIDAY_BIT
@@ -160,7 +160,7 @@ class DBHelper private constructor(
         if (alarms.isEmpty()) return
         // A snooze can still be pending for an alarm that is already off.
         alarms.forEach {
-            context.cancelAlarmClock(it)
+            context.cancelAlarmClockOnly(it)
         }
 
         alarms.chunked(SQL_IN_CHUNK_SIZE).forEach { chunk ->

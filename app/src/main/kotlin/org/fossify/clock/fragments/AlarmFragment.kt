@@ -22,7 +22,6 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.fossify.clock.R
-import org.fossify.clock.activities.MainActivity
 import org.fossify.clock.activities.SimpleActivity
 import org.fossify.clock.dialogs.ChangeAlarmSortDialog
 import org.fossify.clock.dialogs.EditAlarmDialog
@@ -262,8 +261,6 @@ class AlarmFragment : Fragment() {
             onDismiss = { currentEditAlarmDialog = null },
         ) {
             alarm.id = it
-            setupAlarms()
-            checkAlarmState(alarm)
         }
     }
 
@@ -272,10 +269,10 @@ class AlarmFragment : Fragment() {
         val toDelete = alarms.filter { it.id in selectedIds }
         if (toDelete.isEmpty()) return
 
+        alarmLoad?.cancel()
         publishAlarms(alarms.filterNot { it.id in selectedIds })
         clearSelection()
-        activity.alarmController.deleteAlarms(toDelete, notifyUi = true)
-        (activity as? MainActivity)?.updateClockTabAlarm()
+        activity.applicationContext.alarmController.deleteAlarms(toDelete, notifyUi = true)
     }
 
     private fun moveAlarm(fromId: Int, toId: Int) {
@@ -302,76 +299,40 @@ class AlarmFragment : Fragment() {
                 updateAlarmEnabledState(id, enabled)
             }
         } else {
-            val updatedNonRecurring = if (!alarm.isRecurring()) {
-                alarm.copy().also(::updateNonRecurringAlarmDay)
-            } else {
-                null
-            }
-            if (updatedNonRecurring != null) {
-                replaceAlarm(updatedNonRecurring)
-            }
-            updateAlarmEnabledState(id, enabled, updatedNonRecurring)
+            updateAlarmEnabledState(id, enabled)
         }
     }
 
-    private fun updateAlarmEnabledState(
-        id: Int,
-        enabled: Boolean,
-        updatedNonRecurring: Alarm? = null,
-    ) {
+    private fun updateAlarmEnabledState(id: Int, enabled: Boolean) {
         val activity = activity as? SimpleActivity ?: return
-        val owner = viewLifecycleOwnerLiveData.value ?: return
+        val appContext = activity.applicationContext
+        val controller = appContext.alarmController
         activity.handleFullScreenNotificationsPermission { granted ->
             if (!granted) {
                 setupAlarms()
                 return@handleFullScreenNotificationsPermission
             }
 
-            val baseAlarm = updatedNonRecurring ?: alarms.firstOrNull { it.id == id }
-                ?: return@handleFullScreenNotificationsPermission
-            val alarm = baseAlarm.copy(isEnabled = enabled)
-            if (!enabled && alarm.oneShot) {
-                publishAlarms(alarms.filterNot { it.id == id })
-            } else {
-                replaceAlarm(alarm)
+            val existing = alarms.firstOrNull { it.id == id }
+            if (existing != null) {
+                val optimistic = existing.copy(isEnabled = enabled).also {
+                    if (!it.isRecurring()) updateNonRecurringAlarmDay(it)
+                }
+                alarmLoad?.cancel()
+                if (!enabled && optimistic.oneShot) {
+                    publishAlarms(alarms.filterNot { it.id == id })
+                } else {
+                    publishAlarms(alarms.map { if (it.id == id) optimistic else it })
+                }
             }
 
-            owner.lifecycleScope.launch {
-                val updated = withContext(Dispatchers.IO) {
-                    if (updatedNonRecurring != null) {
-                        activity.dbHelper.updateAlarm(updatedNonRecurring)
-                    }
-                    activity.dbHelper.updateAlarmEnabledState(id, enabled)
-                }
-                if (updated) {
-                    if (!enabled && alarm.oneShot) {
-                        activity.alarmController.deleteAlarms(listOf(alarm), notifyUi = true)
-                        (activity as? MainActivity)?.updateClockTabAlarm()
-                    } else {
-                        checkAlarmState(alarm)
-                    }
-                } else {
-                    activity.toast(CommonsR.string.unknown_error_occurred)
+            controller.setAlarmEnabled(alarmId = id, enabled = enabled, showToasts = enabled) { updated ->
+                if (!updated) {
+                    appContext.toast(CommonsR.string.unknown_error_occurred)
                     setupAlarms()
                 }
             }
         }
-    }
-
-    private fun replaceAlarm(alarm: Alarm) {
-        publishAlarms(alarms.map { if (it.id == alarm.id) alarm else it })
-        // A query already in flight may have read the row before the write.
-        if (alarmLoad?.isActive == true) setupAlarms()
-    }
-
-    private fun checkAlarmState(alarm: Alarm) {
-        val activity = activity as? MainActivity ?: return
-        if (alarm.isEnabled) {
-            activity.alarmController.scheduleNextOccurrence(alarm = alarm, showToasts = true)
-        } else {
-            activity.alarmController.cancelAlarm(alarm)
-        }
-        activity.updateClockTabAlarm()
     }
 
     fun updateAlarmSound(alarmSound: AlarmSound) {

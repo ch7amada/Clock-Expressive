@@ -19,9 +19,9 @@ import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import org.fossify.clock.R
 import org.fossify.clock.activities.SimpleActivity
+import org.fossify.clock.extensions.alarmController
 import org.fossify.clock.extensions.checkAlarmsWithDeletedSoundUri
 import org.fossify.clock.extensions.config
-import org.fossify.clock.extensions.dbHelper
 import org.fossify.clock.extensions.getFormattedTime
 import org.fossify.clock.extensions.handleFullScreenNotificationsPermission
 import org.fossify.clock.extensions.rotateWeekdays
@@ -54,6 +54,7 @@ class EditAlarmDialog(
     private var days by mutableIntStateOf(alarm.days)
     private var vibrate by mutableStateOf(alarm.vibrate)
     private var soundTitle by mutableStateOf(alarm.soundTitle)
+    private var saving = false
 
     init {
         val dayIndexes = activity.rotateWeekdays(arrayListOf(0, 1, 2, 3, 4, 5, 6))
@@ -194,20 +195,28 @@ class EditAlarmDialog(
     }
 
     private fun persistAlarm() {
-        val alarmId = if (alarm.id <= 0) {
-            activity.dbHelper.insertAlarm(alarm)
-        } else if (activity.dbHelper.updateAlarm(alarm)) {
-            alarm.id
-        } else {
-            -1
+        if (saving) return
+        saving = true
+        val appContext = activity.applicationContext
+        val alarmToSave = alarm.copy()
+        appContext.alarmController.saveAlarm(
+            alarm = alarmToSave,
+            showToasts = alarmToSave.isEnabled,
+        ) { alarmId ->
+            saving = false
+            if (alarmId == -1) {
+                if (!activity.isFinishing && !activity.isDestroyed) {
+                    activity.toast(CommonsR.string.unknown_error_occurred)
+                }
+                return@saveAlarm
+            }
+            alarm.id = alarmId
+            appContext.config.alarmLastConfig = alarm
+            callback(alarmId)
+            if (dialog.isShowing) {
+                dialog.dismiss()
+            }
         }
-        if (alarmId == -1) {
-            activity.toast(CommonsR.string.unknown_error_occurred)
-            return
-        }
-        activity.config.alarmLastConfig = alarm
-        callback(alarmId)
-        dialog.dismiss()
     }
 
     fun updateSelectedAlarmSound(alarmSound: AlarmSound) {

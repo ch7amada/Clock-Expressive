@@ -48,7 +48,6 @@ import org.fossify.clock.helpers.UPCOMING_ALARM_INTENT_ID
 import org.fossify.clock.helpers.formatTime
 import org.fossify.clock.helpers.getAllTimeZones
 import org.fossify.clock.helpers.getDefaultTimeZoneTitle
-import org.fossify.clock.helpers.getTimeOfNextAlarm
 import org.fossify.clock.interfaces.TimerDao
 import org.fossify.clock.models.Alarm
 import org.fossify.clock.models.MyTimeZone
@@ -65,6 +64,8 @@ import org.fossify.commons.extensions.formatSecondsToTimeString
 import org.fossify.commons.extensions.getDefaultAlarmSound
 import org.fossify.commons.extensions.getProperPrimaryColor
 import org.fossify.commons.extensions.grantReadUriPermission
+import org.fossify.commons.extensions.isAutoTheme
+import org.fossify.commons.extensions.isSystemInDarkMode
 import org.fossify.commons.extensions.notificationManager
 import org.fossify.commons.extensions.rotateLeft
 import org.fossify.commons.extensions.showErrorToast
@@ -433,18 +434,30 @@ fun Context.formatAlarmTriggerTime(triggerTimeMillis: Long): String {
 }
 
 fun Context.getClosestEnabledAlarmStringSync(): String {
-    val enabledAlarms = dbHelper.getEnabledAlarms()
-    if (enabledAlarms.isEmpty()) return ""
+    val closestMillis = alarmController.getNextScheduledTriggerMillis() ?: return ""
+    return formatAlarmTriggerTime(closestMillis)
+}
 
-    val nowMillis = System.currentTimeMillis()
-    var closestMillis = Long.MAX_VALUE
-    for (alarm in enabledAlarms) {
-        val next = getTimeOfNextAlarm(alarm)?.timeInMillis ?: continue
-        if (next > nowMillis && next < closestMillis) {
-            closestMillis = next
-        }
-    }
-    return if (closestMillis == Long.MAX_VALUE) "" else formatAlarmTriggerTime(closestMillis)
+fun Context.syncCommonsAutoThemeColors() {
+    if (!isAutoTheme()) return
+    val isDark = isSystemInDarkMode()
+    val textColor = getColor(
+        if (isDark) {
+            org.fossify.commons.R.color.theme_dark_text_color
+        } else {
+            org.fossify.commons.R.color.theme_light_text_color
+        },
+    )
+    val backgroundColor = getColor(
+        if (isDark) {
+            org.fossify.commons.R.color.theme_dark_background_color
+        } else {
+            org.fossify.commons.R.color.theme_light_background_color
+        },
+    )
+    val cfg = config
+    if (cfg.textColor != textColor) cfg.textColor = textColor
+    if (cfg.backgroundColor != backgroundColor) cfg.backgroundColor = backgroundColor
 }
 
 fun Context.getClosestEnabledAlarmString(callback: (result: String) -> Unit) {
@@ -597,11 +610,7 @@ fun Context.getSnoozePendingIntent(alarm: Alarm): PendingIntent {
 
 fun Context.checkAlarmsWithDeletedSoundUri(uri: String) {
     val defaultAlarmSound = getDefaultAlarmSound(RingtoneManager.TYPE_ALARM)
-    dbHelper.getAlarmsWithUri(uri).forEach {
-        it.soundTitle = defaultAlarmSound.title
-        it.soundUri = defaultAlarmSound.uri
-        dbHelper.updateAlarm(it)
-    }
+    alarmController.resetDeletedSoundUri(uri, defaultAlarmSound.title, defaultAlarmSound.uri)
 }
 
 fun Context.rotateWeekdays(days: List<Int>) = days.rotateLeft(config.firstDayOfWeek - 1)
