@@ -185,6 +185,12 @@ class Config(context: Context) : BaseConfig(context) {
         }
         set(stopwatch) = prefs.edit { putString(STOPWATCH, stopwatch?.let(Json::encodeToString)) }
 
+    /** The system ends the process right after a restore, so this is written at once. */
+    fun forgetStopwatchBoot() {
+        val restored = stopwatch?.withoutBoot() ?: return
+        prefs.edit(commit = true) { putString(STOPWATCH, Json.encodeToString(restored)) }
+    }
+
     var stopwatchLapsSort: Int
         get() = prefs.getInt(STOPWATCH_LAPS_SORT_BY, SORT_BY_LAP or SORT_DESCENDING)
         set(stopwatchLapsSort) = prefs.edit { putInt(STOPWATCH_LAPS_SORT_BY, stopwatchLapsSort) }

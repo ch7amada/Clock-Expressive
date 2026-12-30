@@ -45,6 +45,9 @@ data class StopwatchData(
         else -> copy(accumulated = accumulated + (clock.wall - startedAtWall).coerceAtLeast(0)).startedAt(clock)
     }
 
+    /** For another phone, whose boots are counted independently. Only the wall clock is left to tell the time. */
+    fun withoutBoot() = copy(bootCount = 0)
+
     private fun startedAt(clock: TimerClock) = copy(
         state = State.RUNNING,
         startedAtElapsed = clock.elapsed,

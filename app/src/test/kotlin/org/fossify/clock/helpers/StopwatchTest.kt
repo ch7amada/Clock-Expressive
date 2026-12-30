@@ -182,6 +182,21 @@ class StopwatchTest {
     }
 
     @Test
+    fun `another phone only trusts the wall clock`() {
+        pass(1_000)
+        Stopwatch.toggle()
+        pass(60_000)
+        // It has been running for longer, but happens to have been started as often.
+        time = 9_000_000
+        stored = stored?.withoutBoot()
+        restartProcess()
+        assertEquals(60_000, Stopwatch.totalTime)
+        pass(500)
+        Stopwatch.toggle()
+        assertEquals(60_500, Stopwatch.totalTime)
+    }
+
+    @Test
     fun `a wall clock that went back during a reboot takes no time away`() {
         Stopwatch.toggle()
         pass(4_000)
