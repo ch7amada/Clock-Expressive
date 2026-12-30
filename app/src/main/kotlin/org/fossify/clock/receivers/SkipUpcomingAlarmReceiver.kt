@@ -8,6 +8,7 @@ import org.fossify.clock.extensions.goAsync
 import org.fossify.clock.extensions.hideNotification
 import org.fossify.clock.helpers.ALARM_ID
 import org.fossify.clock.helpers.NOTIFICATION_ID
+import org.fossify.clock.helpers.RING_AT
 
 /**
  * Receiver responsible for dismissing *UPCOMING* alarms.
@@ -17,7 +18,7 @@ class SkipUpcomingAlarmReceiver : BroadcastReceiver() {
         val alarmId = intent.getIntExtra(ALARM_ID, -1)
         if (alarmId != -1) {
             goAsync {
-                context.alarmController.skipNextOccurrence(alarmId)
+                context.alarmController.skipNextOccurrence(alarmId, intent.getLongExtra(RING_AT, 0))
             }
         }
 

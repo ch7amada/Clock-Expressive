@@ -2,14 +2,15 @@ package org.fossify.clock.helpers
 
 import org.fossify.clock.models.Alarm
 import org.fossify.commons.helpers.EVERY_DAY_BIT
-import org.fossify.commons.helpers.MONDAY_BIT
-import org.fossify.commons.helpers.TUESDAY_BIT
+import org.fossify.commons.helpers.FRIDAY_BIT
+import org.fossify.commons.helpers.SATURDAY_BIT
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.time.ZoneOffset
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.ExecutorService
@@ -68,7 +69,7 @@ class AlarmControllerOrderingTest {
             onGetForReschedule?.invoke()
             return alarms.values
                 .filter { it.isEnabled || it.snoozedUntil > 0L }
-                .map { DBHelper.RescheduleCandidate(it.copy(), it.isEnabled, it.snoozedUntil > 0L) }
+                .map { DBHelper.RescheduleCandidate(it.copy(), it.isEnabled) }
         }
 
         override fun saveAlarm(alarm: Alarm): Int {
@@ -96,10 +97,16 @@ class AlarmControllerOrderingTest {
             return true
         }
 
-        override fun snoozeOneTimeAlarm(id: Int, snoozedUntil: Long) {
-            val existing = alarms[id] ?: return
-            alarms[id] = existing.copy(isEnabled = true, snoozedUntil = snoozedUntil)
-            ops.add("snooze:$id:$snoozedUntil")
+        override fun snoozeAlarm(id: Int, snoozedUntil: Long) =
+            update(id) { it.copy(isEnabled = true, snoozedUntil = snoozedUntil) }
+
+        override fun clearSnooze(id: Int) = update(id) { it.copy(snoozedUntil = 0) }
+
+        override fun setSkippedDay(id: Int, epochDay: Long) = update(id) { it.copy(skippedDay = epochDay) }
+
+        private fun update(id: Int, change: (Alarm) -> Alarm): Boolean {
+            alarms[id] = change(alarms[id] ?: return false)
+            return true
         }
 
         override fun disableAlarms(ids: Collection<Int>): Int {
@@ -115,9 +122,10 @@ class AlarmControllerOrderingTest {
             return count
         }
 
-        override fun deleteAlarms(alarms: List<Alarm>) {
+        override fun deleteAlarms(alarms: List<Alarm>): Boolean {
             alarms.forEach { this.alarms.remove(it.id) }
             ops.add("delete:${alarms.joinToString(",") { it.id.toString() }}")
+            return true
         }
 
         override fun replaceSoundUri(deletedUri: String, defaultTitle: String, defaultUri: String) {
@@ -173,6 +181,10 @@ class AlarmControllerOrderingTest {
 
         override fun sendServiceAction(action: String, alarmId: Int) = Unit
 
+        override fun isRinging(alarmId: Int) = false
+
+        override fun postMissedNotification(alarm: Alarm) = Unit
+
         override fun postToMain(action: () -> Unit) = action()
     }
 
@@ -180,9 +192,6 @@ class AlarmControllerOrderingTest {
         store: FakeAlarmStore,
         scheduler: FakeSchedulerGateway,
         nowMillis: () -> Long,
-        currentDayMinutes: () -> Int = { 410 },
-        todayBit: () -> Int = { MONDAY_BIT },
-        nextTrigger: (Alarm) -> Long?,
     ): Pair<AlarmController, ExecutorService> {
         val executor = AlarmController.createSerialExecutor()
         executorsToClose.add(executor)
@@ -193,15 +202,7 @@ class AlarmControllerOrderingTest {
             isMainThread = { true },
             env = AlarmClockEnv(
                 nowMillis = nowMillis,
-                currentDayMinutes = currentDayMinutes,
-                todayBit = todayBit,
-                nextTriggerTimeMillis = nextTrigger,
-                updateNonRecurringDay = { alarm ->
-                    alarm.snoozedUntil = 0L
-                    if (!alarm.isRecurring()) {
-                        alarm.days = if (alarm.timeInMinutes > currentDayMinutes()) TODAY_BIT else TOMORROW_BIT
-                    }
-                },
+                zone = { ZoneOffset.UTC },
             ),
         )
         return controller to executor
@@ -215,7 +216,7 @@ class AlarmControllerOrderingTest {
 
     @Test
     fun `quick OFF then ON queued behind 50-alarm launch reschedule ends ON and scheduled`() {
-        val now = 1_800_000_000_000L
+        val now = MIDNIGHT
         val alarms = (1..50).map { id ->
             sampleAlarm(id = id, timeInMinutes = 420 + id, days = EVERY_DAY_BIT, isEnabled = true)
         }
@@ -233,10 +234,9 @@ class AlarmControllerOrderingTest {
             store = store,
             scheduler = scheduler,
             nowMillis = { now },
-            nextTrigger = { alarm -> now + alarm.timeInMinutes * 60_000L },
         )
 
-        controller.rescheduleEnabledAlarmsAsync(notifyUiIfUnchanged = false, preserveOverrides = true)
+        controller.rescheduleEnabledAlarmsAsync(notifyUiIfUnchanged = false)
         assertTrue(rescheduleStarted.await(5, TimeUnit.SECONDS))
 
         // While reschedule holds the serial executor + lock, user rapidly toggles alarm #7 OFF then ON.
@@ -248,19 +248,18 @@ class AlarmControllerOrderingTest {
 
         assertTrue(store.getAlarmWithId(7)!!.isEnabled)
         assertEquals(now + 427 * 60_000L, scheduler.scheduledAlarms[7])
-        assertEquals(listOf("toggle:7:false", "toggle:7:true"), store.ops)
+        assertEquals(listOf("update:7:false", "update:7:true"), store.ops)
     }
 
     @Test
     fun `rapid toggling sequence ends matching final user action`() {
-        val now = 1_800_000_000_000L
+        val now = MIDNIGHT
         val store = FakeAlarmStore(listOf(sampleAlarm(id = 1, timeInMinutes = 500, isEnabled = true)))
         val scheduler = FakeSchedulerGateway()
         val (controller, executor) = newController(
             store = store,
             scheduler = scheduler,
             nowMillis = { now },
-            nextTrigger = { alarm -> now + alarm.timeInMinutes * 60_000L },
         )
 
         controller.setAlarmEnabled(1, false)
@@ -284,14 +283,13 @@ class AlarmControllerOrderingTest {
 
     @Test
     fun `saveAlarm writes DB re-reads and schedules or cancels atomically`() {
-        val now = 1_800_000_000_000L
+        val now = MIDNIGHT
         val store = FakeAlarmStore()
         val scheduler = FakeSchedulerGateway()
         val (controller, executor) = newController(
             store = store,
             scheduler = scheduler,
             nowMillis = { now },
-            nextTrigger = { alarm -> now + alarm.timeInMinutes * 60_000L },
         )
 
         var createdId = -1
@@ -316,7 +314,7 @@ class AlarmControllerOrderingTest {
 
     @Test
     fun `importAlarms deduplicates and schedules enabled imported alarms immediately`() {
-        val now = 1_800_000_000_000L
+        val now = MIDNIGHT
         val existing = sampleAlarm(id = 1, timeInMinutes = 420, days = EVERY_DAY_BIT, isEnabled = false)
         val store = FakeAlarmStore(listOf(existing))
         val scheduler = FakeSchedulerGateway()
@@ -324,7 +322,6 @@ class AlarmControllerOrderingTest {
             store = store,
             scheduler = scheduler,
             nowMillis = { now },
-            nextTrigger = { alarm -> now + alarm.timeInMinutes * 60_000L },
         )
 
         val importedCount = controller.importAlarms(
@@ -349,14 +346,13 @@ class AlarmControllerOrderingTest {
     @Test
     fun `skipped alarm does not reappear as upcoming when an earlier alarm fires`() {
         // Timeline: 06:52 now, A at 06:55 (415), B at 07:00 (420), C at 08:00 (480)
-        val dayStart = 1_800_000_000_000L
+        val dayStart = MIDNIGHT
         val dayMillis = 24 * 60 * 60_000L
         val clock = AtomicLong(dayStart + 412 * 60_000L) // 06:52
-        val dayMinutes = AtomicInteger(412)
 
-        val alarmA = sampleAlarm(id = 1, timeInMinutes = 415, days = MONDAY_BIT or TUESDAY_BIT, isEnabled = true)
-        val alarmB = sampleAlarm(id = 2, timeInMinutes = 420, days = MONDAY_BIT or TUESDAY_BIT, isEnabled = true)
-        val alarmC = sampleAlarm(id = 3, timeInMinutes = 480, days = MONDAY_BIT or TUESDAY_BIT, isEnabled = true)
+        val alarmA = sampleAlarm(id = 1, timeInMinutes = 415, days = FRIDAY_BIT or SATURDAY_BIT, isEnabled = true)
+        val alarmB = sampleAlarm(id = 2, timeInMinutes = 420, days = FRIDAY_BIT or SATURDAY_BIT, isEnabled = true)
+        val alarmC = sampleAlarm(id = 3, timeInMinutes = 480, days = FRIDAY_BIT or SATURDAY_BIT, isEnabled = true)
 
         val store = FakeAlarmStore(listOf(alarmA, alarmB, alarmC))
         val scheduler = FakeSchedulerGateway()
@@ -364,17 +360,6 @@ class AlarmControllerOrderingTest {
             store = store,
             scheduler = scheduler,
             nowMillis = clock::get,
-            currentDayMinutes = dayMinutes::get,
-            todayBit = { MONDAY_BIT },
-            nextTrigger = { alarm ->
-                val todayTrigger = dayStart + alarm.timeInMinutes * 60_000L
-                val includesToday = (alarm.days and MONDAY_BIT) != 0
-                if (includesToday && todayTrigger > clock.get()) {
-                    todayTrigger
-                } else {
-                    dayStart + dayMillis + alarm.timeInMinutes * 60_000L
-                }
-            },
         )
 
         // User skips B (07:00) in advance at 06:52 -> B is moved to tomorrow 07:00.
@@ -386,7 +371,6 @@ class AlarmControllerOrderingTest {
 
         // At 06:55, alarm A fires -> A moves to tomorrow 06:55; upcoming must be C (08:00), NOT skipped B (07:00).
         clock.set(dayStart + 415 * 60_000L)
-        dayMinutes.set(415)
         controller.onAlarmTriggered(alarmA.id)
         awaitIdle(executor)
 
@@ -396,7 +380,7 @@ class AlarmControllerOrderingTest {
 
     @Test
     fun `snoozed recurring alarm stays in upcoming selection and unrelated toggle avoids reposting upcoming`() {
-        val now = 1_800_000_000_000L
+        val now = MIDNIGHT
         val alarmA = sampleAlarm(id = 1, timeInMinutes = 420, days = EVERY_DAY_BIT, isEnabled = true)
         val alarmB = sampleAlarm(id = 2, timeInMinutes = 600, days = EVERY_DAY_BIT, isEnabled = false)
         val store = FakeAlarmStore(listOf(alarmA, alarmB))
@@ -405,7 +389,6 @@ class AlarmControllerOrderingTest {
             store = store,
             scheduler = scheduler,
             nowMillis = { now },
-            nextTrigger = { alarm -> now + alarm.timeInMinutes * 60_000L },
         )
 
         // Snooze recurring alarm A for 10 minutes.
@@ -427,7 +410,7 @@ class AlarmControllerOrderingTest {
 
     @Test
     fun `skipNextOccurrence on disabled recurring alarm does not reschedule it`() {
-        val now = 1_800_000_000_000L
+        val now = MIDNIGHT
         val disabled = sampleAlarm(id = 1, timeInMinutes = 420, days = EVERY_DAY_BIT, isEnabled = false)
         val store = FakeAlarmStore(listOf(disabled))
         val scheduler = FakeSchedulerGateway()
@@ -435,7 +418,6 @@ class AlarmControllerOrderingTest {
             store = store,
             scheduler = scheduler,
             nowMillis = { now },
-            nextTrigger = { alarm -> now + alarm.timeInMinutes * 60_000L },
         )
 
         controller.skipNextOccurrence(disabled.id)
@@ -447,7 +429,7 @@ class AlarmControllerOrderingTest {
 
     @Test
     fun `toggling one-shot alarm off deletes it and cancels schedule`() {
-        val now = 1_800_000_000_000L
+        val now = MIDNIGHT
         val oneShot = sampleAlarm(id = 5, timeInMinutes = 500, days = TODAY_BIT, isEnabled = true, oneShot = true)
         val store = FakeAlarmStore(listOf(oneShot))
         val scheduler = FakeSchedulerGateway()
@@ -455,7 +437,6 @@ class AlarmControllerOrderingTest {
             store = store,
             scheduler = scheduler,
             nowMillis = { now },
-            nextTrigger = { alarm -> now + alarm.timeInMinutes * 60_000L },
         )
 
         controller.setAlarmEnabled(5, enabled = false, showToasts = false)
@@ -464,5 +445,9 @@ class AlarmControllerOrderingTest {
         assertNull(store.getAlarmWithId(5))
         assertNull(scheduler.scheduledAlarms[5])
         assertNull(scheduler.upcomingAlarm)
+    }
+
+    private companion object {
+        const val MIDNIGHT = 1_799_971_200_000L // Friday 15 January 2027 in UTC
     }
 }

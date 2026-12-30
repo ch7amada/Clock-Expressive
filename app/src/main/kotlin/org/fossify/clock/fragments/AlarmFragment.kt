@@ -35,7 +35,7 @@ import org.fossify.clock.extensions.handleFullScreenNotificationsPermission
 import org.fossify.clock.helpers.DEFAULT_ALARM_MINUTES
 import org.fossify.clock.helpers.SORT_BY_ALARM_TIME
 import org.fossify.clock.helpers.SORT_BY_DATE_AND_TIME
-import org.fossify.clock.helpers.getTimeOfNextAlarm
+import org.fossify.clock.helpers.selectUpcomingAlarm
 import org.fossify.clock.helpers.updateNonRecurringAlarmDay
 import org.fossify.clock.models.Alarm
 import org.fossify.clock.models.AlarmEvent
@@ -52,7 +52,7 @@ import org.fossify.commons.models.AlarmSound
 import org.greenrobot.eventbus.EventBus
 import org.greenrobot.eventbus.Subscribe
 import org.greenrobot.eventbus.ThreadMode
-import java.util.Calendar
+import java.time.ZoneId
 import org.fossify.commons.R as CommonsR
 
 class AlarmFragment : Fragment() {
@@ -193,13 +193,7 @@ class AlarmFragment : Fragment() {
     }
 
     private fun buildAlarmRows(context: Context, alarms: List<Alarm>): List<AlarmListItem> {
-        val now = Calendar.getInstance()
-        val nextAlarmId = alarms.asSequence()
-            .filter { it.isEnabled }
-            .mapNotNull { alarm -> getTimeOfNextAlarm(alarm)?.let { alarm.id to it } }
-            .filter { (_, occurrence) -> occurrence > now }
-            .minWithOrNull(compareBy({ it.second }, { it.first }))
-            ?.first
+        val nextAlarmId = selectUpcomingAlarm(alarms, System.currentTimeMillis(), ZoneId.systemDefault())?.alarm?.id
         val everyDayText = context.getString(CommonsR.string.every_day)
         val notScheduledText = context.getString(R.string.not_scheduled)
         val todayText = context.getString(CommonsR.string.today)
@@ -293,44 +287,41 @@ class AlarmFragment : Fragment() {
         val activity = activity as? SimpleActivity ?: return
         val alarm = alarms.firstOrNull { it.id == id } ?: return
 
-        if (alarm.isRecurring() && !activity.config.wasAlarmWarningShown) {
-            showFirstAlarmWarning(activity) {
+        when {
+            !enabled -> updateAlarmEnabledState(id, false)
+            alarm.isRecurring() && !activity.config.wasAlarmWarningShown -> showFirstAlarmWarning(activity) {
                 activity.config.wasAlarmWarningShown = true
-                updateAlarmEnabledState(id, enabled)
+                enableAlarm(id)
             }
-        } else {
-            updateAlarmEnabledState(id, enabled)
+
+            else -> enableAlarm(id)
+        }
+    }
+
+    private fun enableAlarm(id: Int) {
+        val activity = activity as? SimpleActivity ?: return
+        activity.handleFullScreenNotificationsPermission { granted ->
+            if (granted) updateAlarmEnabledState(id, true) else setupAlarms()
         }
     }
 
     private fun updateAlarmEnabledState(id: Int, enabled: Boolean) {
-        val activity = activity as? SimpleActivity ?: return
-        val appContext = activity.applicationContext
-        val controller = appContext.alarmController
-        activity.handleFullScreenNotificationsPermission { granted ->
-            if (!granted) {
+        val appContext = context?.applicationContext ?: return
+        val existing = alarms.firstOrNull { it.id == id }
+        if (existing != null) {
+            val optimistic = existing.copy(isEnabled = enabled).also { updateNonRecurringAlarmDay(it) }
+            alarmLoad?.cancel()
+            if (!enabled && optimistic.oneShot) {
+                publishAlarms(alarms.filterNot { it.id == id })
+            } else {
+                publishAlarms(alarms.map { if (it.id == id) optimistic else it })
+            }
+        }
+
+        appContext.alarmController.setAlarmEnabled(alarmId = id, enabled = enabled, showToasts = enabled) { updated ->
+            if (!updated) {
+                appContext.toast(CommonsR.string.unknown_error_occurred)
                 setupAlarms()
-                return@handleFullScreenNotificationsPermission
-            }
-
-            val existing = alarms.firstOrNull { it.id == id }
-            if (existing != null) {
-                val optimistic = existing.copy(isEnabled = enabled).also {
-                    if (!it.isRecurring()) updateNonRecurringAlarmDay(it)
-                }
-                alarmLoad?.cancel()
-                if (!enabled && optimistic.oneShot) {
-                    publishAlarms(alarms.filterNot { it.id == id })
-                } else {
-                    publishAlarms(alarms.map { if (it.id == id) optimistic else it })
-                }
-            }
-
-            controller.setAlarmEnabled(alarmId = id, enabled = enabled, showToasts = enabled) { updated ->
-                if (!updated) {
-                    appContext.toast(CommonsR.string.unknown_error_occurred)
-                    setupAlarms()
-                }
             }
         }
     }
