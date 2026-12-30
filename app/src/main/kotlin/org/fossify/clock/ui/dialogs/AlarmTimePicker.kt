@@ -123,7 +123,6 @@ private fun AlarmTimePicker(
     onConfirm: () -> Unit,
 ) {
     val focusManager = LocalFocusManager.current
-    val colors = MaterialTheme.colorScheme
     val configuration = LocalConfiguration.current
     val fontScale = LocalDensity.current.fontScale
     val compactHeight = configuration.screenHeightDp < 480
@@ -194,7 +193,7 @@ private fun AlarmTimePicker(
                             confirmEnabled = state.isInputValid,
                             modifier = Modifier.padding(top = if (compactHeight) 2.dp else 8.dp),
                             leadingContent = {
-                                IconButton(onClick = {
+                                InputModeButton(useKeyboard) {
                                     focusManager.clearFocus()
                                     if (useKeyboard) {
                                         // Discard incomplete keypad entries when returning to the dial.
@@ -202,18 +201,6 @@ private fun AlarmTimePicker(
                                         state.minuteInput = state.minute
                                     }
                                     useKeyboard = !useKeyboard
-                                }) {
-                                    val icon = if (useKeyboard) {
-                                        MaterialR.drawable.ic_clock_black_24dp
-                                    } else {
-                                        MaterialR.drawable.ic_keyboard_black_24dp
-                                    }
-                                    val description = if (useKeyboard) {
-                                        MaterialR.string.material_timepicker_clock_mode_description
-                                    } else {
-                                        MaterialR.string.material_timepicker_text_input_mode_description
-                                    }
-                                    Icon(painterResource(icon), contentDescription = stringResource(description))
                                 }
                             },
                         )
@@ -221,6 +208,19 @@ private fun AlarmTimePicker(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun InputModeButton(useKeyboard: Boolean, onClick: () -> Unit) {
+    val icon = if (useKeyboard) MaterialR.drawable.ic_clock_black_24dp else MaterialR.drawable.ic_keyboard_black_24dp
+    val description = if (useKeyboard) {
+        MaterialR.string.material_timepicker_clock_mode_description
+    } else {
+        MaterialR.string.material_timepicker_text_input_mode_description
+    }
+    IconButton(onClick = onClick) {
+        Icon(painterResource(icon), contentDescription = stringResource(description))
     }
 }
 

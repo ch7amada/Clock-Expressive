@@ -20,7 +20,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyListLayoutInfo
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.LinearWavyProgressIndicator
@@ -46,7 +45,6 @@ import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -55,6 +53,7 @@ import org.fossify.clock.ui.components.ConnectedRow
 import org.fossify.clock.ui.components.DragHandle
 import org.fossify.clock.ui.components.EmptyList
 import org.fossify.clock.ui.components.ListScreen
+import org.fossify.clock.ui.components.addButtonCovers
 import org.fossify.clock.ui.components.PlayPauseButton
 import org.fossify.clock.ui.components.PlaybackControls
 import org.fossify.clock.ui.components.SideAction
@@ -125,7 +124,7 @@ internal fun TimerScreen(
     val heroIndex = if (selecting || items.count { it.active } != 1) -1 else items.indexOfFirst { it.active }
     val density = LocalDensity.current
     val addButtonCoversHero by remember(heroIndex, density) {
-        derivedStateOf { listState.layoutInfo.addButtonCovers(heroIndex, density) }
+        derivedStateOf { listState.layoutInfo.addButtonCovers(heroIndex, HeroControlsMaxWidth, density) }
     }
 
     ListScreen(
@@ -267,16 +266,6 @@ private fun TimerContent(
         }
         if (timer.running || timer.paused) TimerProgress(progress, timer.running)
     }
-}
-
-/**
- * Whether the controls at the bottom of the hero row reach into the space the list keeps free for the add button.
- * Scrolling to the end moves them out of it. On wide screens there is room for the button beside them.
- */
-private fun LazyListLayoutInfo.addButtonCovers(heroIndex: Int, density: Density): Boolean {
-    val hero = visibleItemsInfo.find { it.index == heroIndex } ?: return false
-    val besideControls = viewportSize.width - with(density) { HeroControlsMaxWidth.roundToPx() }
-    return hero.offset + hero.size > viewportEndOffset - afterContentPadding && besideControls < 2 * afterContentPadding
 }
 
 @Composable
