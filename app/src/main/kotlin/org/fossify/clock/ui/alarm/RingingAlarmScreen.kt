@@ -1,10 +1,9 @@
 package org.fossify.clock.ui.alarm
 
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animate
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.Orientation
@@ -40,6 +39,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.toPath
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -127,6 +127,7 @@ fun RingingAlarmScreen(
                     RingingAlarmHero(
                         time = time,
                         label = label,
+                        breathing = actionsEnabled,
                         modifier = Modifier
                             .weight(1.1f)
                             .verticalScroll(rememberScrollState())
@@ -153,6 +154,7 @@ fun RingingAlarmScreen(
                         RingingAlarmHero(
                             time = time,
                             label = label,
+                            breathing = actionsEnabled,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .verticalScroll(rememberScrollState())
@@ -178,18 +180,20 @@ fun RingingAlarmScreen(
 private fun RingingAlarmHero(
     time: String,
     label: String,
+    breathing: Boolean,
     modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
     // Repeating forever needs a fixed duration, so this is the one motion that is not a spring.
-    val breath = rememberInfiniteTransition(label = "Ringing alarm").animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(BREATH_DURATION_MILLIS), RepeatMode.Reverse),
-        label = "Breath",
-    )
+    val breath = remember { Animatable(0f) }
+    LaunchedEffect(breathing) {
+        if (!breathing) return@LaunchedEffect
+        breath.animateTo(0f)
+        breath.animateTo(1f, infiniteRepeatable(tween(BREATH_DURATION_MILLIS), RepeatMode.Reverse))
+    }
     val shapes = remember { Morph(MaterialShapes.Circle, MaterialShapes.Cookie9Sided) }
     val path = remember { Path() }
+    val matrix = remember { Matrix() }
 
     Column(
         modifier = modifier,
@@ -201,7 +205,9 @@ private fun RingingAlarmHero(
                 // The shapes fill a unit square.
                 val extent = size.minDimension * lerp(0.88f, 1f, breath.value)
                 shapes.toPath(breath.value, path)
-                path.transform(Matrix().apply { scale(extent, extent) })
+                matrix.reset()
+                matrix.scale(extent, extent)
+                path.transform(matrix)
                 translate((size.width - extent) / 2, (size.height - extent) / 2) {
                     drawPath(path, colors.tertiaryContainer)
                 }
