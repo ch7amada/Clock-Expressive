@@ -18,9 +18,9 @@ fun Long.formatStopwatchTime(useLongerMSFormat: Boolean): String {
     }
 
     return if (hours > 0) {
-        String.format("%02d:%02d:%02d.$MSFormat", hours, minutes, seconds, ms)
+        String.format(Locale.getDefault(), "%02d:%02d:%02d.$MSFormat", hours, minutes, seconds, ms)
     } else {
-        String.format("%02d:%02d.$MSFormat", minutes, seconds, ms)
+        String.format(Locale.getDefault(), "%02d:%02d.$MSFormat", minutes, seconds, ms)
     }
 }
 
