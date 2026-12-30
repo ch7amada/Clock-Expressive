@@ -3,7 +3,6 @@ package org.fossify.clock.ui.theme
 import android.app.UiModeManager
 import android.content.Context
 import android.content.res.Configuration
-import android.graphics.drawable.ColorDrawable
 import android.os.Build
 import android.view.Window
 import androidx.activity.ComponentActivity
@@ -21,6 +20,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -43,44 +43,43 @@ private var lastSyncedThemeMode: ClockThemeMode? = null
 internal fun TextStyle.tabular(): TextStyle = copy(fontFeatureSettings = "tnum")
 
 /**
- * Persists the in-app theme mode to Android's night-mode manager so cold-start starting windows
- * match the user's light/dark choice as closely as the OS version permits.
+ * The starting window is drawn before the app runs and follows Android's night mode, so the in-app choice is
+ * handed over to it. Android remembers that from version 12 on; before, it only lasts as long as the process.
  */
-internal fun Context.syncApplicationNightMode(mode: ClockThemeMode, force: Boolean = false) {
-    if (!force && lastSyncedThemeMode == mode) return
+internal fun Context.syncApplicationNightMode(mode: ClockThemeMode) {
+    if (lastSyncedThemeMode == mode) return
     lastSyncedThemeMode = mode
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-        val uiModeManager = getSystemService(UiModeManager::class.java) ?: return
-        val target = when (mode) {
-            ClockThemeMode.System -> UiModeManager.MODE_NIGHT_AUTO
-            ClockThemeMode.Dark -> UiModeManager.MODE_NIGHT_YES
-            ClockThemeMode.Light -> UiModeManager.MODE_NIGHT_NO
-        }
-        uiModeManager.setApplicationNightMode(target)
+        getSystemService(UiModeManager::class.java).setApplicationNightMode(
+            when (mode) {
+                ClockThemeMode.System -> UiModeManager.MODE_NIGHT_AUTO
+                ClockThemeMode.Dark -> UiModeManager.MODE_NIGHT_YES
+                ClockThemeMode.Light -> UiModeManager.MODE_NIGHT_NO
+            },
+        )
     } else {
-        val target = when (mode) {
-            ClockThemeMode.System -> AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM
-            ClockThemeMode.Dark -> AppCompatDelegate.MODE_NIGHT_YES
-            ClockThemeMode.Light -> AppCompatDelegate.MODE_NIGHT_NO
-        }
-        if (AppCompatDelegate.getDefaultNightMode() != target) {
-            AppCompatDelegate.setDefaultNightMode(target)
-        }
+        AppCompatDelegate.setDefaultNightMode(
+            when (mode) {
+                ClockThemeMode.System -> AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM
+                ClockThemeMode.Dark -> AppCompatDelegate.MODE_NIGHT_YES
+                ClockThemeMode.Light -> AppCompatDelegate.MODE_NIGHT_NO
+            },
+        )
     }
 }
 
-/**
- * Paints the activity window background and system-bar icon appearance to match the resolved
- * Material 3 surface before the first Compose frame and after commons' onResume repaints it.
- */
+/** Covers the time before the first Compose frame, and commons repainting the window in onResume. */
 internal fun ComponentActivity.applyResolvedWindowSurface() {
     val appearance = if (isCredentialStorageAvailable) config.appearance else ClockAppearance()
-    val systemDark = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
-    val darkTheme = appearance.mode.isDark(systemDark)
-    val surfaceArgb = clockColorScheme(appearance.palette, darkTheme).surface.toArgb()
-    window.setBackgroundDrawable(ColorDrawable(surfaceArgb))
-    window.decorView.setBackgroundColor(surfaceArgb)
-    WindowCompat.getInsetsController(window, window.decorView).apply {
+    val nightMode = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
+    val darkTheme = appearance.mode.isDark(systemDark = nightMode == Configuration.UI_MODE_NIGHT_YES)
+    window.applySurface(clockColorScheme(appearance.palette, darkTheme).surface, darkTheme)
+}
+
+private fun Window.applySurface(surface: Color, darkTheme: Boolean) {
+    // Shows beside the content where the host is padded for a cutout or a side navigation bar.
+    decorView.setBackgroundColor(surface.toArgb())
+    WindowCompat.getInsetsController(this, decorView).apply {
         isAppearanceLightStatusBars = !darkTheme
         isAppearanceLightNavigationBars = !darkTheme
     }
@@ -114,16 +113,7 @@ fun ClockTheme(window: Window? = null, content: @Composable () -> Unit) {
         context.clockColorScheme(appearance.palette, darkTheme)
     }
     if (window != null) {
-        SideEffect {
-            val surfaceArgb = scheme.surface.toArgb()
-            // Shows beside the content where the host is padded for a cutout or a side navigation bar.
-            window.setBackgroundDrawable(ColorDrawable(surfaceArgb))
-            window.decorView.setBackgroundColor(surfaceArgb)
-            WindowCompat.getInsetsController(window, window.decorView).apply {
-                isAppearanceLightStatusBars = !darkTheme
-                isAppearanceLightNavigationBars = !darkTheme
-            }
-        }
+        SideEffect { window.applySurface(scheme.surface, darkTheme) }
     }
     MaterialExpressiveTheme(
         colorScheme = scheme,

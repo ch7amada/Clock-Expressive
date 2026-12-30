@@ -267,7 +267,7 @@ class MainActivity : SimpleActivity() {
         val haptics = LocalHapticFeedback.current
         val selectTab: (Int) -> Unit = { page ->
             if (page != pagerState.currentPage || pagerState.isScrollInProgress) {
-                haptics.tap()
+                if (page != pagerState.targetPage) haptics.tap()
                 scope.launch { pagerState.animateScrollToPage(page, animationSpec = motion.slowSpatialSpec()) }
             }
         }

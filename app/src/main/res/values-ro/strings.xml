@@ -53,5 +53,4 @@
     <string name="settings_export_data">Exportă alarme și cronometre</string>
     <string name="not_scheduled">Nu este programat</string>
     <string name="missed_alarm">Alarmă ratată</string>
-    <string name="replaced_by_another_alarm">Înlocuită cu o altă alarmă</string>
 </resources>

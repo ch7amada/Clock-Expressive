@@ -46,7 +46,6 @@
     <string name="upcoming_alarm">Upcoming alarm</string>
     <string name="not_scheduled">Not scheduled</string>
     <string name="missed_alarm">Missed alarm</string>
-    <string name="replaced_by_another_alarm">Replaced by another alarm</string>
     <string name="alarm_timed_out">Alarm timed out</string>
 
     <!-- Timer -->

@@ -171,8 +171,6 @@ class AlarmControllerOrderingTest {
 
         override fun showRemainingTimeToast(toastRequest: Int, remainingMillis: Long) = Unit
 
-        override fun postAlarmStopped(alarmId: Int) = Unit
-
         override fun sendServiceAction(action: String, alarmId: Int) = Unit
 
         override fun postToMain(action: () -> Unit) = action()

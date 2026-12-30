@@ -1,17 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+
     <style name="AppTheme" parent="AppTheme.Base">
         <item name="android:windowBackground">@color/clock_window_background</item>
         <item name="android:windowSplashScreenBackground">@color/clock_window_background</item>
-        <item name="android:windowLightStatusBar">true</item>
-        <item name="android:windowLightNavigationBar">true</item>
+        <item name="android:windowLightStatusBar">@bool/light_system_bars</item>
+        <item name="android:windowLightNavigationBar">@bool/light_system_bars</item>
     </style>
 
-    <style name="AlarmActivityTheme" parent="AppTheme">
-        <item name="android:windowBackground">@color/clock_window_background</item>
-        <item name="android:windowSplashScreenBackground">@color/clock_window_background</item>
-        <item name="android:windowLightStatusBar">true</item>
-        <item name="android:windowLightNavigationBar">true</item>
-        <item name="android:windowShowWallpaper">false</item>
-    </style>
 </resources>

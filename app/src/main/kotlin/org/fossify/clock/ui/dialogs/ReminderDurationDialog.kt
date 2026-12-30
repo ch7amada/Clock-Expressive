@@ -3,6 +3,7 @@ package org.fossify.clock.ui.dialogs
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
 import android.os.SystemClock
+import android.view.MotionEvent
 import android.view.Window
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
@@ -40,6 +41,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.doOnPreDraw
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import org.fossify.clock.ui.components.ConnectedRadioRow
@@ -53,11 +55,12 @@ import org.fossify.commons.helpers.HOUR_SECONDS
 import org.fossify.commons.helpers.MINUTE_SECONDS
 import org.fossify.commons.R as CommonsR
 
+/** Taps this soon after the screen changed were meant for what was there before. */
+internal const val REPEATED_TAP_MILLIS = 500L
+
 internal fun ComponentActivity.showReminderDurationDialog(
     curSeconds: Int,
     showSecondsForCustom: Boolean = false,
-    cancelOnTouchOutside: Boolean = true,
-    ignoreInputMillis: Long = 0L,
     cancelCallback: (() -> Unit)? = null,
     callback: (Int) -> Unit,
 ): ComponentDialog {
@@ -70,14 +73,20 @@ internal fun ComponentActivity.showReminderDurationDialog(
         HOUR_SECONDS,
         curSeconds,
     )
-    val openedAt = SystemClock.elapsedRealtime()
-    fun isInputArmed(): Boolean =
-        ignoreInputMillis <= 0L || SystemClock.elapsedRealtime() - openedAt >= ignoreInputMillis
-
     var showCustom by mutableStateOf(false)
     val dialog = object : ComponentDialog(this, android.R.style.Theme_DeviceDefault_Dialog) {
+        private var visibleSince = Long.MAX_VALUE
+
+        override fun onStart() {
+            super.onStart()
+            window?.decorView?.doOnPreDraw { visibleSince = SystemClock.uptimeMillis() }
+        }
+
+        // The second tap of a double tap on the button that opened this is neither a choice nor a cancellation.
+        override fun dispatchTouchEvent(ev: MotionEvent): Boolean =
+            ev.downTime - visibleSince < REPEATED_TAP_MILLIS || super.dispatchTouchEvent(ev)
+
         override fun cancel() {
-            if (!isInputArmed()) return
             if (showCustom) {
                 window?.let { WindowCompat.getInsetsController(it, it.decorView).hide(WindowInsetsCompat.Type.ime()) }
                 showCustom = false
@@ -100,10 +109,9 @@ internal fun ComponentActivity.showReminderDurationDialog(
         @Suppress("DEPRECATION")
         setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
     }
-    dialog.setCanceledOnTouchOutside(cancelOnTouchOutside)
+    dialog.setCanceledOnTouchOutside(true)
 
     fun confirm(seconds: Int) {
-        if (!isInputArmed()) return
         if (dialog.isShowing) {
             dialog.dismiss()
             callback(seconds)
@@ -141,7 +149,7 @@ internal fun ComponentActivity.showReminderDurationDialog(
                                 selected = false,
                                 first = presetList.isEmpty(),
                                 last = true,
-                                onClick = { if (isInputArmed()) showCustom = true },
+                                onClick = { showCustom = true },
                             )
                         }
                     }

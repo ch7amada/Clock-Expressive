@@ -34,7 +34,6 @@
     <string name="upcoming_alarm">การแจ้งเตือนที่กำลังจะมาถึง</string>
     <string name="not_scheduled">ไม่ได้ตั้งเวลา</string>
     <string name="missed_alarm">การแจ้งเตือนที่พลาดไป</string>
-    <string name="replaced_by_another_alarm">ถูกแทนที่ด้วยการแจ้งเตือนอื่น</string>
     <string name="alarm_timed_out">การแจ้งเตือนหมดเวลา</string>
     <string name="timers_notification_msg">ตัวจับเวลากำลังทำงาน</string>
     <string name="timer_single_notification_label_msg">ตัวจับเวลาสำหรับ %s กำลังทำงาน</string>

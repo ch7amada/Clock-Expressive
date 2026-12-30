@@ -27,25 +27,19 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ProgressIndicatorDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.layout.boundsInWindow
-import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.hideFromAccessibility
@@ -53,7 +47,6 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
@@ -68,6 +61,7 @@ import org.fossify.clock.ui.components.ListScreen
 import org.fossify.clock.ui.components.PlaybackControls
 import org.fossify.clock.ui.components.SideAction
 import org.fossify.clock.ui.components.TimeText
+import org.fossify.clock.ui.components.addButtonCovers
 import org.fossify.clock.ui.components.attentionPulse
 import org.fossify.clock.ui.components.connectedGroup
 import org.fossify.clock.ui.components.itemMotion
@@ -82,6 +76,7 @@ import sh.calvin.reorderable.rememberReorderableLazyListState
 import org.fossify.commons.R as CommonsR
 
 private val HeroGap = 10.dp
+private val HeroControlsMaxWidth = 480.dp
 
 /** Everything about a timer that does not change while it ticks. */
 @Immutable
@@ -135,9 +130,9 @@ internal fun TimerScreen(
     }
     // One active timer is what the screen is about; several share the list as equals.
     val heroIndex = if (selecting || items.count { it.active } != 1) -1 else items.indexOfFirst { it.active }
-    var heroControlsOverlapFab by remember { mutableStateOf(false) }
-    LaunchedEffect(heroIndex) {
-        if (heroIndex < 0) heroControlsOverlapFab = false
+    val density = LocalDensity.current
+    val addButtonCoversHero by remember(heroIndex, density) {
+        derivedStateOf { listState.layoutInfo.addButtonCovers(heroIndex, HeroControlsMaxWidth, density) }
     }
 
     ListScreen(
@@ -148,7 +143,7 @@ internal fun TimerScreen(
         onAdd = onAdd,
         onDelete = onDelete,
         onClearSelection = onClearSelection,
-        showAddButton = heroIndex < 0 || !heroControlsOverlapFab,
+        showAddButton = !addButtonCoversHero,
     ) { contentPadding ->
         if (timers?.isEmpty() == true) {
             EmptyList(
@@ -157,28 +152,8 @@ internal fun TimerScreen(
                 modifier = Modifier.align(Alignment.Center),
             )
         }
-        val density = LocalDensity.current
-        val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
-        var viewportBounds by remember { mutableStateOf<Rect?>(null) }
-        BoxWithConstraints(
-            modifier = Modifier
-                .fillMaxSize()
-                .onGloballyPositioned { viewportBounds = it.boundsInWindow() },
-        ) {
+        BoxWithConstraints {
             val compactHeight = maxHeight < 400.dp
-            val gutterPx = with(density) { (if (maxWidth < 600.dp) 16.dp else 24.dp).toPx() }
-            val fabReservePx = with(density) { 88.dp.toPx() }
-            val fabMarginBottomPx = with(density) { 16.dp.toPx() }
-            val fabZone = viewportBounds?.let { vp ->
-                val left = if (isRtl) vp.left + gutterPx else vp.right - gutterPx - fabReservePx
-                val right = if (isRtl) vp.left + gutterPx + fabReservePx else vp.right - gutterPx
-                Rect(
-                    left = left,
-                    top = vp.bottom - fabMarginBottomPx - fabReservePx,
-                    right = right,
-                    bottom = vp.bottom,
-                )
-            }
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
                 state = listState,
@@ -229,8 +204,6 @@ internal fun TimerScreen(
                                         progress = { progress(timer.id) },
                                         compactHeight = compactHeight,
                                         controlsEnabled = controlsEnabled,
-                                        fabZone = fabZone,
-                                        onControlsOverlapFabChange = { heroControlsOverlapFab = it },
                                         onToggle = { onToggle(timer) },
                                         onReset = { onReset(timer.id) },
                                     )
@@ -304,15 +277,10 @@ private fun HeroTimer(
     progress: () -> Float?,
     compactHeight: Boolean,
     controlsEnabled: Boolean,
-    fabZone: Rect?,
-    onControlsOverlapFabChange: (Boolean) -> Unit,
     onToggle: () -> Unit,
     onReset: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    DisposableEffect(Unit) {
-        onDispose { onControlsOverlapFabChange(false) }
-    }
     Column(
         modifier = modifier.fillMaxWidth().padding(vertical = if (compactHeight) 0.dp else 12.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -331,12 +299,7 @@ private fun HeroTimer(
             height = if (compactHeight) 56.dp else 96.dp,
             onToggle = onToggle,
             start = resetAction(visible = true, onReset),
-            modifier = Modifier
-                .widthIn(max = 480.dp)
-                .onGloballyPositioned { coords ->
-                    val overlaps = fabZone?.overlaps(coords.boundsInWindow()) == true
-                    onControlsOverlapFabChange(overlaps)
-                },
+            modifier = Modifier.widthIn(max = HeroControlsMaxWidth),
             enabled = controlsEnabled,
             // Also after a reset, while this is still fading out.
             toggleColor = with(MaterialTheme.colorScheme) { if (timer.finished) tertiary else primary },

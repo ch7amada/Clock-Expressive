@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyListLayoutInfo
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.Icon
@@ -41,6 +42,8 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import org.fossify.commons.R as CommonsR
 
@@ -123,6 +126,16 @@ internal fun ListScreen(
             }
         }
     }
+}
+
+/**
+ * Whether controls of [controlsWidth] at the bottom of the item at [index] reach into the space the list keeps free for
+ * the add button. Scrolling to the end moves them out of it. On wide screens there is room for the button beside them.
+ */
+internal fun LazyListLayoutInfo.addButtonCovers(index: Int, controlsWidth: Dp, density: Density): Boolean {
+    val item = visibleItemsInfo.find { it.index == index } ?: return false
+    val besideControls = viewportSize.width - with(density) { controlsWidth.roundToPx() }
+    return item.offset + item.size > viewportEndOffset - afterContentPadding && besideControls < 2 * afterContentPadding
 }
 
 @Composable

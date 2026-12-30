@@ -34,7 +34,6 @@
     <string name="upcoming_alarm">Alarma próxima</string>
     <string name="not_scheduled">No programado</string>
     <string name="missed_alarm">Alarma perdida</string>
-    <string name="replaced_by_another_alarm">Reemplazada por otra alarma</string>
     <string name="alarm_timed_out">El tiempo de la alarma se ha agotado</string>
     <string name="timers_notification_msg">Los temporizadores están en funcionamiento</string>
     <string name="timer_single_notification_label_msg">Temporizador de %s en funcionamiento</string>

@@ -53,5 +53,4 @@
     <string name="alarm_timed_out">זמן הפעולה של ההתראה הסתיים</string>
     <string name="not_scheduled">לא מתוכנן</string>
     <string name="missed_alarm">התראה שלא נענתה</string>
-    <string name="replaced_by_another_alarm">הוחלף על ידי התראה אחרת</string>
 </resources>

@@ -34,7 +34,6 @@
     <string name="upcoming_alarm">Digniinta soo socota</string>
     <string name="not_scheduled">Lama qorsheyn</string>
     <string name="missed_alarm">Digniin la seegay</string>
-    <string name="replaced_by_another_alarm">Waxaa baddashay digniin kale</string>
     <string name="alarm_timed_out">Digniintu waqtigeedi wuu dhammaaday</string>
     <string name="timers_notification_msg">Xillikoobayaal ayaa socda</string>
     <string name="timer_single_notification_label_msg">Xillikoobaha %s ayaa socda</string>

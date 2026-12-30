@@ -75,7 +75,7 @@ class SettingsActivity : SimpleActivity() {
                         onBack = ::finish,
                         onSelectTheme = {
                             config.themeMode = it
-                            syncApplicationNightMode(it, force = true)
+                            syncApplicationNightMode(it)
                             applyResolvedWindowSurface()
                             updateWidgets()
                         },

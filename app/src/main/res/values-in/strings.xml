@@ -51,5 +51,4 @@
     <string name="settings_export_data">Ekspor alarm dan pewaktu</string>
     <string name="not_scheduled">Belum dijadwalkan</string>
     <string name="missed_alarm">Alarm terlewat</string>
-    <string name="replaced_by_another_alarm">Digantikan oleh alarm lain</string>
 </resources>
