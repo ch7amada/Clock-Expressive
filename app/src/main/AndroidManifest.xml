@@ -138,7 +138,7 @@
             android:foregroundServiceType="specialUse">
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="Used to notify the user that alarms are running" />
+                android:value="Used to ring for alarms and finished timers" />
         </service>
 
         <service

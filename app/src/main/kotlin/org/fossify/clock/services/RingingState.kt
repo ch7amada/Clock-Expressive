@@ -2,6 +2,8 @@ package org.fossify.clock.services
 
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.fossify.clock.models.Alarm
+import org.fossify.clock.models.Reminder
+import org.fossify.clock.models.Timer
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.minutes
 
@@ -9,51 +11,57 @@ import kotlin.time.Duration.Companion.minutes
 internal val mutableRinging = MutableStateFlow(RingingState())
 
 /**
- * Which alarms are ringing, oldest first. Only the first one is shown and heard; the others wait until it is
- * dismissed, snoozed or times out.
+ * Which alarms and finished timers are ringing, oldest first. Only one is shown and heard. The others wait until it is
+ * dismissed, snoozed or times out, and timers also wait for all alarms.
  *
- * Every command is decided from the alarm id alone. STOP in particular never depends on the database, where the
- * row of a one-shot alarm may already be gone.
+ * Every command is decided from the id alone. STOP in particular never depends on the database, where the row of a
+ * one-shot alarm or timer may already be gone.
  */
 internal data class RingingState(
     val alarms: List<Alarm> = emptyList(),
+    val timers: List<Timer> = emptyList(),
     private val silencedId: Int? = null,
 ) {
-    val active: Alarm? get() = alarms.firstOrNull()
+    val active: Reminder? get() = alarms.firstOrNull() ?: timers.firstOrNull()
 
-    /** The alarm that should be heard, null while [active] is silenced to pick a snooze duration. */
-    val audible: Alarm? get() = active?.takeIf { it.id != silencedId }
+    /** What should be heard, null while the [active] alarm is silenced to pick a snooze duration. */
+    val audible: Reminder? get() = active?.takeIf { it !is Alarm || it.id != silencedId }
+
+    val waitingTimers: List<Timer> get() = if (alarms.isEmpty()) timers.drop(1) else timers
 
     /** Repeating this for a ringing alarm refreshes it in place. It never rings twice nor moves in the queue. */
-    fun start(alarm: Alarm) = RingingState(
-        alarms = if (alarms.any { it.id == alarm.id }) {
-            alarms.map { if (it.id == alarm.id) alarm else it }
-        } else {
-            alarms + alarm
-        },
+    fun start(alarm: Alarm) = copy(
+        alarms = alarms.withReminder(alarm),
         silencedId = silencedId.takeIf { it != alarm.id },
     )
 
-    fun stop(alarmId: Int) = RingingState(
+    fun start(timer: Timer) = copy(timers = timers.withReminder(timer))
+
+    private fun <T : Reminder> List<T>.withReminder(new: T) =
+        if (any { it.id == new.id }) map { if (it.id == new.id) new else it } else this + new
+
+    fun stop(alarmId: Int) = copy(
         alarms = alarms.filter { it.id != alarmId },
         silencedId = silencedId.takeIf { it != alarmId },
     )
+
+    fun stopTimer(timerId: Int) = copy(timers = timers.filter { it.id != timerId })
 
     /**
      * A command [replayed] after the process died is outdated. The dialog that asked for silence is gone, so nobody
      * would end it.
      */
     fun silence(alarmId: Int, replayed: Boolean = false) =
-        if (active?.id == alarmId && !replayed) copy(silencedId = alarmId) else this
+        if (alarms.firstOrNull()?.id == alarmId && !replayed) copy(silencedId = alarmId) else this
 
     fun resume(alarmId: Int) = copy(silencedId = silencedId.takeIf { it != alarmId })
 
     /**
-     * How long this may last: [ringingLimit] while an alarm is heard, after which it counts as missed, and
-     * [MAX_SILENCE] while it is silenced, after which it is heard again. As the limit only runs while there is
+     * How long this may last: [ringingLimit] while something is heard, after which an alarm counts as missed, and
+     * [MAX_SILENCE] while an alarm is silenced, after which it is heard again. As the limit only runs while there is
      * sound, silence always ends with sound and never with a missed alarm.
      *
-     * A call makes the alarm quiet, so a short limit must not run out before it ends.
+     * A call makes the sound quiet, so a short limit must not run out before it ends.
      */
     fun timeout(ringingLimit: Duration, inCall: Boolean = false) = when {
         audible == null -> MAX_SILENCE

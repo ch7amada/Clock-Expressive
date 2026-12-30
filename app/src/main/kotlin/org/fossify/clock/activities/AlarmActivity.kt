@@ -16,42 +16,48 @@ import androidx.compose.runtime.setValue
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.launch
+import org.fossify.clock.R
 import org.fossify.clock.extensions.alarmController
 import org.fossify.clock.extensions.config
 import org.fossify.clock.extensions.getFormattedTime
+import org.fossify.clock.extensions.timerHelper
 import org.fossify.clock.helpers.ALARM_ID
 import org.fossify.clock.helpers.MAX_SNOOZE_MINUTES
 import org.fossify.clock.helpers.getPassedSeconds
 import org.fossify.clock.models.Alarm
+import org.fossify.clock.models.Reminder
+import org.fossify.clock.models.Timer
 import org.fossify.clock.services.AlarmService
 import org.fossify.clock.services.RingingState
 import org.fossify.clock.ui.alarm.RingingAlarmScreen
 import org.fossify.clock.ui.dialogs.REPEATED_TAP_MILLIS
 import org.fossify.clock.ui.dialogs.showReminderDurationDialog
 import org.fossify.clock.ui.theme.ClockTheme
+import org.fossify.commons.extensions.getFormattedDuration
 import org.fossify.commons.helpers.MINUTE_SECONDS
 import org.fossify.commons.helpers.isOreoMr1Plus
 
 /**
  * Shows the alarm that rings, if there is one. For the app this is the only way to stop it when notifications are
- * blocked.
+ * blocked. A finished timer can also be stopped in the list of timers.
  */
 internal fun Context.openRingingAlarm() {
-    if (AlarmService.ringing.value.active != null) {
+    if (AlarmService.ringing.value.alarms.isNotEmpty()) {
         startActivity(Intent(this, AlarmActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 }
 
-/** Shows the alarm [AlarmService] is ringing for, then the next one, and closes when none is left. */
+/** Shows the alarm or timer [AlarmService] is ringing for, then the next one, and closes when none is left. */
 @Suppress("TooManyFunctions")
 class AlarmActivity : SimpleActivity() {
-    private var alarm by mutableStateOf<Alarm?>(null)
+    private var reminder by mutableStateOf<Reminder?>(null)
+    private val alarm get() = reminder as? Alarm
     private var time by mutableStateOf("")
     private var snoozeDialog by mutableStateOf<ComponentDialog?>(null)
     private var shownAt = 0L
 
     /** Dismissed or snoozed here, but the service may not have processed that yet. */
-    private var handledAlarmId: Int? = null
+    private var handledKey: Any? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -68,15 +74,26 @@ class AlarmActivity : SimpleActivity() {
             // Leaving would hide the alarm but not stop it.
             BackHandler {}
             ClockTheme(window = window) {
-                alarm?.let { alarm ->
-                    RingingAlarmScreen(
-                        alarmId = alarm.id,
-                        label = alarm.label.ifEmpty { getString(org.fossify.commons.R.string.alarm) },
+                when (val reminder = reminder) {
+                    is Alarm -> RingingAlarmScreen(
+                        key = reminder.key,
+                        label = reminder.label.ifEmpty { getString(org.fossify.commons.R.string.alarm) },
                         time = time,
                         actionsEnabled = snoozeDialog == null,
                         onSnooze = { if (!isRepeatedTap()) snoozeAlarm() },
                         onDismiss = { if (!isRepeatedTap()) handleAlarm(alarmController::stopAlarm) },
                     )
+                    is Timer -> RingingAlarmScreen(
+                        key = reminder.key,
+                        label = reminder.label.ifEmpty { getString(R.string.timer) },
+                        time = 0.getFormattedDuration(),
+                        actionsEnabled = true,
+                        onSnooze = null,
+                        onDismiss = {
+                            if (!isRepeatedTap()) handleReminder { timerHelper.dismissTimer(reminder.id!!) }
+                        },
+                    )
+                    null -> Unit
                 }
             }
         }
@@ -108,12 +125,13 @@ class AlarmActivity : SimpleActivity() {
     }
 
     private fun showRingingAlarm(state: RingingState) {
-        if (state.alarms.none { it.id == handledAlarmId }) {
-            handledAlarmId = null
+        val reminders = state.alarms + state.timers
+        if (reminders.none { it.key == handledKey }) {
+            handledKey = null
         }
 
-        val next = state.alarms.firstOrNull { it.id != handledAlarmId }
-        if (next?.id != alarm?.id || next == null) {
+        val next = reminders.firstOrNull { it.key != handledKey }
+        if (next == null || next.key != reminder?.key) {
             snoozeDialog?.dismiss()
             snoozeDialog = null
         }
@@ -122,7 +140,7 @@ class AlarmActivity : SimpleActivity() {
             return
         }
 
-        if (next.id != alarm?.id) {
+        if (next.key != reminder?.key) {
             shownAt = SystemClock.elapsedRealtime()
             time = getFormattedTime(
                 passedSeconds = getPassedSeconds(),
@@ -130,10 +148,10 @@ class AlarmActivity : SimpleActivity() {
                 makeAmPmSmaller = false,
             ).toString()
         }
-        alarm = next
+        reminder = next
     }
 
-    /** The second tap of a double tap must not reach the alarm that has just replaced another one. */
+    /** The second tap of a double tap must not reach what has just replaced another alarm or timer. */
     private fun isRepeatedTap() = SystemClock.elapsedRealtime() - shownAt < REPEATED_TAP_MILLIS
 
     private fun snoozeAlarm() {
@@ -164,9 +182,14 @@ class AlarmActivity : SimpleActivity() {
 
     private fun handleAlarm(action: (alarmId: Int) -> Unit) {
         val alarmId = alarm?.id ?: return
-        if (alarmId == handledAlarmId) return
-        handledAlarmId = alarmId
-        action(alarmId)
+        handleReminder { action(alarmId) }
+    }
+
+    private fun handleReminder(action: () -> Unit) {
+        val key = reminder?.key ?: return
+        if (key == handledKey) return
+        handledKey = key
+        action()
         showRingingAlarm(AlarmService.ringing.value)
     }
 
