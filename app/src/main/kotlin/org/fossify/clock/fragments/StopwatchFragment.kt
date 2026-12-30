@@ -84,6 +84,11 @@ class StopwatchFragment : Fragment() {
 
     private fun togglePlayPause() {
         val activity = activity as? SimpleActivity ?: return
+        if (Stopwatch.state == Stopwatch.State.RUNNING) {
+            // Without the permission it can still be running after a restart, and has to be possible to stop.
+            Stopwatch.toggle()
+            return
+        }
         activity.handleNotificationPermission { granted ->
             if (granted) {
                 Stopwatch.toggle()

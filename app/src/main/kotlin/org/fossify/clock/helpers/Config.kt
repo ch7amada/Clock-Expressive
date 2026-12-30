@@ -5,10 +5,12 @@ import android.content.Context
 import android.content.SharedPreferences
 import android.media.RingtoneManager
 import androidx.core.content.edit
+import kotlinx.serialization.json.Json
 import org.fossify.clock.extensions.gson.gson
 import org.fossify.clock.models.Alarm
 import org.fossify.clock.models.ObfuscatedAlarm
 import org.fossify.clock.models.ObfuscatedTimer
+import org.fossify.clock.models.StopwatchData
 import org.fossify.clock.models.Timer
 import org.fossify.commons.extensions.getDefaultAlarmSound
 import org.fossify.commons.extensions.getDefaultAlarmTitle
@@ -170,6 +172,12 @@ class Config(context: Context) : BaseConfig(context) {
     var timerChannelId: String?
         get() = prefs.getString(TIMER_CHANNEL_ID, null)
         set(id) = prefs.edit { putString(TIMER_CHANNEL_ID, id) }
+
+    var stopwatch: StopwatchData?
+        get() = prefs.getString(STOPWATCH, null)?.let { stored ->
+            runCatching { Json.decodeFromString<StopwatchData>(stored) }.getOrNull()
+        }
+        set(stopwatch) = prefs.edit { putString(STOPWATCH, stopwatch?.let(Json::encodeToString)) }
 
     var stopwatchLapsSort: Int
         get() = prefs.getInt(STOPWATCH_LAPS_SORT_BY, SORT_BY_LAP or SORT_DESCENDING)
