@@ -35,6 +35,22 @@ class TimerStateTest {
     }
 
     @Test
+    fun `a reboot after the wall clock was set keeps the remaining time`() {
+        val changed = after(4_000).copy(wall = 90_000_000)
+        val anchored = started.anchored(changed)
+        assertEquals(6_000, anchored.remaining(changed))
+        assertEquals(5_000, anchored.remaining(TimerClock(elapsed = 500, wall = changed.wall + 1_000, bootCount = 8)))
+        // The small corrections of a synchronized clock are not worth storing.
+        assertSame(started, started.anchored(after(4_000).copy(wall = start.wall + 4_300)))
+    }
+
+    @Test
+    fun `an unknown boot count does not freeze a timer`() {
+        val clock = start.copy(bootCount = 0)
+        assertEquals(4_000, Running(10_000, 4_000).anchored(clock).remaining(clock))
+    }
+
+    @Test
     fun `a reboot continues with the wall clock`() {
         val rebooted = TimerClock(elapsed = 900, wall = start.wall + 4_000, bootCount = 8)
         assertEquals(6_000, started.remaining(rebooted))
@@ -90,8 +106,8 @@ class TimerStateTest {
             Paused(5_000, 700),
             Converters().jsonToTimerState("""{"a":{"type":"Paused","duration":5000,"tick":700}}"""),
         )
-        assertEquals(Idle.javaClass, Converters().jsonToTimerState("""{"a":{"type":"Idle"}}""").javaClass)
-        assertEquals(Finished.javaClass, Converters().jsonToTimerState("""{"state":{"type":"Finished"}}""").javaClass)
+        assertSame(Idle, Converters().jsonToTimerState("""{"a":{"type":"Idle"}}"""))
+        assertSame(Finished, Converters().jsonToTimerState("""{"state":{"type":"Finished"}}"""))
         listOf("garbage", "null", "{}", """{"b":{"type":"Paused"}}""", """{"a":null}""").forEach {
             assertSame(it, Idle, Converters().jsonToTimerState(it))
         }

@@ -11,7 +11,12 @@ class Converters {
     fun jsonToTimerState(value: String?): TimerState {
         if (value.isNullOrEmpty()) return TimerState.Idle
         return try {
-            gson.fromJson(value, StateWrapper::class.java)?.state ?: TimerState.Idle
+            // Gson creates new instances of objects, which are not equal to the real ones.
+            when (val state = gson.fromJson(value, StateWrapper::class.java)?.state) {
+                null, is TimerState.Idle -> TimerState.Idle
+                is TimerState.Finished -> TimerState.Finished
+                else -> state
+            }
         } catch (e: Exception) {
             TimerState.Idle
         }

@@ -12,6 +12,8 @@ import android.os.Looper
 import android.os.SystemClock
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.ProcessLifecycleOwner
 import org.fossify.clock.R
 import org.fossify.clock.extensions.getOpenTimerTabIntent
 import org.fossify.clock.extensions.timerHelper
@@ -46,6 +48,11 @@ class TimerService : Service() {
             TIMER_RUNNING_NOTIFICATION_ID,
             notificationBuilder(getString(R.string.timers_notification_msg)).build()
         )
+        if (ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+            // The app came back before this service could receive the request to stop.
+            stopService()
+            return START_NOT_STICKY
+        }
         updateNotification()
         return START_NOT_STICKY
     }

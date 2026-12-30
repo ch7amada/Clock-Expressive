@@ -2,8 +2,10 @@ package org.fossify.clock.models
 
 import androidx.annotation.Keep
 import kotlinx.serialization.Transient
+import kotlin.math.abs
 
 private const val NOT_ANCHORED = 0
+private const val MAX_CLOCK_DRIFT = 1000L
 
 /**
  * A running timer is stored once, with the moment it ends, and its remaining time is derived from that.
@@ -34,8 +36,8 @@ sealed class TimerState {
         @Transient val bootCount: Int = NOT_ANCHORED,
     ) : TimerState() {
         fun remaining(clock: TimerClock): Long = when (bootCount) {
-            clock.bootCount -> remaining(clock.elapsed)
             NOT_ANCHORED -> tick.coerceAtLeast(0)
+            clock.bootCount -> remaining(clock.elapsed)
             else -> (endsAtWall - clock.wall).coerceAtMost(tick).coerceAtLeast(0)
         }
 
@@ -43,10 +45,17 @@ sealed class TimerState {
         fun remaining(elapsed: Long): Long =
             if (bootCount == NOT_ANCHORED) tick else (endsAtElapsed - elapsed).coerceAtMost(tick).coerceAtLeast(0)
 
-        /** Fixes the end of rows from older versions, backups and previous boots. */
+        /**
+         * Fixes the end of rows from older versions, backups and previous boots. After the wall clock was set, it also
+         * moves [endsAtWall], so that a later reboot does not change the remaining time.
+         */
         fun anchored(clock: TimerClock): Running {
-            if (bootCount == clock.bootCount) return this
             val remaining = remaining(clock)
+            if (bootCount != NOT_ANCHORED && bootCount == clock.bootCount) {
+                val wallEnd = clock.wall + remaining
+                val moved = remaining > 0 && abs(wallEnd - endsAtWall) > MAX_CLOCK_DRIFT
+                return if (moved) copy(endsAtWall = wallEnd) else this
+            }
             return Running(
                 duration = duration,
                 tick = remaining,
