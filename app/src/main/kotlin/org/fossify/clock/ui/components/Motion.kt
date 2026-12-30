@@ -1,6 +1,8 @@
 package org.fossify.clock.ui.components
 
+import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.Animatable
@@ -21,6 +23,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.RoundRect
@@ -34,7 +37,6 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
 
 // Every spring in the app comes from MaterialTheme.motionScheme. Compose ends all of them at once while the animator
@@ -48,6 +50,20 @@ internal fun MotionScheme.swap(
     initialContentExit = fadeOut(fastEffectsSpec()),
     sizeTransform = SizeTransform(clip = false) { _, _ -> snap() },
 )
+
+/**
+ * Gives an [androidx.compose.animation.AnimatedContent] without a size transform the height of the incoming content in
+ * the frame of the change. A size transform, even a snapping one, is a frame late, and so would be the rows below.
+ */
+@Composable
+internal fun AnimatedVisibilityScope.noHeightOnExit(): Modifier {
+    val leaving = transition.targetState == EnterExitState.PostExit
+    return Modifier.layout { measurable, constraints ->
+        val placeable = measurable.measure(constraints)
+        // A layer of its own, because one without height, as around this, draws nothing but the layers in it.
+        layout(placeable.width, if (leaving) 0 else placeable.height) { placeable.placeWithLayer(0, 0) }
+    }
+}
 
 /** Rows fade in and out and spring to their new place when the list changes. */
 @Composable
@@ -104,7 +120,7 @@ private class SpringCornerShape(
     private val height: SpringHeight?,
 ) : Shape {
     override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
-        val drawnSize = if (height == null) size else size.copy(height = height.value)
+        val drawnSize = if (height == null) size else size.copy(height = height.drawn(size.height))
         // A spring may overshoot to values that a corner cannot have.
         fun radius(corner: Dp) = with(density) { corner.toPx() }.coerceIn(0f, drawnSize.minDimension / 2)
         val topRadius = CornerRadius(radius(top.value))
@@ -119,19 +135,23 @@ private class SpringCornerShape(
  */
 @Stable
 internal class SpringHeight(private val scope: CoroutineScope, private val spec: AnimationSpec<Float>) {
-    private var height: Animatable<Float, *>? = null
+    // Observable, because a reused row may ask for its outline before it is measured.
+    private var height by mutableStateOf<Animatable<Float, *>?>(null)
 
-    val value get() = height?.value ?: 0f
+    /** The height to draw, or [measured] as long as this row has none of its own. */
+    fun drawn(measured: Float) = height?.value ?: measured
 
     val modifier = Modifier.layout { measurable, constraints ->
         val placeable = measurable.measure(constraints)
         val target = placeable.height.toFloat()
-        val current = height
-        if (current == null) {
-            height = Animatable(target)
-        } else if (current.targetValue != target) {
-            // Undispatched, to take its first step in the same frame as the rows below.
-            scope.launch(start = CoroutineStart.UNDISPATCHED) { current.animateTo(target, spec) }
+        // Measuring only starts the spring. It must not run again for each of its steps.
+        Snapshot.withoutReadObservation {
+            val current = height
+            if (current == null) {
+                height = Animatable(target)
+            } else if (current.targetValue != target) {
+                scope.launch { current.animateTo(target, spec) }
+            }
         }
         layout(placeable.width, placeable.height) { placeable.place(0, 0) }
     }

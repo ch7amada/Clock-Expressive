@@ -65,6 +65,7 @@ import org.fossify.clock.ui.components.TimeText
 import org.fossify.clock.ui.components.attentionPulse
 import org.fossify.clock.ui.components.connectedGroup
 import org.fossify.clock.ui.components.itemMotion
+import org.fossify.clock.ui.components.noHeightOnExit
 import org.fossify.clock.ui.components.numerals
 import org.fossify.clock.ui.components.step
 import org.fossify.clock.ui.components.supportingContentColor
@@ -208,7 +209,7 @@ internal fun TimerScreen(
                                 targetState = isHero,
                                 modifier = Modifier.weight(1f),
                                 transitionSpec = {
-                                    motion.swap(scaleIn(motion.defaultSpatialSpec(), initialScale = 0.9f))
+                                    motion.swap(scaleIn(motion.defaultSpatialSpec(), initialScale = 0.9f)) using null
                                 },
                                 contentAlignment = Alignment.TopCenter,
                                 label = "Hero timer",
@@ -216,6 +217,7 @@ internal fun TimerScreen(
                                 if (hero) {
                                     HeroTimer(
                                         timer = timer,
+                                        modifier = noHeightOnExit(),
                                         time = { time(timer.id) },
                                         progress = { progress(timer.id) },
                                         compactHeight = compactHeight,
@@ -230,6 +232,7 @@ internal fun TimerScreen(
                                         timer = timer,
                                         time = { time(timer.id) },
                                         progress = { progress(timer.id) },
+                                        modifier = noHeightOnExit(),
                                     ) {
                                         if (selecting) {
                                             DragHandle(timer.id, items.first().id, items.last().id, onMove)
@@ -298,12 +301,13 @@ private fun HeroTimer(
     onControlsOverlapFabChange: (Boolean) -> Unit,
     onToggle: () -> Unit,
     onReset: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     DisposableEffect(Unit) {
         onDispose { onControlsOverlapFabChange(false) }
     }
     Column(
-        modifier = Modifier.fillMaxWidth().padding(vertical = if (compactHeight) 0.dp else 12.dp),
+        modifier = modifier.fillMaxWidth().padding(vertical = if (compactHeight) 0.dp else 12.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(if (compactHeight) 12.dp else 20.dp),
     ) {
@@ -327,7 +331,8 @@ private fun HeroTimer(
                     onControlsOverlapFabChange(overlaps)
                 },
             enabled = controlsEnabled,
-            toggleColor = toggleColor(timer),
+            // Also after a reset, while this is still fading out.
+            toggleColor = with(MaterialTheme.colorScheme) { if (timer.finished) tertiary else primary },
             sideColor = LocalContentColor.current.copy(alpha = 0.12f),
             sideContentColor = LocalContentColor.current,
         )

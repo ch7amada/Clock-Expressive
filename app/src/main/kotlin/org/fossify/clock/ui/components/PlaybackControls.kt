@@ -1,5 +1,6 @@
 package org.fossify.clock.ui.components
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -47,6 +48,9 @@ private fun PlayPauseButton(
 ) {
     val haptics = LocalHapticFeedback.current
     val pressed by interactionSource.collectIsPressedAsState()
+    val colorSpec = MaterialTheme.motionScheme.fastEffectsSpec<Color>()
+    val drawnColor by animateColorAsState(containerColor, colorSpec, label = "Play button color")
+    val iconColor by animateColorAsState(contentColorFor(containerColor), colorSpec, label = "Play icon color")
     val description = stringResource(
         when {
             running -> R.string.stopwatch_pause
@@ -62,7 +66,7 @@ private fun PlayPauseButton(
         shape = controlShape(height, pressed, active = running),
         modifier = modifier.semantics { contentDescription = description },
         enabled = enabled,
-        colors = ButtonDefaults.buttonColors(containerColor, contentColorFor(containerColor)),
+        colors = steadyColors(drawnColor, iconColor),
         contentPadding = PaddingValues(0.dp),
         interactionSource = interactionSource,
     ) {
@@ -93,13 +97,18 @@ private fun SideActionButton(
         shape = controlShape(height, pressed),
         modifier = modifier.semantics { contentDescription = description },
         enabled = enabled,
-        colors = ButtonDefaults.buttonColors(containerColor, contentColor),
+        colors = steadyColors(containerColor, contentColor),
         contentPadding = PaddingValues(0.dp),
         interactionSource = interactionSource,
     ) {
         Icon(painterResource(icon), contentDescription = null, modifier = Modifier.size(controlIconSize(height)))
     }
 }
+
+/** Controls are disabled only for the moment an action or a transition takes, which must not flash as a grey button. */
+@Composable
+private fun steadyColors(container: Color, content: Color) =
+    ButtonDefaults.buttonColors(container, content, disabledContainerColor = container, disabledContentColor = content)
 
 /** An action next to the play button; it takes no space while not [visible]. */
 @Immutable

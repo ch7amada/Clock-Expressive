@@ -6,8 +6,13 @@ import android.view.Window
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.ComponentDialog
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.calculateTargetValue
+import androidx.compose.animation.rememberSplineBasedDecay
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.ScrollScope
+import androidx.compose.foundation.gestures.TargetedFlingBehavior
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,7 +23,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.pager.PageSize
-import androidx.compose.foundation.pager.PagerDefaults
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.VerticalPager
 import androidx.compose.foundation.pager.rememberPagerState
@@ -74,6 +78,7 @@ import androidx.lifecycle.LifecycleOwner
 import java.text.NumberFormat
 import java.util.Locale
 import kotlin.math.abs
+import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import org.fossify.clock.R
@@ -334,10 +339,7 @@ private fun DurationWheel(
                     .height(rowHeight * 3),
                 pageSize = PageSize.Fixed(rowHeight),
                 contentPadding = PaddingValues(vertical = rowHeight),
-                flingBehavior = PagerDefaults.flingBehavior(
-                    state = state,
-                    snapAnimationSpec = motion.defaultSpatialSpec(),
-                ),
+                flingBehavior = wheelFling(state),
             ) { page ->
                 Box(
                     modifier = Modifier
@@ -360,6 +362,32 @@ private fun DurationWheel(
                         maxLines = 1,
                     )
                 }
+            }
+        }
+    }
+}
+
+/** Springs to the number nearest to where the wheel would come to rest. A pager would turn back after a slow drag. */
+@Composable
+private fun wheelFling(state: PagerState): TargetedFlingBehavior {
+    val spring = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
+    val decay = rememberSplineBasedDecay<Float>()
+    return remember(state, spring, decay) {
+        object : TargetedFlingBehavior {
+            override suspend fun ScrollScope.performFling(
+                initialVelocity: Float,
+                onRemainingDistanceUpdated: (Float) -> Unit,
+            ): Float {
+                val rowHeight = state.layoutInfo.pageSize
+                val position = state.currentPage + state.currentPageOffsetFraction
+                val rest = position + decay.calculateTargetValue(0f, initialVelocity) / rowHeight
+                val distance = (rest.roundToInt().coerceIn(0, state.pageCount - 1) - position) * rowHeight
+                var travelled = 0f
+                animate(0f, distance, initialVelocity, spring) { value, _ ->
+                    travelled += scrollBy(value - travelled)
+                    onRemainingDistanceUpdated(distance - travelled)
+                }
+                return 0f
             }
         }
     }

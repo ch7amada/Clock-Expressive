@@ -1,10 +1,8 @@
 package org.fossify.clock.ui.components
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.AnimatedVisibilityScope
-import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
@@ -38,6 +36,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.contentColorFor
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -126,7 +125,7 @@ internal fun ConnectedRowSurface(
                     this.shape = shape
                     clip = true
                 }
-                .drawBehind { drawRect(drawnColor.value, size = size.copy(height = height.value)) }
+                .drawBehind { drawRect(drawnColor.value, size = size.copy(height = height.drawn(size.height))) }
                 .then(height.modifier),
             propagateMinConstraints = true,
         ) {
@@ -326,11 +325,10 @@ internal fun connectedGroup(index: Int, count: Int, heroIndex: Int): IntRange = 
 
 /** An empty ring in which the check mark pops up, also when it arrives together with the first selection. */
 @Composable
-private fun AnimatedVisibilityScope.SelectionMark(selected: Boolean, modifier: Modifier = Modifier) {
-    val motion = MaterialTheme.motionScheme
-    val check = transition.animateFloat({ motion.fastSpatialSpec() }, label = "Check mark") {
-        if (selected && it == EnterExitState.Visible) 1f else 0f
-    }
+private fun SelectionMark(selected: Boolean, modifier: Modifier = Modifier) {
+    val spec = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
+    val check = remember { Animatable(0f) }
+    LaunchedEffect(selected) { check.animateTo(if (selected) 1f else 0f, spec) }
     Box(modifier.size(24.dp)) {
         Box(
             Modifier
