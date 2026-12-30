@@ -4,9 +4,11 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleObserver
 import androidx.lifecycle.OnLifecycleEvent
 import androidx.lifecycle.ProcessLifecycleOwner
+import org.fossify.clock.extensions.hideNotification
 import org.fossify.clock.extensions.timerHelper
 import org.fossify.clock.helpers.Stopwatch
 import org.fossify.clock.helpers.Stopwatch.State
+import org.fossify.clock.helpers.TIMER_RUNNING_NOTIFICATION_ID
 import org.fossify.clock.models.TimerEvent
 import org.fossify.clock.models.TimerState
 import org.fossify.clock.services.StopwatchStopService
@@ -48,6 +50,8 @@ class App : FossifyApp(), LifecycleObserver {
     @OnLifecycleEvent(Lifecycle.Event.ON_START)
     private fun onAppForegrounded() {
         EventBus.getDefault().post(TimerStopService)
+        // It may have been shown without the service.
+        hideNotification(TIMER_RUNNING_NOTIFICATION_ID)
         timerHelper.reconcile()
         if (Stopwatch.state == State.RUNNING) {
             EventBus.getDefault().post(StopwatchStopService)

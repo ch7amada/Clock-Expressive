@@ -25,6 +25,7 @@ import org.fossify.clock.activities.openRingingAlarm
 import org.fossify.clock.extensions.alarmController
 import org.fossify.clock.extensions.config
 import org.fossify.clock.extensions.dbHelper
+import org.fossify.clock.extensions.timerHelper
 import org.fossify.clock.helpers.ALARM_ID
 import org.fossify.clock.helpers.ALARM_NOTIFICATION_ID
 import org.fossify.clock.helpers.AlarmNotificationHelper
@@ -152,6 +153,9 @@ class AlarmService : Service() {
             stopAlarmEffects()
             audioManager.abandonAudioFocusRequest(PAUSE_OTHER_SOUND)
             wakeLock.release()
+            if (old.active != null) {
+                timerHelper.updateFinishedAlerts()
+            }
             // If another START is on its way, the service has to stay in the foreground for it. After a restart
             // Android may not let it come back.
             if (stopSelfResult(lastStartId)) {
@@ -170,6 +174,9 @@ class AlarmService : Service() {
                 // The system only allows this while the app is open. Otherwise the alarm waits for that.
                 openRingingAlarm()
             }
+        }
+        if (old.active == null) {
+            timerHelper.updateFinishedAlerts()
         }
         if (new.audible?.id != old.audible?.id) {
             stopAlarmEffects()

@@ -14,6 +14,6 @@ class HideTimerReceiver : BroadcastReceiver() {
         val timerId = intent.getIntExtra(TIMER_ID, INVALID_TIMER_ID)
         context.hideTimerNotification(timerId)
         // The process may only live as long as this broadcast.
-        goAsync { context.timerHelper.resetTimer(timerId) }
+        goAsync { context.timerHelper.dismissTimer(timerId) }
     }
 }

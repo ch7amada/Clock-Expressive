@@ -2,15 +2,14 @@ package org.fossify.clock.helpers
 
 import android.content.Context
 import android.os.SystemClock
-import org.fossify.clock.extensions.getOpenTimerTabIntent
-import org.fossify.clock.extensions.getTimerNotification
 import org.fossify.clock.extensions.hideNotification
 import org.fossify.clock.extensions.timerDb
 import org.fossify.clock.models.Timer
 import org.fossify.clock.models.TimerClock
 import org.fossify.clock.models.TimerEvent
 import org.fossify.clock.models.TimerState
-import org.fossify.commons.extensions.notificationManager
+import org.fossify.clock.services.mutableRinging
+import org.fossify.clock.services.updateRunningTimers
 import org.fossify.commons.extensions.showErrorToast
 import org.fossify.commons.helpers.isOnMainThread
 import org.greenrobot.eventbus.EventBus
@@ -24,6 +23,7 @@ import java.util.concurrent.Executors
  */
 class TimerHelper(val context: Context) {
     private val timerDao by lazy { context.timerDb }
+    private val notificationHelper by lazy { TimerNotificationHelper(context) }
 
     fun getTimers(callback: (timers: List<Timer>) -> Unit) = inBackground {
         callback(timerDao.getTimers())
@@ -63,9 +63,13 @@ class TimerHelper(val context: Context) {
 
     fun resetTimer(id: Int) = changeState(id) { _, _ -> TimerState.Idle }
 
+    /** Only ends the reminder. The timer may have been started again since the notification was shown. */
+    fun dismissTimer(id: Int) = changeState(id) { state, _ -> if (state is TimerState.Finished) TimerState.Idle else state }
+
     fun deleteTimer(id: Int) = inBackground {
         synchronized(lock) {
             timerDao.deleteTimer(id)
+            remindedIds -= id
             finishDueTimers()
         }
         EventBus.getDefault().post(TimerEvent.Refresh)
@@ -76,6 +80,19 @@ class TimerHelper(val context: Context) {
         val changed = synchronized(lock) { finishDueTimers() }
         if (changed) {
             EventBus.getDefault().post(TimerEvent.Refresh)
+            updateRunningTimers(context)
+        }
+    }
+
+    /** Makes finished timers quiet when an alarm starts to ring, and lets them be heard after it. */
+    fun updateFinishedAlerts() = inBackground {
+        synchronized(lock) {
+            val ids = remindedIds + notificationHelper.getShownTimerIds()
+            if (ids.isNotEmpty()) {
+                timerDao.getTimers()
+                    .filter { it.id in ids && it.state is TimerState.Finished }
+                    .forEach { showFinishedNotification(it, it.id!!) }
+            }
         }
     }
 
@@ -91,6 +108,7 @@ class TimerHelper(val context: Context) {
                     else -> return@synchronized false
                 }
                 if (timer.state is TimerState.Finished) {
+                    remindedIds -= id
                     context.hideNotification(id)
                 }
                 finishDueTimers()
@@ -106,11 +124,15 @@ class TimerHelper(val context: Context) {
         val clock = context.readTimerClock()
         var changed = false
         var nextEnd: Long? = null
-        timerDao.getTimers().forEach { timer ->
+        val timers = timerDao.getTimers()
+        timers.forEach { timer ->
             val id = timer.id ?: return@forEach
             val state = timer.state as? TimerState.Running ?: return@forEach
             val running = state.anchored(clock)
             if (running.remaining(clock) == 0L) {
+                if (!changed) {
+                    notificationHelper.deleteUnusedChannels(timers)
+                }
                 // Ring before storing the result, so that a timer is rather repeated than lost if the process dies.
                 showFinishedNotification(timer, id)
                 timerDao.updateState(id, TimerState.Finished)
@@ -131,8 +153,8 @@ class TimerHelper(val context: Context) {
 
     private fun showFinishedNotification(timer: Timer, id: Int) {
         try {
-            val notification = context.getTimerNotification(timer, context.getOpenTimerTabIntent(id))
-            context.notificationManager.notify(id, notification)
+            notificationHelper.showFinishedTimer(timer, id, quiet = mutableRinging.value.active != null)
+            remindedIds += id
         } catch (e: Exception) {
             context.showErrorToast(e)
         }
@@ -140,6 +162,9 @@ class TimerHelper(val context: Context) {
 
     companion object {
         private val lock = Any()
+
+        /** Finished timers this process still reminds of. */
+        private val remindedIds = mutableSetOf<Int>()
 
         // One thread keeps the actions of the user in order.
         private val executor = Executors.newSingleThreadExecutor()

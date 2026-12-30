@@ -1,16 +1,11 @@
 package org.fossify.clock.extensions
 
 import android.app.AlarmManager
-import android.app.Notification
-import android.app.NotificationChannel
-import android.app.NotificationManager
 import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
-import android.media.AudioAttributes
-import android.media.AudioManager.STREAM_ALARM
 import android.media.RingtoneManager
 import android.os.Handler
 import android.os.Looper
@@ -18,9 +13,6 @@ import android.text.SpannableString
 import android.text.style.RelativeSizeSpan
 import android.widget.Toast
 import androidx.core.app.AlarmManagerCompat
-import androidx.core.app.NotificationCompat
-import androidx.core.net.toUri
-import org.fossify.clock.R
 import org.fossify.clock.activities.SnoozeReminderActivity
 import org.fossify.clock.activities.SplashActivity
 import org.fossify.clock.databases.AppDatabase
@@ -62,8 +54,6 @@ import org.fossify.clock.receivers.UpcomingAlarmReceiver
 import org.fossify.commons.extensions.formatMinutesToTimeString
 import org.fossify.commons.extensions.formatSecondsToTimeString
 import org.fossify.commons.extensions.getDefaultAlarmSound
-import org.fossify.commons.extensions.getProperPrimaryColor
-import org.fossify.commons.extensions.grantReadUriPermission
 import org.fossify.commons.extensions.isAutoTheme
 import org.fossify.commons.extensions.isSystemInDarkMode
 import org.fossify.commons.extensions.notificationManager
@@ -74,7 +64,6 @@ import org.fossify.commons.helpers.FRIDAY_BIT
 import org.fossify.commons.helpers.MINUTE_SECONDS
 import org.fossify.commons.helpers.MONDAY_BIT
 import org.fossify.commons.helpers.SATURDAY_BIT
-import org.fossify.commons.helpers.SILENT
 import org.fossify.commons.helpers.SUNDAY_BIT
 import org.fossify.commons.helpers.THURSDAY_BIT
 import org.fossify.commons.helpers.TUESDAY_BIT
@@ -476,75 +465,6 @@ fun Context.getEnabledAlarms(callback: (result: List<Alarm>?) -> Unit) {
             callback(alarms)
         }
     }
-}
-
-fun Context.getTimerNotification(timer: Timer, pendingIntent: PendingIntent): Notification {
-    var soundUri = timer.soundUri
-    if (soundUri == SILENT) {
-        soundUri = ""
-    } else {
-        grantReadUriPermission(soundUri)
-    }
-
-    val channelId =
-        timer.channelId ?: "simple_timer_channel_${soundUri}_${System.currentTimeMillis()}"
-    timerHelper.insertOrUpdateTimer(timer.copy(channelId = channelId))
-
-    try {
-        notificationManager.deleteNotificationChannel(channelId)
-    } catch (_: Exception) {
-    }
-
-    val audioAttributes = AudioAttributes.Builder()
-        .setUsage(AudioAttributes.USAGE_ALARM)
-        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-        .setLegacyStreamType(STREAM_ALARM)
-        .build()
-
-    val name = getString(R.string.timer)
-    val importance = NotificationManager.IMPORTANCE_HIGH
-    NotificationChannel(channelId, name, importance).apply {
-        setBypassDnd(true)
-        enableLights(true)
-        lightColor = getProperPrimaryColor()
-        setSound(soundUri.toUri(), audioAttributes)
-
-        if (!timer.vibrate) {
-            vibrationPattern = longArrayOf(0L)
-        }
-
-        enableVibration(timer.vibrate)
-        notificationManager.createNotificationChannel(this)
-    }
-
-    val title = timer.label.ifEmpty { getString(R.string.timer) }
-    val builder = NotificationCompat.Builder(this, channelId)
-        .setContentTitle(title)
-        .setContentText(getString(R.string.time_expired))
-        .setSmallIcon(R.drawable.ic_hourglass_vector)
-        .setContentIntent(pendingIntent)
-        .setPriority(NotificationCompat.PRIORITY_MAX)
-        .setDefaults(Notification.DEFAULT_LIGHTS)
-        .setCategory(Notification.CATEGORY_EVENT)
-        .setSound(soundUri.toUri(), STREAM_ALARM)
-        .setChannelId(channelId)
-        .setTimeoutAfter(config.timerMaxReminderSecs * 1000L)
-        .addAction(
-            org.fossify.commons.R.drawable.ic_cross_vector,
-            getString(org.fossify.commons.R.string.dismiss),
-            getHideTimerPendingIntent(timer.id!!)
-        )
-
-    builder.setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-
-    if (timer.vibrate) {
-        val vibrateArray = LongArray(2) { 500 }
-        builder.setVibrate(vibrateArray)
-    }
-
-    val notification = builder.build()
-    notification.flags = notification.flags or Notification.FLAG_INSISTENT
-    return notification
 }
 
 fun Context.getHideTimerPendingIntent(timerId: Int): PendingIntent {
