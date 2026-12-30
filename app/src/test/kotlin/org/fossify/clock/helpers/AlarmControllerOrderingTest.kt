@@ -456,7 +456,7 @@ class AlarmControllerOrderingTest {
     fun `switching off or deleting an alarm stops it if it rings`() {
         val alarms = (1..3).map { sampleAlarm(id = it) }
         val scheduler = FakeSchedulerGateway()
-        val (controller, executor) = newController(FakeAlarmStore(alarms), scheduler, { 1L }) { 2L }
+        val (controller, executor) = newController(FakeAlarmStore(alarms), scheduler) { 1L }
         fun stops() = scheduler.events.filter { it.startsWith("STOP_ALARM") }
 
         mutableRinging.value = RingingState().start(alarms[0]).start(alarms[1])
