@@ -56,9 +56,9 @@ import org.fossify.clock.models.TimerState
 import org.fossify.clock.receivers.AlarmReceiver
 import org.fossify.clock.receivers.HideTimerReceiver
 import org.fossify.clock.receivers.SkipUpcomingAlarmReceiver
+import org.fossify.clock.receivers.SnoozeAlarmReceiver
 import org.fossify.clock.receivers.StopAlarmReceiver
 import org.fossify.clock.receivers.UpcomingAlarmReceiver
-import org.fossify.clock.services.SnoozeService
 import org.fossify.commons.extensions.formatMinutesToTimeString
 import org.fossify.commons.extensions.formatSecondsToTimeString
 import org.fossify.commons.extensions.getDefaultAlarmSound
@@ -584,28 +584,14 @@ fun Context.getSkipUpcomingAlarmPendingIntent(alarmId: Int, notificationId: Int)
 }
 
 fun Context.getSnoozePendingIntent(alarm: Alarm): PendingIntent {
-    val snoozeClass = if (config.useSameSnooze) {
-        SnoozeService::class.java
+    val useSameSnooze = config.useSameSnooze
+    val snoozeClass = if (useSameSnooze) SnoozeAlarmReceiver::class.java else SnoozeReminderActivity::class.java
+    val intent = Intent(this, snoozeClass).setAction("Snooze").putExtra(ALARM_ID, alarm.id)
+    val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+    return if (useSameSnooze) {
+        PendingIntent.getBroadcast(this, alarm.id, intent, flags)
     } else {
-        SnoozeReminderActivity::class.java
-    }
-
-    val intent = Intent(this, snoozeClass).setAction("Snooze")
-    intent.putExtra(ALARM_ID, alarm.id)
-    return if (config.useSameSnooze) {
-        PendingIntent.getService(
-            this,
-            alarm.id,
-            intent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-    } else {
-        PendingIntent.getActivity(
-            this,
-            alarm.id,
-            intent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
+        PendingIntent.getActivity(this, alarm.id, intent, flags)
     }
 }
 

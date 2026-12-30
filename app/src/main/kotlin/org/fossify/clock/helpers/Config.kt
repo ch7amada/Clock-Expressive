@@ -95,6 +95,7 @@ class Config(context: Context) : BaseConfig(context) {
 
     var timerMaxReminderSecs: Int
         get() = prefs.getInt(TIMER_MAX_REMINDER_SECS, DEFAULT_MAX_TIMER_REMINDER_SECS)
+            .coerceIn(1, MAX_REMINDER_SECS)
         set(timerMaxReminderSecs) = prefs.edit {
             putInt(TIMER_MAX_REMINDER_SECS, timerMaxReminderSecs)
         }
@@ -129,9 +130,14 @@ class Config(context: Context) : BaseConfig(context) {
 
     var alarmMaxReminderSecs: Int
         get() = prefs.getInt(ALARM_MAX_REMINDER_SECS, DEFAULT_MAX_ALARM_REMINDER_SECS)
+            .coerceIn(1, MAX_REMINDER_SECS)
         set(alarmMaxReminderSecs) = prefs.edit {
             putInt(ALARM_MAX_REMINDER_SECS, alarmMaxReminderSecs)
         }
+
+    /** [snoozeTime], which older versions let become as long as decades. */
+    val snoozeMinutes: Int
+        get() = snoozeTime.coerceIn(1, MAX_SNOOZE_MINUTES)
 
     var increaseVolumeGradually: Boolean
         get() = prefs.getBoolean(INCREASE_VOLUME_GRADUALLY, true)

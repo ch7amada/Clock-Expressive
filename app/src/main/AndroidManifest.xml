@@ -134,8 +134,6 @@
                 android:value="Used to notify the user that alarms are running" />
         </service>
 
-        <service android:name=".services.SnoozeService" />
-
         <service
             android:name=".services.TimerService"
             android:foregroundServiceType="specialUse">
@@ -159,6 +157,8 @@
         <receiver android:name=".receivers.TimerReceiver" />
 
         <receiver android:name=".receivers.StopAlarmReceiver" />
+
+        <receiver android:name=".receivers.SnoozeAlarmReceiver" />
 
         <receiver android:name=".receivers.SkipUpcomingAlarmReceiver" />
 

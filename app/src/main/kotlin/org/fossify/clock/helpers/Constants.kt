@@ -50,6 +50,10 @@ const val NOTIFICATION_ID = "notification_id"
 const val DEFAULT_ALARM_MINUTES = 480
 const val DEFAULT_MAX_ALARM_REMINDER_SECS = 300
 const val DEFAULT_MAX_TIMER_REMINDER_SECS = 60
+
+// Nobody sets more on purpose, and a forgotten alarm should not ring until the battery is empty.
+const val MAX_REMINDER_SECS = 3 * 60 * 60
+const val MAX_SNOOZE_MINUTES = 12 * 60
 const val SIMPLE_PHONE = "Simple_Phone"
 const val ALARM_NOTIFICATION_CHANNEL_ID = "Alarm_Channel"
 const val UPCOMING_ALARM_CHANNEL_ID = "Early Alarm Dismissal"

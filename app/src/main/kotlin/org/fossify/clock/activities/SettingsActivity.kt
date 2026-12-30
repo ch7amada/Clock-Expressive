@@ -19,6 +19,7 @@ import org.fossify.clock.extensions.timerDb
 import org.fossify.clock.extensions.updateWidgets
 import org.fossify.clock.helpers.DEFAULT_MAX_ALARM_REMINDER_SECS
 import org.fossify.clock.helpers.DEFAULT_MAX_TIMER_REMINDER_SECS
+import org.fossify.clock.helpers.MAX_SNOOZE_MINUTES
 import org.fossify.clock.helpers.EXPORT_BACKUP_MIME_TYPE
 import org.fossify.clock.helpers.ExportHelper
 import org.fossify.clock.helpers.IMPORT_BACKUP_MIME_TYPES
@@ -150,7 +151,7 @@ class SettingsActivity : SimpleActivity() {
             alarmReminder = formatSecondsToTimeString(config.alarmMaxReminderSecs),
             increaseVolume = config.increaseVolumeGradually,
             useSameSnooze = config.useSameSnooze,
-            snoozeDuration = formatMinutesToTimeString(config.snoozeTime),
+            snoozeDuration = formatMinutesToTimeString(config.snoozeMinutes),
             timerReminder = formatSecondsToTimeString(config.timerMaxReminderSecs),
         )
     }
@@ -166,7 +167,10 @@ class SettingsActivity : SimpleActivity() {
     }
 
     private fun pickSnoozeDuration() {
-        showReminderDurationDialog(curSeconds = config.snoozeTime * MINUTE_SECONDS) {
+        showReminderDurationDialog(
+            curSeconds = config.snoozeMinutes * MINUTE_SECONDS,
+            maxSeconds = MAX_SNOOZE_MINUTES * MINUTE_SECONDS,
+        ) {
             config.snoozeTime = it / MINUTE_SECONDS
             refreshSettings()
         }
