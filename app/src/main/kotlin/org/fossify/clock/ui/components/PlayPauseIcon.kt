@@ -10,6 +10,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.lerp
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
@@ -45,8 +46,13 @@ internal fun PlayPauseIcon(running: Boolean, size: Dp) {
         animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
         label = "Play pause icon",
     )
-    // The halves overlap, so a translucent colour applies to the finished icon.
-    Canvas(Modifier.size(size).graphicsLayer { alpha = color.alpha }) {
+    // The halves overlap, so a translucent colour applies to the finished icon. That is kept between frames, because
+    // paths this complex cost the GPU a render pass of their own whenever they are drawn.
+    val layer = Modifier.graphicsLayer {
+        alpha = color.alpha
+        compositingStrategy = CompositingStrategy.Offscreen
+    }
+    Canvas(Modifier.size(size).then(layer)) {
         val fraction = progress.value.coerceIn(0f, 1f)
         path.rewind()
         PlayHalves.zip(PauseBars) { half, bar ->
