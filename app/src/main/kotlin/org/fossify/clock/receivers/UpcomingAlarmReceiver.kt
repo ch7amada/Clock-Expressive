@@ -8,7 +8,7 @@ import android.content.Context
 import android.content.Intent
 import androidx.core.app.NotificationCompat
 import org.fossify.clock.R
-import org.fossify.clock.extensions.getClosestEnabledAlarmString
+import org.fossify.clock.extensions.getClosestEnabledAlarmStringSync
 import org.fossify.clock.extensions.getOpenAlarmTabIntent
 import org.fossify.clock.extensions.getSkipUpcomingAlarmPendingIntent
 import org.fossify.clock.extensions.goAsync
@@ -35,40 +35,41 @@ class UpcomingAlarmReceiver : BroadcastReceiver() {
     }
 
     private fun showUpcomingAlarmNotification(context: Context, alarmId: Int) {
-        context.getClosestEnabledAlarmString { alarmString ->
-            val notificationManager = context.notificationManager
-            NotificationChannel(
-                UPCOMING_ALARM_CHANNEL_ID,
-                context.getString(R.string.upcoming_alarm),
-                NotificationManager.IMPORTANCE_DEFAULT
-            ).apply {
-                setBypassDnd(true)
-                setSound(null, null)
-                notificationManager.createNotificationChannel(this)
-            }
-
-            val contentIntent = context.getOpenAlarmTabIntent()
-            val dismissIntent = context.getSkipUpcomingAlarmPendingIntent(
-                alarmId = alarmId, notificationId = UPCOMING_ALARM_NOTIFICATION_ID
-            )
-
-            val notification = NotificationCompat.Builder(context, UPCOMING_ALARM_CHANNEL_ID)
-                .setContentTitle(context.getString(R.string.upcoming_alarm))
-                .setContentText(alarmString)
-                .setSmallIcon(R.drawable.ic_alarm_vector)
-                .setPriority(Notification.PRIORITY_LOW)
-                .addAction(
-                    0,
-                    context.getString(org.fossify.commons.R.string.dismiss),
-                    dismissIntent
-                )
-                .setContentIntent(contentIntent)
-                .setSound(null)
-                .setAutoCancel(true)
-                .setChannelId(UPCOMING_ALARM_CHANNEL_ID)
-                .build()
-
-            notificationManager.notify(UPCOMING_ALARM_NOTIFICATION_ID, notification)
+        val alarmString = context.getClosestEnabledAlarmStringSync()
+        if (alarmString.isEmpty()) return
+        val notificationManager = context.notificationManager
+        NotificationChannel(
+            UPCOMING_ALARM_CHANNEL_ID,
+            context.getString(R.string.upcoming_alarm),
+            NotificationManager.IMPORTANCE_DEFAULT
+        ).apply {
+            setBypassDnd(true)
+            setSound(null, null)
+            notificationManager.createNotificationChannel(this)
         }
+
+        val contentIntent = context.getOpenAlarmTabIntent()
+        val dismissIntent = context.getSkipUpcomingAlarmPendingIntent(
+            alarmId = alarmId,
+            notificationId = UPCOMING_ALARM_NOTIFICATION_ID,
+        )
+
+        val notification = NotificationCompat.Builder(context, UPCOMING_ALARM_CHANNEL_ID)
+            .setContentTitle(context.getString(R.string.upcoming_alarm))
+            .setContentText(alarmString)
+            .setSmallIcon(R.drawable.ic_alarm_vector)
+            .setPriority(Notification.PRIORITY_LOW)
+            .addAction(
+                0,
+                context.getString(org.fossify.commons.R.string.dismiss),
+                dismissIntent,
+            )
+            .setContentIntent(contentIntent)
+            .setSound(null)
+            .setAutoCancel(true)
+            .setChannelId(UPCOMING_ALARM_CHANNEL_ID)
+            .build()
+
+        notificationManager.notify(UPCOMING_ALARM_NOTIFICATION_ID, notification)
     }
 }

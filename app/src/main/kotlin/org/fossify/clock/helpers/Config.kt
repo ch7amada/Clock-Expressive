@@ -1,5 +1,6 @@
 package org.fossify.clock.helpers
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.content.SharedPreferences
 import android.media.RingtoneManager
@@ -20,7 +21,16 @@ class Config(context: Context) : BaseConfig(context) {
         private const val THEME_MODE = "theme_mode"
         private const val COLOR_PALETTE = "color_palette"
 
-        fun newInstance(context: Context) = Config(context)
+        @SuppressLint("StaticFieldLeak")
+        @Volatile
+        private var instance: Config? = null
+
+        fun newInstance(context: Context): Config {
+            val appContext = context.applicationContext
+            return instance ?: synchronized(this) {
+                instance ?: Config(appContext).also { instance = it }
+            }
+        }
     }
 
     private val appearancePrefs by lazy {

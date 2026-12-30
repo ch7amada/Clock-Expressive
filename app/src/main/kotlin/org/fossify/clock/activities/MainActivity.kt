@@ -7,6 +7,8 @@ import android.content.res.Configuration
 import android.graphics.drawable.Icon
 import android.graphics.drawable.LayerDrawable
 import android.os.Bundle
+import android.os.Looper
+import android.view.ViewTreeObserver
 import android.view.WindowManager
 import androidx.activity.compose.setContent
 import androidx.compose.animation.AnimatedVisibility
@@ -58,6 +60,7 @@ import androidx.compose.material3.ShortNavigationBarItemDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -81,14 +84,15 @@ import androidx.fragment.app.FragmentManager
 import androidx.fragment.app.commitNow
 import androidx.fragment.compose.AndroidFragment
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import org.fossify.clock.BuildConfig
 import org.fossify.clock.R
 import org.fossify.clock.extensions.alarmController
 import org.fossify.clock.extensions.config
-import org.fossify.clock.extensions.getEnabledAlarms
 import org.fossify.clock.extensions.handleFullScreenNotificationsPermission
-import org.fossify.clock.extensions.updateWidgets
+import org.fossify.clock.extensions.syncCommonsAutoThemeColors
 import org.fossify.clock.fragments.AlarmFragment
 import org.fossify.clock.fragments.ClockFragment
 import org.fossify.clock.fragments.StopwatchFragment
@@ -117,13 +121,13 @@ import org.fossify.commons.extensions.launchMoreAppsFromUsIntent
 import org.fossify.commons.extensions.shortcutManager
 import org.fossify.commons.extensions.storeNewYourAlarmSound
 import org.fossify.commons.extensions.toast
-import org.fossify.commons.helpers.ensureBackgroundThread
 import java.time.temporal.WeekFields
 import java.util.Locale
 
 class MainActivity : SimpleActivity() {
     private lateinit var pagerState: PagerState
     private val selectedTab get() = pagerState.settledPage
+    private var mountAllTabs by mutableStateOf(false)
     private var pendingTab: TabRequest? = null
     private val tabLifecycleCallbacks = object : FragmentManager.FragmentLifecycleCallbacks() {
         override fun onFragmentResumed(fm: FragmentManager, fragment: Fragment) {
@@ -142,25 +146,50 @@ class MainActivity : SimpleActivity() {
         super.onCreate(savedInstanceState)
         setupPager(savedInstanceState)
         setContent { ClockTheme(window = window) { MainScreen() } }
-        appLaunched(BuildConfig.APPLICATION_ID)
         // Commons pads the host horizontally for side navigation bars and cutouts.
         setupEdgeToEdge()
 
-        updateWidgets()
-        migrateFirstDayOfWeek()
-        ensureBackgroundThread {
-            alarmController.rescheduleEnabledAlarms()
-        }
-
-        getEnabledAlarms { enabledAlarms ->
-            if (!enabledAlarms.isNullOrEmpty()) {
-                handleFullScreenNotificationsPermission {
-                    if (!it) {
+        alarmController.rescheduleEnabledAlarmsAsync(
+            notifyUiIfUnchanged = false,
+            preserveOverrides = true,
+        ) { summary ->
+            if (!isFinishing && !isDestroyed && summary.hasEnabledAlarms) {
+                handleFullScreenNotificationsPermission { granted ->
+                    if (!granted) {
                         toast(org.fossify.commons.R.string.notifications_disabled)
                     }
                 }
             }
         }
+        schedulePostFirstFrameWork()
+    }
+
+    private fun schedulePostFirstFrameWork() {
+        val decorView = window.decorView
+        val onDrawListener = object : ViewTreeObserver.OnDrawListener {
+            private var scheduled = false
+
+            override fun onDraw() {
+                if (scheduled) return
+                scheduled = true
+                decorView.post {
+                    if (decorView.viewTreeObserver.isAlive) {
+                        decorView.viewTreeObserver.removeOnDrawListener(this)
+                    }
+                    if (isFinishing || isDestroyed) return@post
+                    Looper.myQueue().addIdleHandler {
+                        if (!isFinishing && !isDestroyed) {
+                            mountAllTabs = true
+                        }
+                        false
+                    }
+                    syncCommonsAutoThemeColors()
+                    appLaunched(BuildConfig.APPLICATION_ID)
+                    migrateFirstDayOfWeek()
+                }
+            }
+        }
+        decorView.viewTreeObserver.addOnDrawListener(onDrawListener)
     }
 
     override fun onResume() {
@@ -191,12 +220,13 @@ class MainActivity : SimpleActivity() {
     private fun checkShortcuts() {
         val appIconColor = config.appIconColor
         if (config.lastHandledShortcutColor != appIconColor) {
-            val stopWatchShortcutInfo = getLaunchStopwatchShortcut(appIconColor)
-
-            try {
-                shortcutManager.dynamicShortcuts = listOf(stopWatchShortcutInfo)
-                config.lastHandledShortcutColor = appIconColor
-            } catch (ignored: Exception) {
+            lifecycleScope.launch(Dispatchers.IO) {
+                val stopWatchShortcutInfo = getLaunchStopwatchShortcut(appIconColor)
+                try {
+                    shortcutManager.dynamicShortcuts = listOf(stopWatchShortcutInfo)
+                    config.lastHandledShortcutColor = appIconColor
+                } catch (_: Exception) {
+                }
             }
         }
     }
@@ -235,13 +265,16 @@ class MainActivity : SimpleActivity() {
     @Composable
     private fun MainScreen() {
         val scope = rememberCoroutineScope()
+        LaunchedEffect(pagerState.settledPage) {
+            deliverTabRequest()
+        }
         Surface(color = MaterialTheme.colorScheme.surface) {
             Column(Modifier.fillMaxSize()) {
                 MainHeader()
                 HorizontalPager(
                     state = pagerState,
                     modifier = Modifier.weight(1f),
-                    beyondViewportPageCount = TABS_COUNT - 1,
+                    beyondViewportPageCount = if (mountAllTabs) TABS_COUNT - 1 else 0,
                     // AndroidFragment derives its container ID from the composition key.
                     key = { MainTab.entries[it].name },
                 ) { page ->

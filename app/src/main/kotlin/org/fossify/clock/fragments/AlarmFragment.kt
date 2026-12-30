@@ -22,19 +22,16 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.fossify.clock.R
-import org.fossify.clock.activities.MainActivity
 import org.fossify.clock.activities.SimpleActivity
 import org.fossify.clock.dialogs.ChangeAlarmSortDialog
 import org.fossify.clock.dialogs.EditAlarmDialog
 import org.fossify.clock.extensions.alarmController
-import org.fossify.clock.extensions.cancelAlarmClock
 import org.fossify.clock.extensions.config
 import org.fossify.clock.extensions.createNewAlarm
 import org.fossify.clock.extensions.dbHelper
 import org.fossify.clock.extensions.firstDayOrder
 import org.fossify.clock.extensions.getFormattedTime
 import org.fossify.clock.extensions.handleFullScreenNotificationsPermission
-import org.fossify.clock.extensions.updateWidgets
 import org.fossify.clock.helpers.DEFAULT_ALARM_MINUTES
 import org.fossify.clock.helpers.SORT_BY_ALARM_TIME
 import org.fossify.clock.helpers.SORT_BY_DATE_AND_TIME
@@ -63,6 +60,7 @@ class AlarmFragment : Fragment() {
     private var rows by mutableStateOf<List<AlarmListItem>?>(null)
     private var selectedIds by mutableStateOf(emptySet<Int>())
     private var alarmLoad: Job? = null
+    private var reloadOnResume = false
     private var currentEditAlarmDialog: EditAlarmDialog? = null
     private val dateChangeReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) = setupAlarms()
@@ -98,7 +96,6 @@ class AlarmFragment : Fragment() {
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
         requireActivity().onBackPressedDispatcher.addCallback(viewLifecycleOwner, selectionBackCallback)
-        setupAlarms()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -125,6 +122,8 @@ class AlarmFragment : Fragment() {
         ContextCompat.registerReceiver(
             requireContext(), dateChangeReceiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED,
         )
+        reloadOnResume = false
+        setupAlarms()
     }
 
     override fun onStop() {
@@ -134,7 +133,15 @@ class AlarmFragment : Fragment() {
 
     override fun onResume() {
         super.onResume()
-        setupAlarms()
+        if (reloadOnResume) {
+            reloadOnResume = false
+            setupAlarms()
+        }
+    }
+
+    override fun onPause() {
+        reloadOnResume = true
+        super.onPause()
     }
 
     fun showSortingDialog() {
@@ -147,30 +154,34 @@ class AlarmFragment : Fragment() {
         val owner = viewLifecycleOwnerLiveData.value ?: return
         alarmLoad?.cancel()
         alarmLoad = owner.lifecycleScope.launch {
-            val loadedAlarms = withContext(Dispatchers.IO) { context.dbHelper.getAlarms() }
-            val config = context.config
-            val sortedAlarms = when (config.alarmSort) {
-                SORT_BY_ALARM_TIME -> loadedAlarms.sortedBy { it.timeInMinutes }
-                SORT_BY_DATE_CREATED -> loadedAlarms.sortedBy { it.id }
-                SORT_BY_DATE_AND_TIME -> loadedAlarms.sortedWith(
-                    compareBy<Alarm> { context.firstDayOrder(it.days) }.thenBy { it.timeInMinutes },
-                )
+            val (sortedAlarms, builtRows) = withContext(Dispatchers.IO) {
+                val loadedAlarms = context.dbHelper.getAlarms()
+                val config = context.config
+                val sorted = when (config.alarmSort) {
+                    SORT_BY_ALARM_TIME -> loadedAlarms.sortedBy { it.timeInMinutes }
+                    SORT_BY_DATE_CREATED -> loadedAlarms.sortedBy { it.id }
+                    SORT_BY_DATE_AND_TIME -> loadedAlarms.sortedWith(
+                        compareBy<Alarm> { context.firstDayOrder(it.days) }.thenBy { it.timeInMinutes },
+                    )
 
-                SORT_BY_CUSTOM -> {
-                    val order = config.alarmsCustomSorting.split(", ")
-                        .mapNotNull(String::toIntOrNull)
-                        .withIndex()
-                        .associate { (index, id) -> id to index }
-                    if (order.isEmpty()) {
-                        loadedAlarms.sortedBy { it.id }
-                    } else {
-                        loadedAlarms.sortedBy { order[it.id] ?: Int.MAX_VALUE }
+                    SORT_BY_CUSTOM -> {
+                        val order = config.alarmsCustomSorting.split(", ")
+                            .mapNotNull(String::toIntOrNull)
+                            .withIndex()
+                            .associate { (index, id) -> id to index }
+                        if (order.isEmpty()) {
+                            loadedAlarms.sortedBy { it.id }
+                        } else {
+                            loadedAlarms.sortedBy { order[it.id] ?: Int.MAX_VALUE }
+                        }
                     }
-                }
 
-                else -> loadedAlarms
+                    else -> loadedAlarms
+                }
+                sorted to buildAlarmRows(context, sorted)
             }
-            publishAlarms(sortedAlarms)
+            this@AlarmFragment.alarms = sortedAlarms
+            rows = builtRows
             clearSelection()
         }
     }
@@ -178,6 +189,10 @@ class AlarmFragment : Fragment() {
     private fun publishAlarms(alarms: List<Alarm>) {
         val context = context ?: return
         this.alarms = alarms
+        rows = buildAlarmRows(context, alarms)
+    }
+
+    private fun buildAlarmRows(context: Context, alarms: List<Alarm>): List<AlarmListItem> {
         val now = Calendar.getInstance()
         val nextAlarmId = alarms.asSequence()
             .filter { it.isEnabled }
@@ -185,17 +200,25 @@ class AlarmFragment : Fragment() {
             .filter { (_, occurrence) -> occurrence > now }
             .minWithOrNull(compareBy({ it.second }, { it.first }))
             ?.first
-        rows = alarms.map { alarm ->
+        val everyDayText = context.getString(CommonsR.string.every_day)
+        val notScheduledText = context.getString(R.string.not_scheduled)
+        val todayText = context.getString(CommonsR.string.today)
+        val tomorrowText = context.getString(CommonsR.string.tomorrow)
+        return alarms.map { alarm ->
             val days = when {
-                alarm.days == EVERY_DAY_BIT -> context.getString(CommonsR.string.every_day)
+                alarm.days == EVERY_DAY_BIT -> everyDayText
                 alarm.isRecurring() -> context.getSelectedDaysString(alarm.days)
-                !alarm.isEnabled -> context.getString(R.string.not_scheduled)
-                alarm.isToday() -> context.getString(CommonsR.string.today)
-                else -> context.getString(CommonsR.string.tomorrow)
+                !alarm.isEnabled -> notScheduledText
+                alarm.isToday() -> todayText
+                else -> tomorrowText
             }
             AlarmListItem(
                 id = alarm.id,
-                time = context.getFormattedTime(alarm.timeInMinutes * 60, showSeconds = false, makeAmPmSmaller = false).toString(),
+                time = context.getFormattedTime(
+                    alarm.timeInMinutes * SECONDS_PER_MINUTE,
+                    showSeconds = false,
+                    makeAmPmSmaller = false,
+                ).toString(),
                 days = days,
                 label = alarm.label,
                 enabled = alarm.isEnabled,
@@ -238,8 +261,6 @@ class AlarmFragment : Fragment() {
             onDismiss = { currentEditAlarmDialog = null },
         ) {
             alarm.id = it
-            setupAlarms()
-            checkAlarmState(alarm)
         }
     }
 
@@ -248,10 +269,10 @@ class AlarmFragment : Fragment() {
         val toDelete = alarms.filter { it.id in selectedIds }
         if (toDelete.isEmpty()) return
 
-        activity.dbHelper.deleteAlarms(ArrayList(toDelete))
+        alarmLoad?.cancel()
         publishAlarms(alarms.filterNot { it.id in selectedIds })
         clearSelection()
-        EventBus.getDefault().post(AlarmEvent.Refresh)
+        activity.applicationContext.alarmController.deleteAlarms(toDelete, notifyUi = true)
     }
 
     private fun moveAlarm(fromId: Int, toId: Int) {
@@ -278,55 +299,40 @@ class AlarmFragment : Fragment() {
                 updateAlarmEnabledState(id, enabled)
             }
         } else {
-            if (!alarm.isRecurring()) {
-                val updated = alarm.copy()
-                updateNonRecurringAlarmDay(updated)
-                activity.dbHelper.updateAlarm(updated)
-                replaceAlarm(updated)
-            }
             updateAlarmEnabledState(id, enabled)
         }
     }
 
     private fun updateAlarmEnabledState(id: Int, enabled: Boolean) {
         val activity = activity as? SimpleActivity ?: return
+        val appContext = activity.applicationContext
+        val controller = appContext.alarmController
         activity.handleFullScreenNotificationsPermission { granted ->
             if (!granted) {
                 setupAlarms()
                 return@handleFullScreenNotificationsPermission
             }
 
-            val alarm = alarms.firstOrNull { it.id == id }?.copy(isEnabled = enabled)
-                ?: return@handleFullScreenNotificationsPermission
-            if (activity.dbHelper.updateAlarmEnabledState(id, enabled)) {
-                checkAlarmState(alarm)
-                if (!enabled && alarm.oneShot) {
-                    activity.dbHelper.deleteAlarms(arrayListOf(alarm))
-                    setupAlarms()
-                } else {
-                    replaceAlarm(alarm)
+            val existing = alarms.firstOrNull { it.id == id }
+            if (existing != null) {
+                val optimistic = existing.copy(isEnabled = enabled).also {
+                    if (!it.isRecurring()) updateNonRecurringAlarmDay(it)
                 }
-            } else {
-                activity.toast(CommonsR.string.unknown_error_occurred)
+                alarmLoad?.cancel()
+                if (!enabled && optimistic.oneShot) {
+                    publishAlarms(alarms.filterNot { it.id == id })
+                } else {
+                    publishAlarms(alarms.map { if (it.id == id) optimistic else it })
+                }
             }
-            activity.updateWidgets()
-        }
-    }
 
-    private fun replaceAlarm(alarm: Alarm) {
-        publishAlarms(alarms.map { if (it.id == alarm.id) alarm else it })
-        // A query already in flight may have read the row before the write.
-        if (alarmLoad?.isActive == true) setupAlarms()
-    }
-
-    private fun checkAlarmState(alarm: Alarm) {
-        val activity = activity as? MainActivity ?: return
-        if (alarm.isEnabled) {
-            activity.alarmController.scheduleNextOccurrence(alarm = alarm, showToasts = true)
-        } else {
-            activity.cancelAlarmClock(alarm)
+            controller.setAlarmEnabled(alarmId = id, enabled = enabled, showToasts = enabled) { updated ->
+                if (!updated) {
+                    appContext.toast(CommonsR.string.unknown_error_occurred)
+                    setupAlarms()
+                }
+            }
         }
-        activity.updateClockTabAlarm()
     }
 
     fun updateAlarmSound(alarmSound: AlarmSound) {
@@ -336,5 +342,9 @@ class AlarmFragment : Fragment() {
     @Subscribe(threadMode = ThreadMode.MAIN)
     fun onMessageEvent(@Suppress("unused") event: AlarmEvent.Refresh) {
         setupAlarms()
+    }
+
+    private companion object {
+        const val SECONDS_PER_MINUTE = 60
     }
 }
