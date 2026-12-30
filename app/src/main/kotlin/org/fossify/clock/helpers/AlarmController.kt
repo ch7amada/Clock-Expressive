@@ -70,7 +70,6 @@ internal interface AlarmSchedulerGateway {
     fun hideUpcomingNotification()
     fun notifyObservers(updateWidgets: Boolean, refreshUi: Boolean)
     fun showRemainingTimeToast(toastRequest: Int, remainingMillis: Long)
-    fun postAlarmStopped(alarmId: Int)
     fun sendServiceAction(action: String, alarmId: Int)
     fun postToMain(action: () -> Unit)
 }
@@ -680,7 +679,6 @@ class AlarmController internal constructor(
      */
     fun stopAlarm(alarmId: Int) {
         scheduler.sendServiceAction(AlarmService.ACTION_STOP_ALARM, alarmId)
-        scheduler.postAlarmStopped(alarmId)
 
         runOrdered {
             synchronized(scheduleLock) {
@@ -706,7 +704,6 @@ class AlarmController internal constructor(
      */
     fun snoozeAlarm(alarmId: Int, snoozeMinutes: Int) {
         scheduler.sendServiceAction(AlarmService.ACTION_STOP_ALARM, alarmId)
-        scheduler.postAlarmStopped(alarmId)
 
         runOrdered {
             synchronized(scheduleLock) {
@@ -917,10 +914,6 @@ private class AndroidAlarmSchedulerGateway(
         toast.show()
     }
 
-    override fun postAlarmStopped(alarmId: Int) {
-        bus.post(AlarmEvent.Stopped(alarmId))
-    }
-
     @Suppress("TooGenericExceptionCaught")
     override fun sendServiceAction(action: String, alarmId: Int) {
         try {
@@ -937,12 +930,7 @@ private class AndroidAlarmSchedulerGateway(
                 else -> throw IllegalArgumentException("Unknown action: $action")
             }
         } catch (e: Exception) {
-            if (action == AlarmService.ACTION_STOP_ALARM) {
-                context.hideNotification(ALARM_NOTIFICATION_ID)
-                context.hideNotification(AlarmService.ALT_ALARM_NOTIFICATION_ID)
-            } else {
-                context.showErrorToast(e)
-            }
+            context.showErrorToast(e)
         }
     }
 

@@ -58,7 +58,6 @@ import kotlin.math.roundToInt
 import org.fossify.commons.R as CommonsR
 
 private val MIN_DIAL_HEIGHT = 180.dp
-private val MATERIAL_DIAL_HEIGHT = 264.dp
 
 @OptIn(ExperimentalMaterial3Api::class)
 internal fun showAlarmTimePicker(
@@ -161,9 +160,11 @@ private fun AlarmTimePicker(
                     } else {
                         TimePickerLayoutType.Vertical
                     }
-                    val chromeHeight = (verticalPadding * 2) + (if (compactHeight) 92.dp else 112.dp) * fontScale.coerceAtLeast(1f)
-                    val dialBudgetHeight = (availableHeight - chromeHeight).coerceAtLeast(0.dp)
-                    val preferKeyboard = compactHeight && dialBudgetHeight < MIN_DIAL_HEIGHT
+                    // Title, buttons and padding; what they leave decides how large the dial can be.
+                    val chromeHeight = verticalPadding * 2 +
+                        (if (compactHeight) 92.dp else 112.dp) * fontScale.coerceAtLeast(1f)
+                    val dialHeight = availableHeight - chromeHeight
+                    val preferKeyboard = compactHeight && dialHeight < MIN_DIAL_HEIGHT
                     var useKeyboard by rememberSaveable(preferKeyboard) { mutableStateOf(preferKeyboard) }
 
                     Column(Modifier.padding(horizontal = horizontalPadding, vertical = verticalPadding)) {
@@ -183,27 +184,7 @@ private fun AlarmTimePicker(
                             if (useKeyboard) {
                                 TimeInput(state = state)
                             } else {
-                                val pickerModifier = if (
-                                    layout == TimePickerLayoutType.Horizontal &&
-                                    dialBudgetHeight in MIN_DIAL_HEIGHT..MATERIAL_DIAL_HEIGHT
-                                ) {
-                                    Modifier.fitWithinHeight(dialBudgetHeight)
-                                } else {
-                                    Modifier
-                                }
-                                TimePicker(
-                                    state = state,
-                                    modifier = pickerModifier,
-                                    shapes = TimePickerDefaults.shapes(timeFieldShape = MaterialTheme.shapes.large),
-                                    colors = TimePickerDefaults.colors(
-                                        clockDialColor = colors.surfaceContainerLow,
-                                        timeSelectorSelectedContainerColor = colors.primaryContainer,
-                                        timeSelectorSelectedContentColor = colors.onPrimaryContainer,
-                                        timeSelectorContainerColor = colors.surfaceContainerLow,
-                                        timeSelectorContentColor = colors.onSurface,
-                                    ),
-                                    layoutType = layout,
-                                )
+                                AlarmTimeDial(state, layout, maxHeight = dialHeight.coerceAtLeast(MIN_DIAL_HEIGHT))
                             }
                         }
                         DialogActionRow(
@@ -243,23 +224,34 @@ private fun AlarmTimePicker(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun AlarmTimeDial(state: TimePickerState, layout: TimePickerLayoutType, maxHeight: Dp) {
+    val colors = MaterialTheme.colorScheme
+    TimePicker(
+        state = state,
+        modifier = if (layout == TimePickerLayoutType.Horizontal) Modifier.fitWithinHeight(maxHeight) else Modifier,
+        shapes = TimePickerDefaults.shapes(timeFieldShape = MaterialTheme.shapes.large),
+        colors = TimePickerDefaults.colors(
+            clockDialColor = colors.surfaceContainerLow,
+            timeSelectorSelectedContainerColor = colors.primaryContainer,
+            timeSelectorSelectedContentColor = colors.onPrimaryContainer,
+            timeSelectorContainerColor = colors.surfaceContainerLow,
+            timeSelectorContentColor = colors.onSurface,
+        ),
+        layoutType = layout,
+    )
+}
+
+/** Scales the content down to [maxHeight], because the dial has a fixed size and would be cut off. */
 private fun Modifier.fitWithinHeight(maxHeight: Dp): Modifier = layout { measurable, constraints ->
-    val maxHeightPx = maxHeight.roundToPx().coerceAtLeast(1)
     val placeable = measurable.measure(constraints.copy(minHeight = 0, maxHeight = Constraints.Infinity))
-    if (placeable.height <= maxHeightPx) {
-        layout(placeable.width, placeable.height) {
-            placeable.place(0, 0)
-        }
-    } else {
-        val scale = maxHeightPx.toFloat() / placeable.height.toFloat()
-        val scaledWidth = (placeable.width * scale).roundToInt()
-        val scaledHeight = (placeable.height * scale).roundToInt()
-        layout(scaledWidth, scaledHeight) {
-            placeable.placeWithLayer(0, 0) {
-                scaleX = scale
-                scaleY = scale
-                transformOrigin = TransformOrigin(0f, 0f)
-            }
+    val scale = (maxHeight.toPx() / placeable.height).coerceAtMost(1f)
+    layout((placeable.width * scale).roundToInt(), (placeable.height * scale).roundToInt()) {
+        placeable.placeWithLayer(0, 0) {
+            scaleX = scale
+            scaleY = scale
+            transformOrigin = TransformOrigin(0f, 0f)
         }
     }
 }

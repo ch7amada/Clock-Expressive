@@ -1,14 +1,16 @@
 package org.fossify.clock.ui.alarm
 
 import android.animation.ValueAnimator
-import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.focusable
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -39,9 +41,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -55,34 +58,33 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 import org.fossify.clock.R
 import org.fossify.clock.ui.components.RowChevron
 import org.fossify.clock.ui.components.TimeText
 import org.fossify.clock.ui.components.numerals
-import kotlin.math.roundToInt
 import org.fossify.commons.R as CommonsR
 
 private const val ALERT_PULSE_DURATION_MILLIS = 1_100
 private const val DISMISS_SLIDE_THRESHOLD = 0.80f
+private val ActivationKeys = setOf(Key.Enter, Key.NumPadEnter, Key.Spacebar, Key.DirectionCenter)
 
 @Composable
 fun RingingAlarmScreen(
@@ -305,23 +307,20 @@ private fun SlideToDismissBar(
     modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
-    val motion = MaterialTheme.motionScheme
     val haptics = LocalHapticFeedback.current
     val density = LocalDensity.current
     val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
-    val scope = rememberCoroutineScope()
     val dismissLabel = stringResource(CommonsR.string.dismiss)
 
     val trackHeight = if (compact) 64.dp else 72.dp
     val trackPadding = 6.dp
     val thumbSize = trackHeight - trackPadding * 2
 
-    val dragOffset = remember(alarmId) { Animatable(0f) }
-
-    LaunchedEffect(alarmId, enabled) {
-        if (enabled && dragOffset.value > 0f) {
-            dragOffset.snapTo(0f)
-        }
+    fun dismiss(): Boolean {
+        if (!enabled) return false
+        haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+        onDismiss()
+        return true
     }
 
     Surface(
@@ -330,124 +329,62 @@ private fun SlideToDismissBar(
             .semantics(mergeDescendants = true) {
                 contentDescription = dismissLabel
                 role = Role.Button
-                onClick(label = dismissLabel) {
-                    if (enabled) {
-                        haptics.performHapticFeedback(HapticFeedbackType.Confirm)
-                        onDismiss()
-                        true
-                    } else {
-                        false
-                    }
-                }
+                onClick(label = dismissLabel) { dismiss() }
             }
             .focusable(enabled = enabled)
-            .onKeyEvent { keyEvent ->
-                val isActivateKey = keyEvent.key == Key.Enter ||
-                    keyEvent.key == Key.Spacebar ||
-                    keyEvent.key == Key.DirectionCenter
-                if (enabled && keyEvent.type == KeyEventType.KeyUp && isActivateKey) {
-                    haptics.performHapticFeedback(HapticFeedbackType.Confirm)
-                    onDismiss()
-                    true
-                } else {
-                    false
-                }
-            },
+            .onKeyEvent { it.type == KeyEventType.KeyUp && it.key in ActivationKeys && dismiss() },
         shape = CircleShape,
         color = colors.surfaceContainerHigh,
         contentColor = colors.onSurface,
     ) {
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-            val trackWidthPx = with(density) { maxWidth.toPx() }
-            val thumbSizePx = with(density) { thumbSize.toPx() }
-            val paddingPx = with(density) { trackPadding.toPx() }
-            val maxDragPx = (trackWidthPx - thumbSizePx - paddingPx * 2f).coerceAtLeast(1f)
+            val travel = with(density) { (maxWidth - trackHeight).toPx() }.coerceAtLeast(1f)
+            val threshold = travel * DISMISS_SLIDE_THRESHOLD
             val fillColor = colors.tertiaryContainer
-            val springSpec = motion.defaultSpatialSpec<Float>()
+            val springSpec = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
+            var offset by remember(alarmId) { mutableFloatStateOf(0f) }
+            val dragState = rememberDraggableState { delta ->
+                val previous = offset
+                offset = (previous + delta).coerceIn(0f, travel)
+                if (previous < threshold && offset >= threshold) {
+                    haptics.performHapticFeedback(HapticFeedbackType.GestureThresholdActivate)
+                }
+            }
 
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .drawBehind {
-                        val current = dragOffset.value
-                        if (current > 0f) {
-                            val pillWidth = (paddingPx * 2f + thumbSizePx + current).coerceAtMost(size.width)
-                            val left = if (isRtl) size.width - pillWidth else 0f
-                            val radius = size.height / 2f
+                        if (offset > 0f) {
+                            val width = size.height + offset
                             drawRoundRect(
                                 color = fillColor,
-                                topLeft = Offset(left, 0f),
-                                size = Size(pillWidth, size.height),
-                                cornerRadius = CornerRadius(radius, radius),
+                                topLeft = Offset(if (isRtl) size.width - width else 0f, 0f),
+                                size = Size(width, size.height),
+                                cornerRadius = CornerRadius(size.height / 2f),
                             )
                         }
                     }
-                    .pointerInput(enabled, maxDragPx, isRtl, alarmId) {
-                        if (!enabled) return@pointerInput
-                        var dragStartedFromThumb = false
-                        var thresholdCrossed = false
-
-                        detectHorizontalDragGestures(
-                            onDragStart = { startOffset ->
-                                val distanceFromStartEdge = if (isRtl) {
-                                    trackWidthPx - startOffset.x
-                                } else {
-                                    startOffset.x
-                                }
-                                dragStartedFromThumb = distanceFromStartEdge <= thumbSizePx * 2.2f + paddingPx
-                                thresholdCrossed = false
-                            },
-                            onHorizontalDrag = { change, dragAmount ->
-                                if (!dragStartedFromThumb) return@detectHorizontalDragGestures
-                                change.consume()
-                                val signedDelta = if (isRtl) -dragAmount else dragAmount
-                                val next = (dragOffset.value + signedDelta).coerceIn(0f, maxDragPx)
-                                val crossedNow = next >= maxDragPx * DISMISS_SLIDE_THRESHOLD
-                                if (crossedNow && !thresholdCrossed) {
-                                    thresholdCrossed = true
-                                    haptics.performHapticFeedback(HapticFeedbackType.GestureThresholdActivate)
-                                } else if (!crossedNow) {
-                                    thresholdCrossed = false
-                                }
-                                scope.launch { dragOffset.snapTo(next) }
-                            },
-                            onDragEnd = {
-                                if (!dragStartedFromThumb) return@detectHorizontalDragGestures
-                                dragStartedFromThumb = false
-                                val committed = dragOffset.value >= maxDragPx * DISMISS_SLIDE_THRESHOLD
-                                scope.launch {
-                                    if (committed) {
-                                        dragOffset.snapTo(maxDragPx)
-                                        haptics.performHapticFeedback(HapticFeedbackType.Confirm)
-                                        onDismiss()
-                                    } else if (ValueAnimator.areAnimatorsEnabled()) {
-                                        dragOffset.animateTo(0f, springSpec)
-                                    } else {
-                                        dragOffset.snapTo(0f)
-                                    }
-                                }
-                            },
-                            onDragCancel = {
-                                if (!dragStartedFromThumb) return@detectHorizontalDragGestures
-                                dragStartedFromThumb = false
-                                scope.launch {
-                                    if (ValueAnimator.areAnimatorsEnabled()) {
-                                        dragOffset.animateTo(0f, springSpec)
-                                    } else {
-                                        dragOffset.snapTo(0f)
-                                    }
-                                }
-                            },
-                        )
-                    },
+                    .draggable(
+                        state = dragState,
+                        orientation = Orientation.Horizontal,
+                        enabled = enabled,
+                        reverseDirection = isRtl,
+                        onDragStopped = {
+                            if (offset >= threshold) dismiss()
+                            // Springs back even then: if the alarm still rings, the control has to be usable.
+                            dragState.drag {
+                                animate(offset, 0f, animationSpec = springSpec) { value, _ -> dragBy(value - offset) }
+                            }
+                        },
+                    ),
             ) {
                 Row(
                     modifier = Modifier
                         .align(Alignment.Center)
                         .padding(horizontal = thumbSize + trackPadding * 2)
                         .graphicsLayer {
-                            val progress = (dragOffset.value / maxDragPx).coerceIn(0f, 1f)
-                            alpha = (1f - progress * 1.8f).coerceIn(0f, 1f)
+                            alpha = (1f - offset / threshold).coerceIn(0f, 1f)
                         },
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -466,7 +403,7 @@ private fun SlideToDismissBar(
                     modifier = Modifier
                         .align(Alignment.CenterStart)
                         .padding(start = trackPadding)
-                        .offset { IntOffset(dragOffset.value.roundToInt(), 0) }
+                        .offset { IntOffset(offset.roundToInt(), 0) }
                         .size(thumbSize),
                     shape = CircleShape,
                     color = colors.tertiary,

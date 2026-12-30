@@ -79,8 +79,7 @@
             android:exported="false"
             android:launchMode="singleTask"
             android:showOnLockScreen="true"
-            android:taskAffinity=".ReminderActivity"
-            android:theme="@style/AlarmActivityTheme">
+            android:taskAffinity=".ReminderActivity">
             <intent-filter>
                 <action android:name="android.intent.action.SNOOZE_ALARM" />
 
