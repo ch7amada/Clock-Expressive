@@ -31,7 +31,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.CornerBasedShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -80,6 +79,7 @@ import org.fossify.clock.helpers.SORT_BY_LAP_TIME
 import org.fossify.clock.helpers.SORT_BY_TOTAL_TIME
 import org.fossify.clock.helpers.STOPWATCH_LIVE_LAP_ID
 import org.fossify.clock.helpers.Stopwatch
+import org.fossify.clock.ui.components.rememberTickingTextAutoSize
 import org.fossify.clock.ui.theme.connectedRowShape
 import org.fossify.commons.helpers.SORT_DESCENDING
 import java.text.NumberFormat
@@ -411,7 +411,7 @@ private fun StopwatchTime(time: () -> Long, showMillis: Boolean, fractionColor: 
         maxLines = 1,
         textAlign = TextAlign.Center,
         style = style,
-        autoSize = TextAutoSize.StepBased(minFontSize = 14.sp, maxFontSize = style.fontSize),
+        autoSize = rememberTickingTextAutoSize(14.sp, style.fontSize, style),
     )
 }
 
@@ -602,7 +602,7 @@ private fun RowScope.LapCell(
             style = style,
             maxLines = 1,
             textAlign = TextAlign.Center,
-            autoSize = TextAutoSize.StepBased(minFontSize = 12.sp, maxFontSize = style.fontSize),
+            autoSize = rememberTickingTextAutoSize(12.sp, style.fontSize, style),
         )
     }
 }

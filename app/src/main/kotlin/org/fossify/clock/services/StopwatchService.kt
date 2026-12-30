@@ -65,14 +65,16 @@ class StopwatchService : Service() {
         }
 
         return NotificationCompat.Builder(this, channelId)
-            .setContentTitle(getString(R.string.app_name))
-            .setContentText(label)
+            .setContentTitle(label)
             .setSmallIcon(R.drawable.ic_stopwatch_vector)
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .setSound(null)
             .setOngoing(true)
             .setAutoCancel(true)
             .setContentIntent(getOpenStopwatchTabIntent())
+            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
+            // Without an own group the system may merge timer and stopwatch, which hides their times.
+            .setGroup(channelId)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setChronometer(
                 context = this,

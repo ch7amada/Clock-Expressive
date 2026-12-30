@@ -118,7 +118,7 @@ class TimerService : Service() {
         }
 
         return NotificationCompat.Builder(this, channelId)
-            .setContentTitle(getString(R.string.app_name))
+            .setContentTitle(label)
             .setContentText(contentText)
             .setSmallIcon(R.drawable.ic_hourglass_vector)
             .setPriority(Notification.PRIORITY_DEFAULT)
@@ -127,6 +127,8 @@ class TimerService : Service() {
             .setOnlyAlertOnce(true)
             .setAutoCancel(true)
             .setChannelId(channelId)
+            // Without an own group the system may merge timer and stopwatch, which hides their times.
+            .setGroup(channelId)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
     }

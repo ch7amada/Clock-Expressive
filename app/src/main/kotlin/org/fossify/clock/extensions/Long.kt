@@ -5,6 +5,7 @@ import org.fossify.commons.extensions.getFormattedDuration
 import java.util.Calendar
 import java.util.Locale
 import java.util.concurrent.TimeUnit
+import kotlin.math.ceil
 
 fun Long.formatStopwatchTime(useLongerMSFormat: Boolean): String {
     val MSFormat = if (useLongerMSFormat) "%03d" else "%01d"
@@ -43,7 +44,7 @@ fun Long.timestampFormat(format: String = "dd. MM. yyyy"): String {
 
 /** Formats a remaining time. A started second counts in full, so that zero is only shown at the end. */
 fun Long.getFormattedDuration(forceShowHours: Boolean = false): String {
-    return ((this + 999) / 1000).toInt().getFormattedDuration(forceShowHours)
+    return ceil(this / 1000.0).toInt().getFormattedDuration(forceShowHours)
 }
 
 val Long.secondsToMillis get() = TimeUnit.SECONDS.toMillis(this)

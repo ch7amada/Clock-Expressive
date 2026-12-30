@@ -35,7 +35,6 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -86,6 +85,7 @@ import androidx.compose.ui.unit.sp
 import org.fossify.clock.R
 import org.fossify.clock.ui.components.CardBounceState
 import org.fossify.clock.ui.components.SelectionBar
+import org.fossify.clock.ui.components.rememberTickingTextAutoSize
 import org.fossify.clock.ui.theme.ClockCondensedFamily
 import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.rememberReorderableLazyGridState
@@ -466,7 +466,7 @@ private fun TimerTime(text: () -> String, maxFontSize: TextUnit, style: TextStyl
     Text(
         text = time,
         maxLines = 1,
-        autoSize = TextAutoSize.StepBased(minFontSize = 20.sp, maxFontSize = maxFontSize),
+        autoSize = rememberTickingTextAutoSize(20.sp, maxFontSize, style),
         style = style,
     )
 }

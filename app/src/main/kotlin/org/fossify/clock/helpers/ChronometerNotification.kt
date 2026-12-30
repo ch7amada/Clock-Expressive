@@ -20,6 +20,7 @@ fun NotificationCompat.Builder.setChronometer(
         setChronometer(R.id.notification_time, base, null, true)
         setTextViewText(R.id.notification_text, text)
     }
-    return setStyle(NotificationCompat.DecoratedCustomViewStyle())
+    return setShowWhen(false)
+        .setStyle(NotificationCompat.DecoratedCustomViewStyle())
         .setCustomContentView(views)
 }
