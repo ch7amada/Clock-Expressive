@@ -7,11 +7,14 @@ import android.media.AudioAttributes
 import android.media.AudioManager
 import android.media.AudioManager.STREAM_ALARM
 import android.media.MediaPlayer
+import android.media.RingtoneManager
+import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.os.VibrationEffect
 import android.os.Vibrator
+import android.provider.Settings
 import androidx.core.net.toUri
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -157,25 +160,14 @@ class AlarmService : Service() {
                     startedAt = SystemClock.elapsedRealtime(),
                 )
             }
-            try {
-                val audioAttributes = AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_ALARM)
-                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                    .build()
-
-                mediaPlayer = MediaPlayer().apply {
-                    setAudioAttributes(audioAttributes)
-                    setDataSource(this@AlarmService, alarm.soundUri.toUri())
-                    isLooping = true
-                    setVolume(gain, gain)
-                    prepare()
-                    start()
-                }
-            } catch (e: Exception) {
-                e.printStackTrace()
-                mediaPlayer?.release()
-                mediaPlayer = null
-            }
+            playFirstWorking(
+                listOf(
+                    { alarm.soundUri.toUri() },
+                    { Settings.System.DEFAULT_ALARM_ALERT_URI },
+                    { Settings.System.DEFAULT_RINGTONE_URI },
+                    { RingtoneManager.getValidRingtoneUri(this) },
+                ).iterator(),
+            )
         }
 
         if (alarm.vibrate) {
@@ -187,6 +179,36 @@ class AlarmService : Service() {
                     0,
                 ),
             )
+        }
+    }
+
+    /** A sound may be deleted, unreadable or broken. The alarm then rings with the next one, also if it fails later. */
+    private fun playFirstWorking(sounds: Iterator<() -> Uri?>) {
+        mediaPlayer?.release()
+        mediaPlayer = null
+        while (mediaPlayer == null && sounds.hasNext()) {
+            val player = MediaPlayer()
+            try {
+                player.setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_ALARM)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                        .build(),
+                )
+                player.setDataSource(this, requireNotNull(sounds.next()()))
+                player.isLooping = true
+                player.setVolume(gain, gain)
+                player.setOnErrorListener { _, _, _ ->
+                    playFirstWorking(sounds)
+                    true
+                }
+                player.prepare()
+                player.start()
+                mediaPlayer = player
+            } catch (e: Exception) {
+                e.printStackTrace()
+                player.release()
+            }
         }
     }
 
