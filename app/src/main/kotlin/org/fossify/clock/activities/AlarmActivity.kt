@@ -63,6 +63,7 @@ class AlarmActivity : SimpleActivity() {
                 )
             }
         }
+        setupEdgeToEdge()
     }
 
     override fun onNewIntent(intent: Intent) {

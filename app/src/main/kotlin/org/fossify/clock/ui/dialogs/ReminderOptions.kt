@@ -16,10 +16,14 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import org.fossify.clock.R
 import org.fossify.clock.ui.components.ClockSwitch
@@ -32,15 +36,22 @@ internal fun ReminderOptions(
     vibrate: Boolean,
     onSoundClick: () -> Unit,
     onVibrateChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
     enabled: Boolean = true,
 ) {
     val focus = LocalFocusManager.current
     val colors = MaterialTheme.colorScheme
-    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(DialogRowGap)) {
         Surface(
             modifier = Modifier.fillMaxWidth(),
-            shape = connectedRowShape(first = true, last = false, outerCorner = 20.dp),
-            color = colors.surfaceContainerHigh,
+            shape = connectedRowShape(
+                first = true,
+                last = false,
+                outerCorner = DialogRowOuterCorner,
+                innerCorner = DialogRowInnerCorner,
+            ),
+            color = colors.surfaceContainerLow,
+            contentColor = colors.onSurface,
         ) {
             Row(
                 modifier = Modifier
@@ -50,7 +61,7 @@ internal fun ReminderOptions(
                         onSoundClick()
                     }
                     .heightIn(min = 56.dp)
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -63,19 +74,30 @@ internal fun ReminderOptions(
                     text = soundTitle,
                     modifier = Modifier.weight(1f),
                     style = MaterialTheme.typography.bodyLarge,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
                 )
+                val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
                 Icon(
                     painter = painterResource(CommonsR.drawable.ic_chevron_right_vector),
                     contentDescription = null,
-                    modifier = Modifier.size(20.dp),
-                    tint = colors.onSurfaceVariant.copy(alpha = 0.6f),
+                    modifier = Modifier
+                        .size(20.dp)
+                        .graphicsLayer { if (isRtl) scaleX = -1f },
+                    tint = colors.onSurfaceVariant,
                 )
             }
         }
         Surface(
             modifier = Modifier.fillMaxWidth(),
-            shape = connectedRowShape(first = false, last = true, outerCorner = 20.dp),
-            color = colors.surfaceContainerHigh,
+            shape = connectedRowShape(
+                first = false,
+                last = true,
+                outerCorner = DialogRowOuterCorner,
+                innerCorner = DialogRowInnerCorner,
+            ),
+            color = colors.surfaceContainerLow,
+            contentColor = colors.onSurface,
         ) {
             Row(
                 modifier = Modifier

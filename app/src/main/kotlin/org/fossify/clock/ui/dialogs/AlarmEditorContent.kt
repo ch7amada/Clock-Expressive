@@ -1,8 +1,8 @@
 package org.fossify.clock.ui.dialogs
 
+import android.animation.ValueAnimator
 import androidx.annotation.StringRes
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -14,10 +14,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.sizeIn
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.verticalScroll
@@ -63,51 +62,50 @@ internal fun AlarmEditorContent(
     onCancel: () -> Unit,
     onConfirm: () -> Unit,
 ) {
-    val colors = MaterialTheme.colorScheme
     val focus = LocalFocusManager.current
     val narrow = LocalConfiguration.current.screenWidthDp < 360
-    val margin = if (narrow) 8.dp else 16.dp
-    val padding = if (narrow) 16.dp else 24.dp
+    val margin = if (narrow) 8.dp else 12.dp
+    val padding = 16.dp
     val dayNames = stringArrayResource(CommonsR.array.week_days)
     val dayShortNames = stringArrayResource(CommonsR.array.week_days_short)
     val selectTime = stringResource(MaterialR.string.material_timepicker_select_time)
+    val paneTitle = stringResource(CommonsR.string.alarm)
 
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         Box(
-            Modifier.matchParentSize()
+            Modifier
+                .matchParentSize()
                 .clickable(interactionSource = null, indication = null, onClick = onCancel)
                 .clearAndSetSemantics { },
         )
         Box(
-            Modifier.fillMaxSize().safeDrawingPadding().padding(margin),
+            Modifier
+                .fillMaxSize()
+                .safeDrawingPadding()
+                .padding(margin),
             contentAlignment = Alignment.Center,
         ) {
-            Surface(
-                modifier = Modifier.widthIn(max = 440.dp).fillMaxWidth(),
-                color = colors.surface,
-                shape = MaterialTheme.shapes.extraLarge,
-            ) {
+            DialogSurface(paneTitleText = paneTitle) {
                 Column {
                     Column(
-                        modifier = Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())
+                        modifier = Modifier
+                            .weight(1f, fill = false)
+                            .verticalScroll(rememberScrollState())
                             .padding(start = padding, top = padding, end = padding, bottom = 16.dp),
                         verticalArrangement = Arrangement.spacedBy(16.dp),
                     ) {
-                        ReminderEditorTicket(
+                        ReminderHeroTime(
                             value = time,
                             supportingText = daylessLabel?.let {
                                 stringResource(R.string.alarm_once_on, stringResource(it))
                             },
                             clickLabel = selectTime,
                             icon = R.drawable.ic_clock_vector,
-                            color = colors.primary,
-                            contentColor = colors.onPrimary,
-                            graphicColor = colors.primaryContainer,
-                            graphicContentColor = colors.onPrimaryContainer,
-                        ) {
-                            focus.clearFocus()
-                            onTimeClick()
-                        }
+                            onClick = {
+                                focus.clearFocus()
+                                onTimeClick()
+                            },
+                        )
                         AlarmDaysSelector(
                             dayIndexes = dayIndexes,
                             days = days,
@@ -120,7 +118,7 @@ internal fun AlarmEditorContent(
                             modifier = Modifier.fillMaxWidth(),
                             label = { Text(stringResource(CommonsR.string.label)) },
                             lineLimits = TextFieldLineLimits.SingleLine,
-                            shape = MaterialTheme.shapes.large,
+                            shape = MaterialTheme.shapes.medium,
                         )
                         ReminderOptions(
                             soundTitle = soundTitle,
@@ -131,8 +129,6 @@ internal fun AlarmEditorContent(
                     }
                     ReminderEditorActions(
                         modifier = Modifier.padding(start = padding, end = padding, bottom = 12.dp),
-                        color = colors.primary,
-                        contentColor = colors.onPrimary,
                         confirmLabel = stringResource(confirmLabel),
                         onCancel = onCancel,
                         onConfirm = {
@@ -154,18 +150,24 @@ private fun AlarmDaysSelector(
     dayShortNames: Array<String>,
     onDayClick: (Int) -> Unit,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(
             text = stringResource(R.string.alarm_repeat),
             style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.semantics { heading() },
         )
         BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val singleRow = maxWidth >= 344.dp && LocalDensity.current.fontScale < 1.3f
             FlowRow(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-                maxItemsInEachRow = if (maxWidth < 360.dp || LocalDensity.current.fontScale >= 1.3f) 4 else 7,
+                horizontalArrangement = if (singleRow) {
+                    Arrangement.SpaceBetween
+                } else {
+                    Arrangement.spacedBy(6.dp)
+                },
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+                maxItemsInEachRow = if (singleRow) 7 else 4,
             ) {
                 dayIndexes.forEach { dayIndex ->
                     DayTogglePill(
@@ -189,23 +191,30 @@ private fun DayTogglePill(
 ) {
     val colors = MaterialTheme.colorScheme
     val motion = MaterialTheme.motionScheme
-    val containerColor by animateColorAsState(
-        targetValue = if (selected) colors.primary else colors.surfaceContainerHigh,
-        animationSpec = motion.fastEffectsSpec(),
-        label = "Day pill color",
-    )
-    val contentColor by animateColorAsState(
-        targetValue = if (selected) colors.onPrimary else colors.onSurfaceVariant,
-        animationSpec = motion.fastEffectsSpec(),
-        label = "Day pill content",
-    )
-    val corner by animateDpAsState(
-        targetValue = if (selected) 12.dp else 24.dp,
-        animationSpec = motion.fastSpatialSpec(),
-        label = "Day pill corner",
-    )
+    val targetContainer = if (selected) colors.primary else colors.surfaceContainerLow
+    val targetContent = if (selected) colors.onPrimary else colors.onSurfaceVariant
+    val containerColor = if (ValueAnimator.areAnimatorsEnabled()) {
+        val animated by animateColorAsState(
+            targetValue = targetContainer,
+            animationSpec = motion.fastEffectsSpec(),
+            label = "Day pill color",
+        )
+        animated
+    } else {
+        targetContainer
+    }
+    val contentColor = if (ValueAnimator.areAnimatorsEnabled()) {
+        val animated by animateColorAsState(
+            targetValue = targetContent,
+            animationSpec = motion.fastEffectsSpec(),
+            label = "Day pill content",
+        )
+        animated
+    } else {
+        targetContent
+    }
     Surface(
-        shape = RoundedCornerShape(corner.coerceAtLeast(0.dp)),
+        shape = CircleShape,
         color = containerColor,
         contentColor = contentColor,
     ) {
@@ -225,7 +234,7 @@ private fun DayTogglePill(
                 text = shortLabel,
                 modifier = Modifier.clearAndSetSemantics { },
                 style = MaterialTheme.typography.labelLarge.copy(
-                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                 ),
                 textAlign = TextAlign.Center,
             )

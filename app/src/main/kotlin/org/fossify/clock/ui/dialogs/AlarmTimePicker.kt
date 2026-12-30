@@ -8,28 +8,20 @@ import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.ComponentDialog
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TimeInput
 import androidx.compose.material3.TimePicker
 import androidx.compose.material3.TimePickerDefaults
@@ -51,8 +43,6 @@ import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.DefaultLifecycleObserver
@@ -128,97 +118,101 @@ private fun AlarmTimePicker(
     val focusManager = LocalFocusManager.current
     val colors = MaterialTheme.colorScheme
     val configuration = LocalConfiguration.current
-    val margin = if (configuration.screenWidthDp < 360) 8.dp else 16.dp
+    val compactHeight = configuration.screenHeightDp < 480
+    val margin = when {
+        compactHeight -> 6.dp
+        configuration.screenWidthDp < 360 -> 8.dp
+        else -> 16.dp
+    }
     val dialogMaxWidth = if (configuration.screenWidthDp > configuration.screenHeightDp) 648.dp else 400.dp
+    val title = stringResource(MaterialR.string.material_timepicker_select_time)
 
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         Box(
-            Modifier.matchParentSize()
+            Modifier
+                .matchParentSize()
                 .clickable(interactionSource = null, indication = null, onClick = onCancel)
                 .clearAndSetSemantics { },
         )
         Box(
-            modifier = Modifier.fillMaxSize().safeDrawingPadding().padding(margin),
+            modifier = Modifier
+                .fillMaxSize()
+                .safeDrawingPadding()
+                .padding(margin),
             contentAlignment = Alignment.Center,
         ) {
-            Surface(
-                modifier = Modifier.widthIn(max = dialogMaxWidth).fillMaxWidth(),
-                color = colors.surfaceContainerHigh,
-                shape = MaterialTheme.shapes.extraLarge,
-            ) {
+            DialogSurface(paneTitleText = title, maxWidth = dialogMaxWidth) {
                 BoxWithConstraints {
                     val availableWidth = this.maxWidth
-                    val horizontalPadding = if (availableWidth < 336.dp) 8.dp else 16.dp
+                    val horizontalPadding = if (availableWidth < 336.dp) 12.dp else 20.dp
+                    val verticalPadding = if (compactHeight) 10.dp else 16.dp
                     val layout = if (availableWidth >= 628.dp) {
                         TimePickerLayoutType.Horizontal
                     } else {
                         TimePickerLayoutType.Vertical
                     }
 
-                    Column(Modifier.padding(horizontal = horizontalPadding, vertical = 8.dp)) {
+                    Column(Modifier.padding(horizontal = horizontalPadding, vertical = verticalPadding)) {
                         Column(
-                            modifier = Modifier.weight(1f, fill = false).fillMaxWidth().verticalScroll(rememberScrollState()),
+                            modifier = Modifier
+                                .weight(1f, fill = false)
+                                .fillMaxWidth()
+                                .verticalScroll(rememberScrollState()),
                             horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
-                            Text(
-                                text = stringResource(MaterialR.string.material_timepicker_select_time),
-                                modifier = Modifier.align(Alignment.Start).padding(bottom = 8.dp).semantics { heading() },
-                                style = MaterialTheme.typography.titleMediumEmphasized,
+                            DialogTitle(
+                                title = title,
+                                modifier = Modifier
+                                    .align(Alignment.Start)
+                                    .padding(bottom = if (compactHeight) 4.dp else 12.dp),
                             )
                             if (useKeyboard) {
-                                TimeInput(state)
+                                TimeInput(state = state)
                             } else {
                                 TimePicker(
                                     state = state,
-                                    shapes = TimePickerDefaults.shapes(timeFieldShape = MaterialTheme.shapes.extraLarge),
+                                    shapes = TimePickerDefaults.shapes(timeFieldShape = MaterialTheme.shapes.large),
                                     colors = TimePickerDefaults.colors(
-                                        clockDialColor = colors.surfaceContainerLowest,
+                                        clockDialColor = colors.surfaceContainerLow,
                                         timeSelectorSelectedContainerColor = colors.primaryContainer,
                                         timeSelectorSelectedContentColor = colors.onPrimaryContainer,
-                                        timeSelectorContainerColor = colors.surfaceContainer,
+                                        timeSelectorContainerColor = colors.surfaceContainerLow,
                                         timeSelectorContentColor = colors.onSurface,
                                     ),
                                     layoutType = layout,
                                 )
                             }
                         }
-                        Row(
-                            modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            IconButton(onClick = {
-                                focusManager.clearFocus()
-                                if (useKeyboard) {
-                                    // Discard incomplete keypad entries when returning to the dial.
-                                    state.hourInput = state.hour
-                                    state.minuteInput = state.minute
+                        DialogActionRow(
+                            confirmLabel = stringResource(CommonsR.string.ok),
+                            onConfirm = onConfirm,
+                            onCancel = onCancel,
+                            confirmEnabled = state.isInputValid,
+                            modifier = Modifier.padding(top = if (compactHeight) 4.dp else 8.dp),
+                            leadingContent = {
+                                IconButton(onClick = {
+                                    focusManager.clearFocus()
+                                    if (useKeyboard) {
+                                        // Discard incomplete keypad entries when returning to the dial.
+                                        state.hourInput = state.hour
+                                        state.minuteInput = state.minute
+                                    }
+                                    useKeyboard = !useKeyboard
+                                }) {
+                                    val icon = if (useKeyboard) {
+                                        MaterialR.drawable.ic_clock_black_24dp
+                                    } else {
+                                        MaterialR.drawable.ic_keyboard_black_24dp
+                                    }
+                                    val description = if (useKeyboard) {
+                                        MaterialR.string.material_timepicker_clock_mode_description
+                                    } else {
+                                        MaterialR.string.material_timepicker_text_input_mode_description
+                                    }
+                                    Icon(painterResource(icon), contentDescription = stringResource(description))
                                 }
-                                useKeyboard = !useKeyboard
-                            }) {
-                                val icon = if (useKeyboard) {
-                                    MaterialR.drawable.ic_clock_black_24dp
-                                } else {
-                                    MaterialR.drawable.ic_keyboard_black_24dp
-                                }
-                                val description = if (useKeyboard) {
-                                    MaterialR.string.material_timepicker_clock_mode_description
-                                } else {
-                                    MaterialR.string.material_timepicker_text_input_mode_description
-                                }
-                                Icon(painterResource(icon), contentDescription = stringResource(description))
-                            }
-                            FlowRow(
-                                modifier = Modifier.weight(1f),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
-                            ) {
-                                TextButton(onClick = onCancel) {
-                                    Text(stringResource(CommonsR.string.cancel))
-                                }
-                                Button(onClick = onConfirm, enabled = state.isInputValid) {
-                                    Text(stringResource(CommonsR.string.ok))
-                                }
-                            }
-                        }
+                            },
+                        )
                     }
                 }
             }

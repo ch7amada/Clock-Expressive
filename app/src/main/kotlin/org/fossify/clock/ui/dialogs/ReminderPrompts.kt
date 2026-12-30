@@ -7,27 +7,15 @@ import androidx.activity.ComponentDialog
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.paneTitle
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
@@ -101,14 +89,7 @@ private fun showReminderPrompt(
         setContent {
             ClockTheme {
                 val titleText = title?.let { stringResource(it) }
-                Surface(
-                    modifier = Modifier
-                        .widthIn(max = 440.dp)
-                        .fillMaxWidth()
-                        .semantics { titleText?.let { paneTitle = it } },
-                    shape = RoundedCornerShape(28.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                ) {
+                DialogSurface(paneTitleText = titleText) {
                     Column(
                         modifier = Modifier.padding(24.dp),
                         verticalArrangement = Arrangement.spacedBy(16.dp),
@@ -120,36 +101,19 @@ private fun showReminderPrompt(
                             verticalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
                             if (titleText != null) {
-                                Text(
-                                    text = titleText,
-                                    style = MaterialTheme.typography.titleMediumEmphasized,
-                                    modifier = Modifier.semantics { heading() },
-                                )
+                                DialogTitle(title = titleText)
                             }
                             Text(
                                 text = stringResource(body),
                                 style = MaterialTheme.typography.bodyLarge,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
-                        FlowRow(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
-                        ) {
-                            if (onCancel != null) {
-                                TextButton(
-                                    modifier = Modifier.heightIn(min = 48.dp),
-                                    onClick = { runAction(onCancel) },
-                                ) {
-                                    Text(stringResource(CommonsR.string.cancel))
-                                }
-                            }
-                            Button(
-                                modifier = Modifier.heightIn(min = 48.dp),
-                                onClick = { runAction { onConfirm(dialog) } },
-                            ) {
-                                Text(stringResource(confirmLabel))
-                            }
-                        }
+                        DialogActionRow(
+                            confirmLabel = stringResource(confirmLabel),
+                            onConfirm = { runAction { onConfirm(dialog) } },
+                            onCancel = onCancel?.let { cancel -> { runAction(cancel) } },
+                        )
                     }
                 }
             }

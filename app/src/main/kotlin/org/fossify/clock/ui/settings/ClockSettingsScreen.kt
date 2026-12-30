@@ -25,35 +25,32 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LocalContentColor
-import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import org.fossify.clock.R
-import org.fossify.clock.helpers.ClockAppearance
 import org.fossify.clock.helpers.ClockPalette
 import org.fossify.clock.helpers.ClockThemeMode
 import org.fossify.clock.helpers.TAB_ALARM
@@ -164,7 +161,7 @@ internal fun ClockSettingsScreen(
                 .consumeWindowInsets(contentPadding),
             contentAlignment = Alignment.TopCenter,
         ) {
-            val gutter = if (maxWidth < 360.dp) 16.dp else 24.dp
+            val gutter = if (maxWidth >= 600.dp) 24.dp else 16.dp
             Column(
                 modifier = Modifier
                     .widthIn(max = 680.dp)
@@ -173,10 +170,25 @@ internal fun ClockSettingsScreen(
                     .padding(horizontal = gutter, vertical = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(24.dp),
             ) {
-                AppearancePanel(
-                    appearance = appearance,
-                    onChooseTheme = { choiceMenu = ChoiceMenu.Theme },
-                    onChoosePalette = { choiceMenu = ChoiceMenu.Palette },
+                SettingsConnectedSection(
+                    title = CommonsR.string.color_customization,
+                    rows = listOf(
+                        {
+                            SettingsAction(
+                                label = R.string.appearance_theme,
+                                summary = stringResource(appearance.mode.label),
+                                onClick = { choiceMenu = ChoiceMenu.Theme },
+                            )
+                        },
+                        {
+                            SettingsAction(
+                                label = R.string.appearance_color_palette,
+                                summary = stringResource(appearance.palette.label),
+                                trailingContent = { PaletteSwatches(appearance.palette) },
+                                onClick = { choiceMenu = ChoiceMenu.Palette },
+                            )
+                        },
+                    ),
                 )
                 val generalRows = buildList<@Composable () -> Unit> {
                     if (state.showPurchaseThankYou) {
@@ -226,65 +238,56 @@ internal fun ClockSettingsScreen(
                 }
                 SettingsConnectedSection(
                     title = CommonsR.string.general_settings,
-                    headingColor = colors.onSurfaceVariant,
-                    containerColor = colors.surfaceContainerLow,
-                    contentColor = colors.onSurface,
                     rows = generalRows,
                 )
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    SettingsHeading(R.string.alarm_tab, colors.secondary, emphasized = true)
-                    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        SettingsConnectedRow(colors.secondaryContainer, colors.onSecondaryContainer, first = true) {
-                            SettingsAction(
-                                R.string.max_reminder_duration,
-                                state.alarmReminder,
-                                summaryColor = colors.onSecondaryContainer.copy(alpha = 0.82f),
-                                onClick = onAlarmReminder,
-                            )
-                        }
-                        SettingsConnectedRow(colors.secondaryContainer, colors.onSecondaryContainer) {
-                            SettingsToggle(R.string.increase_volume_gradually, state.increaseVolume, onIncreaseVolume)
-                        }
-                        SettingsConnectedRow(
-                            colors.secondaryContainer,
-                            colors.onSecondaryContainer,
-                            last = !state.useSameSnooze,
-                        ) {
-                            SettingsToggle(CommonsR.string.use_same_snooze, state.useSameSnooze, onUseSameSnooze)
-                        }
-                        if (state.useSameSnooze) {
-                            SettingsConnectedRow(colors.secondaryContainer, colors.onSecondaryContainer, last = true) {
-                                SettingsAction(
-                                    CommonsR.string.snooze_time,
-                                    state.snoozeDuration,
-                                    summaryColor = colors.onSecondaryContainer.copy(alpha = 0.82f),
-                                    onClick = onSnoozeDuration,
-                                )
-                            }
-                        }
-                    }
-                }
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    SettingsHeading(R.string.timer_tab, colors.tertiary, emphasized = true)
-                    SettingsConnectedRow(
-                        colors.tertiaryContainer,
-                        colors.onTertiaryContainer,
-                        first = true,
-                        last = true,
-                    ) {
+                val alarmRows = buildList<@Composable () -> Unit> {
+                    add {
                         SettingsAction(
                             R.string.max_reminder_duration,
-                            state.timerReminder,
-                            summaryColor = colors.onTertiaryContainer.copy(alpha = 0.82f),
-                            onClick = onTimerReminder,
+                            state.alarmReminder,
+                            onClick = onAlarmReminder,
                         )
+                    }
+                    add {
+                        SettingsToggle(
+                            R.string.increase_volume_gradually,
+                            state.increaseVolume,
+                            onIncreaseVolume,
+                        )
+                    }
+                    add {
+                        SettingsToggle(
+                            CommonsR.string.use_same_snooze,
+                            state.useSameSnooze,
+                            onUseSameSnooze,
+                        )
+                    }
+                    if (state.useSameSnooze) {
+                        add {
+                            SettingsAction(
+                                CommonsR.string.snooze_time,
+                                state.snoozeDuration,
+                                onClick = onSnoozeDuration,
+                            )
+                        }
                     }
                 }
                 SettingsConnectedSection(
+                    title = R.string.alarm_tab,
+                    rows = alarmRows,
+                )
+                SettingsConnectedSection(
+                    title = R.string.timer_tab,
+                    rows = listOf {
+                        SettingsAction(
+                            R.string.max_reminder_duration,
+                            state.timerReminder,
+                            onClick = onTimerReminder,
+                        )
+                    },
+                )
+                SettingsConnectedSection(
                     title = CommonsR.string.migrating,
-                    headingColor = colors.onSurfaceVariant,
-                    containerColor = colors.surfaceContainerLow,
-                    contentColor = colors.onSurface,
                     rows = listOf(
                         { SettingsAction(R.string.settings_export_data, onClick = onExport) },
                         { SettingsAction(R.string.settings_import_data, onClick = onImport) },
@@ -331,20 +334,28 @@ internal fun ClockSettingsScreen(
 @Composable
 private fun SettingsConnectedSection(
     @StringRes title: Int,
-    headingColor: Color,
-    containerColor: Color,
-    contentColor: Color,
     rows: List<@Composable () -> Unit>,
 ) {
+    val colors = MaterialTheme.colorScheme
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        SettingsHeading(title, headingColor)
-        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Text(
+            text = stringResource(title),
+            modifier = Modifier.padding(horizontal = 16.dp).semantics { heading() },
+            style = MaterialTheme.typography.titleSmall,
+            color = colors.primary,
+        )
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             rows.forEachIndexed { index, row ->
-                SettingsConnectedRow(
-                    color = containerColor,
-                    contentColor = contentColor,
-                    first = index == 0,
-                    last = index == rows.lastIndex,
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = connectedRowShape(
+                        first = index == 0,
+                        last = index == rows.lastIndex,
+                        outerCorner = 20.dp,
+                        innerCorner = 4.dp,
+                    ),
+                    color = colors.surfaceContainer,
+                    contentColor = colors.onSurface,
                     content = row,
                 )
             }
@@ -353,101 +364,15 @@ private fun SettingsConnectedSection(
 }
 
 @Composable
-private fun SettingsHeading(@StringRes title: Int, color: Color, emphasized: Boolean = false) {
-    Text(
-        text = stringResource(title),
-        modifier = Modifier.padding(horizontal = 20.dp).semantics { heading() },
-        style = if (emphasized) {
-            MaterialTheme.typography.titleLargeEmphasized
-        } else {
-            MaterialTheme.typography.titleMediumEmphasized
-        },
-        color = color,
-    )
-}
-
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
-@Composable
-private fun AppearancePanel(
-    appearance: ClockAppearance,
-    onChooseTheme: () -> Unit,
-    onChoosePalette: () -> Unit,
-) {
-    val colors = MaterialTheme.colorScheme
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(topStart = 44.dp, topEnd = 44.dp, bottomStart = 28.dp, bottomEnd = 28.dp),
-        color = colors.primary,
-        contentColor = colors.onPrimary,
-    ) {
-        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Row(
-                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = stringResource(CommonsR.string.color_customization),
-                    modifier = Modifier.weight(1f).semantics { heading() },
-                    style = MaterialTheme.typography.headlineMediumEmphasized,
-                )
-                Surface(
-                    shape = MaterialShapes.Cookie6Sided.toShape(),
-                    color = colors.primaryContainer,
-                    contentColor = colors.onPrimaryContainer,
-                ) {
-                    Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {
-                        Icon(painterResource(CommonsR.drawable.ic_edit_vector), contentDescription = null)
-                    }
-                }
-            }
-            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                SettingsConnectedRow(colors.surfaceContainerLow, colors.onSurface, first = true) {
-                    SettingsAction(
-                        label = R.string.appearance_theme,
-                        summary = stringResource(appearance.mode.label),
-                        onClick = onChooseTheme,
-                    )
-                }
-                SettingsConnectedRow(colors.surfaceContainerLow, colors.onSurface, last = true) {
-                    SettingsAction(
-                        label = R.string.appearance_color_palette,
-                        summary = stringResource(appearance.palette.label),
-                        trailingContent = { PaletteSwatches(appearance.palette) },
-                        onClick = onChoosePalette,
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
 private fun PaletteSwatches(palette: ClockPalette) {
-    val mode = LocalClockAppearance.current.mode
-    val scheme = LocalContext.current.clockColorScheme(palette, mode.isDark(isSystemInDarkTheme()))
+    val context = LocalContext.current
+    val darkTheme = LocalClockAppearance.current.mode.isDark(isSystemInDarkTheme())
+    val scheme = remember(context, palette, darkTheme) { context.clockColorScheme(palette, darkTheme) }
     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        Box(Modifier.size(14.dp).background(scheme.primary, CircleShape))
-        Box(Modifier.size(14.dp).background(scheme.secondary, CircleShape))
-        Box(Modifier.size(14.dp).background(scheme.tertiary, CircleShape))
+        Box(Modifier.size(12.dp).background(scheme.primary, CircleShape))
+        Box(Modifier.size(12.dp).background(scheme.secondary, CircleShape))
+        Box(Modifier.size(12.dp).background(scheme.tertiary, CircleShape))
     }
-}
-
-@Composable
-private fun SettingsConnectedRow(
-    color: Color,
-    contentColor: Color,
-    first: Boolean = false,
-    last: Boolean = false,
-    content: @Composable () -> Unit,
-) {
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = connectedRowShape(first = first, last = last),
-        color = color,
-        contentColor = contentColor,
-        content = content,
-    )
 }
 
 private val SettingsRowModifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)
@@ -456,14 +381,14 @@ private val SettingsRowModifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)
 private fun SettingsAction(
     @StringRes label: Int,
     summary: String? = null,
-    summaryColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
     trailingContent: (@Composable () -> Unit)? = null,
     onClick: () -> Unit,
 ) {
+    val colors = MaterialTheme.colorScheme
     Row(
         modifier = SettingsRowModifier
             .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = 20.dp, vertical = 12.dp),
+            .padding(horizontal = 16.dp, vertical = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -473,16 +398,19 @@ private fun SettingsAction(
                 Text(
                     text = it,
                     style = MaterialTheme.typography.bodyMedium,
-                    color = summaryColor,
+                    color = colors.onSurfaceVariant,
                 )
             }
         }
         trailingContent?.invoke()
+        val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
         Icon(
             painter = painterResource(CommonsR.drawable.ic_chevron_right_vector),
             contentDescription = null,
-            modifier = Modifier.size(20.dp),
-            tint = LocalContentColor.current.copy(alpha = 0.54f),
+            modifier = Modifier
+                .size(20.dp)
+                .graphicsLayer { if (isRtl) scaleX = -1f },
+            tint = colors.onSurfaceVariant,
         )
     }
 }
@@ -496,7 +424,7 @@ private fun SettingsToggle(
     Row(
         modifier = SettingsRowModifier
             .toggleable(value = checked, role = Role.Switch, onValueChange = onCheckedChange)
-            .padding(horizontal = 20.dp, vertical = 8.dp),
+            .padding(horizontal = 16.dp, vertical = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

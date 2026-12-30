@@ -5,8 +5,8 @@
     android:viewportHeight="200">
     <path
         android:fillColor="@android:color/transparent"
-        android:pathData="M100,100 L100,55"
-        android:strokeColor="#FFFFFFFF"
+        android:pathData="M100,100 L100,54"
+        android:strokeColor="@color/widget_on_surface"
         android:strokeLineCap="round"
-        android:strokeWidth="8" />
+        android:strokeWidth="11" />
 </vector>

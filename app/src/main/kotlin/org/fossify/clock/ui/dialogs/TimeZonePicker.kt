@@ -5,46 +5,29 @@ import android.graphics.drawable.ColorDrawable
 import android.view.Window
 import android.view.WindowManager
 import androidx.activity.ComponentDialog
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.rememberTextFieldState
-import androidx.compose.material3.Button
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.paneTitle
-import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
@@ -112,103 +95,60 @@ private fun TimeZonePicker(
     val listState = rememberLazyListState()
     LaunchedEffect(query) { listState.scrollToItem(0) }
     val title = stringResource(R.string.add_world_clock)
-    Surface(
-        modifier = Modifier
-            .widthIn(max = 440.dp)
-            .fillMaxWidth()
-            .semantics { paneTitle = title },
-        shape = MaterialTheme.shapes.extraLarge,
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-    ) {
+
+    DialogSurface(paneTitleText = title) {
         Column(
             modifier = Modifier.padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleMediumEmphasized,
-                modifier = Modifier.semantics { heading() },
-            )
+            DialogTitle(title = title)
             OutlinedTextField(
                 state = search,
                 modifier = Modifier.fillMaxWidth(),
                 label = { Text(stringResource(R.string.search_city)) },
                 lineLimits = TextFieldLineLimits.SingleLine,
-                shape = MaterialTheme.shapes.large,
+                shape = MaterialTheme.shapes.medium,
             )
             LazyColumn(
                 state = listState,
-                modifier = Modifier.weight(1f, fill = false).fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(3.dp),
+                modifier = Modifier
+                    .weight(1f, fill = false)
+                    .fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(DialogRowGap),
             ) {
                 if (results.isEmpty()) {
-                    item { Text(stringResource(CommonsR.string.no_items_found)) }
+                    item {
+                        Text(
+                            text = stringResource(CommonsR.string.no_items_found),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 24.dp),
+                        )
+                    }
                 }
                 itemsIndexed(results, key = { _, zone -> zone.id }) { index, timeZone ->
                     val id = timeZone.id.toString()
                     val selected = id in selectedIds
-                    val first = index == 0
-                    val last = index == results.lastIndex
-                    val colors = MaterialTheme.colorScheme
-                    val motion = MaterialTheme.motionScheme
-                    val topCorner by animateDpAsState(
-                        targetValue = if (selected) 16.dp else if (first) 20.dp else 6.dp,
-                        animationSpec = motion.fastSpatialSpec(),
-                        label = "Time zone top corner",
+                    ConnectedCheckboxRow(
+                        label = timeZone.title,
+                        checked = selected,
+                        first = index == 0,
+                        last = index == results.lastIndex,
+                        tabularLabel = true,
+                        onCheckedChange = { checked ->
+                            selectedIds = if (checked) selectedIds + id else selectedIds - id
+                        },
                     )
-                    val bottomCorner by animateDpAsState(
-                        targetValue = if (selected) 16.dp else if (last) 20.dp else 6.dp,
-                        animationSpec = motion.fastSpatialSpec(),
-                        label = "Time zone bottom corner",
-                    )
-                    val containerColor by animateColorAsState(
-                        targetValue = if (selected) colors.primaryContainer else colors.surfaceContainerLow,
-                        animationSpec = motion.fastEffectsSpec(),
-                        label = "Time zone row color",
-                    )
-                    val rowShape = RoundedCornerShape(
-                        topStart = topCorner.coerceAtLeast(0.dp),
-                        topEnd = topCorner.coerceAtLeast(0.dp),
-                        bottomStart = bottomCorner.coerceAtLeast(0.dp),
-                        bottomEnd = bottomCorner.coerceAtLeast(0.dp),
-                    )
-                    Surface(
-                        shape = rowShape,
-                        color = containerColor,
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = 48.dp)
-                                .clip(rowShape)
-                                .toggleable(
-                                    value = selected,
-                                    role = Role.Checkbox,
-                                    onValueChange = { checked ->
-                                        selectedIds = if (checked) selectedIds + id else selectedIds - id
-                                    },
-                                )
-                                .padding(horizontal = 16.dp, vertical = 8.dp),
-                            horizontalArrangement = Arrangement.spacedBy(16.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                text = timeZone.title,
-                                style = MaterialTheme.typography.bodyLarge,
-                                modifier = Modifier.weight(1f),
-                            )
-                            Checkbox(checked = selected, onCheckedChange = null)
-                        }
-                    }
                 }
             }
-            FlowRow(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
-            ) {
-                TextButton(onClick = onCancel) { Text(stringResource(CommonsR.string.cancel)) }
-                Button(onClick = { onConfirm(selectedIds) }) { Text(stringResource(CommonsR.string.save)) }
-            }
+            DialogActionRow(
+                confirmLabel = stringResource(CommonsR.string.save),
+                onConfirm = { onConfirm(selectedIds) },
+                onCancel = onCancel,
+            )
         }
     }
 }

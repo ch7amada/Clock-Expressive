@@ -5,8 +5,11 @@
     android:viewportHeight="200">
     <path
         android:fillColor="@android:color/transparent"
-        android:pathData="M100,100 L100,33"
-        android:strokeColor="#FFFFFFFF"
+        android:pathData="M100,100 L100,30"
+        android:strokeColor="@color/widget_accent"
         android:strokeLineCap="round"
-        android:strokeWidth="5" />
+        android:strokeWidth="6.5" />
+    <path
+        android:fillColor="@color/widget_accent"
+        android:pathData="M100,94 A6,6 0 1,0 100,106 A6,6 0 1,0 100,94 Z" />
 </vector>
