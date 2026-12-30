@@ -58,7 +58,6 @@ import org.fossify.clock.models.MyTimeZone
 import org.fossify.clock.ui.components.ConnectedRow
 import org.fossify.clock.ui.components.Digits
 import org.fossify.clock.ui.components.ListScreen
-import org.fossify.clock.ui.components.RollingDigits
 import org.fossify.clock.ui.components.TimeText
 import org.fossify.clock.ui.components.itemMotion
 import org.fossify.clock.ui.components.numerals
@@ -191,7 +190,7 @@ private fun LocalClock(
                     .scaleToFit(),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                RollingDigits(time, style.numerals(timeSize), Modifier.alignBy(LastBaseline))
+                Digits(AnnotatedString(time), style.numerals(timeSize), Modifier.alignBy(LastBaseline))
                 Column(Modifier.alignBy(LastBaseline), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     val smallStyle = style.numerals(timeSize * 0.26f)
                     if (period.isNotEmpty()) {
