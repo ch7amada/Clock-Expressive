@@ -248,7 +248,8 @@ class IntentHandlerActivity : SimpleActivity() {
             AlarmsToDismiss(active.filter { it.id == request.dataId }, certain = true)
         } else {
             val now = System.currentTimeMillis()
-            val rings = active.filter { it.isEnabled }.associate { it.id to getNextRing(it, now, ZoneId.systemDefault()) }
+            val zone = ZoneId.systemDefault()
+            val rings = active.filter { it.isEnabled }.associate { it.id to getNextRing(it, now, zone) }
             val next = rings.values.filterNotNull().minOrNull()
             findAlarmsToDismiss(active, extras, ringing.active, rings.filterValues { it != null && it == next }.keys)
         }
