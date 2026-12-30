@@ -13,6 +13,8 @@ import android.os.SystemClock
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.ProcessLifecycleOwner
 import org.fossify.clock.R
 import org.fossify.clock.extensions.getOpenStopwatchTabIntent
 import org.fossify.clock.helpers.STOPWATCH_RUNNING_NOTIFICATION_ID
@@ -40,6 +42,11 @@ class StopwatchService : Service() {
         super.onStartCommand(intent, flags, startId)
         lastStartId = startId
         startForeground(STOPWATCH_RUNNING_NOTIFICATION_ID, getNotification())
+        if (ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+            // The app came back before this service could receive the request to stop.
+            stopForegroundService()
+            return START_NOT_STICKY
+        }
         Stopwatch.addStateListener(stateListener)
         return START_NOT_STICKY
     }

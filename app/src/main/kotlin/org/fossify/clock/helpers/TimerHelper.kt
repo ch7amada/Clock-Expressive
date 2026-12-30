@@ -82,20 +82,23 @@ class TimerHelper(val context: Context) {
     private fun changeState(id: Int, change: (TimerState, TimerClock) -> TimerState) {
         val clock = context.readTimerClock()
         inBackground {
-            synchronized(lock) {
-                val timer = timerDao.getTimer(id) ?: return@synchronized
+            val changed = synchronized(lock) {
+                val timer = timerDao.getTimer(id) ?: return@synchronized false
                 val state = change(timer.state, clock)
                 when {
                     timer.oneShot && state is TimerState.Idle -> timerDao.deleteTimer(id)
                     state != timer.state -> timerDao.updateState(id, state)
-                    else -> return@synchronized
+                    else -> return@synchronized false
                 }
                 if (timer.state is TimerState.Finished) {
                     context.hideNotification(id)
                 }
                 finishDueTimers()
+                true
             }
-            EventBus.getDefault().post(TimerEvent.Refresh)
+            if (changed) {
+                EventBus.getDefault().post(TimerEvent.Refresh)
+            }
         }
     }
 
