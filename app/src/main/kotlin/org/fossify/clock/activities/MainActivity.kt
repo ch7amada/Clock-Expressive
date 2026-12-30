@@ -58,6 +58,7 @@ import androidx.compose.material3.ShortNavigationBarItemDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -81,14 +82,15 @@ import androidx.fragment.app.FragmentManager
 import androidx.fragment.app.commitNow
 import androidx.fragment.compose.AndroidFragment
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.fossify.clock.BuildConfig
 import org.fossify.clock.R
 import org.fossify.clock.extensions.alarmController
 import org.fossify.clock.extensions.config
-import org.fossify.clock.extensions.getEnabledAlarms
 import org.fossify.clock.extensions.handleFullScreenNotificationsPermission
-import org.fossify.clock.extensions.updateWidgets
 import org.fossify.clock.fragments.AlarmFragment
 import org.fossify.clock.fragments.ClockFragment
 import org.fossify.clock.fragments.StopwatchFragment
@@ -117,7 +119,6 @@ import org.fossify.commons.extensions.launchMoreAppsFromUsIntent
 import org.fossify.commons.extensions.shortcutManager
 import org.fossify.commons.extensions.storeNewYourAlarmSound
 import org.fossify.commons.extensions.toast
-import org.fossify.commons.helpers.ensureBackgroundThread
 import java.time.temporal.WeekFields
 import java.util.Locale
 
@@ -142,21 +143,23 @@ class MainActivity : SimpleActivity() {
         super.onCreate(savedInstanceState)
         setupPager(savedInstanceState)
         setContent { ClockTheme(window = window) { MainScreen() } }
-        appLaunched(BuildConfig.APPLICATION_ID)
         // Commons pads the host horizontally for side navigation bars and cutouts.
         setupEdgeToEdge()
 
-        updateWidgets()
-        migrateFirstDayOfWeek()
-        ensureBackgroundThread {
-            alarmController.rescheduleEnabledAlarms()
-        }
-
-        getEnabledAlarms { enabledAlarms ->
-            if (!enabledAlarms.isNullOrEmpty()) {
-                handleFullScreenNotificationsPermission {
-                    if (!it) {
-                        toast(org.fossify.commons.R.string.notifications_disabled)
+        window.decorView.post {
+            if (isFinishing || isDestroyed) return@post
+            appLaunched(BuildConfig.APPLICATION_ID)
+            migrateFirstDayOfWeek()
+            lifecycleScope.launch {
+                val summary = withContext(Dispatchers.IO) {
+                    alarmController.rescheduleEnabledAlarms(notifyUiIfUnchanged = false)
+                }
+                if (isFinishing || isDestroyed) return@launch
+                if (summary.hasEnabledAlarms) {
+                    handleFullScreenNotificationsPermission {
+                        if (!it) {
+                            toast(org.fossify.commons.R.string.notifications_disabled)
+                        }
                     }
                 }
             }
@@ -191,12 +194,13 @@ class MainActivity : SimpleActivity() {
     private fun checkShortcuts() {
         val appIconColor = config.appIconColor
         if (config.lastHandledShortcutColor != appIconColor) {
-            val stopWatchShortcutInfo = getLaunchStopwatchShortcut(appIconColor)
-
-            try {
-                shortcutManager.dynamicShortcuts = listOf(stopWatchShortcutInfo)
-                config.lastHandledShortcutColor = appIconColor
-            } catch (ignored: Exception) {
+            lifecycleScope.launch(Dispatchers.IO) {
+                val stopWatchShortcutInfo = getLaunchStopwatchShortcut(appIconColor)
+                try {
+                    shortcutManager.dynamicShortcuts = listOf(stopWatchShortcutInfo)
+                    config.lastHandledShortcutColor = appIconColor
+                } catch (_: Exception) {
+                }
             }
         }
     }
@@ -235,13 +239,16 @@ class MainActivity : SimpleActivity() {
     @Composable
     private fun MainScreen() {
         val scope = rememberCoroutineScope()
+        LaunchedEffect(pagerState.settledPage) {
+            deliverTabRequest()
+        }
         Surface(color = MaterialTheme.colorScheme.surface) {
             Column(Modifier.fillMaxSize()) {
                 MainHeader()
                 HorizontalPager(
                     state = pagerState,
                     modifier = Modifier.weight(1f),
-                    beyondViewportPageCount = TABS_COUNT - 1,
+                    beyondViewportPageCount = 0,
                     // AndroidFragment derives its container ID from the composition key.
                     key = { MainTab.entries[it].name },
                 ) { page ->
