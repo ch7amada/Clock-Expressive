@@ -34,6 +34,7 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
 
 // Every spring in the app comes from MaterialTheme.motionScheme. Compose ends all of them at once while the animator
@@ -129,7 +130,8 @@ internal class SpringHeight(private val scope: CoroutineScope, private val spec:
         if (current == null) {
             height = Animatable(target)
         } else if (current.targetValue != target) {
-            scope.launch { current.animateTo(target, spec) }
+            // Undispatched, to take its first step in the same frame as the rows below.
+            scope.launch(start = CoroutineStart.UNDISPATCHED) { current.animateTo(target, spec) }
         }
         layout(placeable.width, placeable.height) { placeable.place(0, 0) }
     }
