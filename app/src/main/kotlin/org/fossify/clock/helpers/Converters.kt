@@ -11,7 +11,7 @@ class Converters {
     fun jsonToTimerState(value: String?): TimerState {
         if (value.isNullOrEmpty()) return TimerState.Idle
         return try {
-            gson.fromJson(value, StateWrapper::class.java).state
+            gson.fromJson(value, StateWrapper::class.java)?.state ?: TimerState.Idle
         } catch (e: Exception) {
             TimerState.Idle
         }

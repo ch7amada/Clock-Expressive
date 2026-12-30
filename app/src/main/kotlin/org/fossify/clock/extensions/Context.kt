@@ -528,6 +528,7 @@ fun Context.getTimerNotification(timer: Timer, pendingIntent: PendingIntent): No
         .setCategory(Notification.CATEGORY_EVENT)
         .setSound(soundUri.toUri(), STREAM_ALARM)
         .setChannelId(channelId)
+        .setTimeoutAfter(config.timerMaxReminderSecs * 1000L)
         .addAction(
             org.fossify.commons.R.drawable.ic_cross_vector,
             getString(org.fossify.commons.R.string.dismiss),

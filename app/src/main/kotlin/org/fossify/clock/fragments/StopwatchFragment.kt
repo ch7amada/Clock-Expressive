@@ -11,6 +11,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.fragment.app.Fragment
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import org.fossify.clock.R
 import org.fossify.clock.activities.SimpleActivity
 import org.fossify.clock.extensions.config
@@ -26,9 +30,11 @@ import org.fossify.commons.extensions.openNotificationSettings
 import org.fossify.commons.helpers.SORT_DESCENDING
 
 class StopwatchFragment : Fragment() {
+    // The state changes with laps and actions only. The times change with every tick and are read where they are shown.
     private var uiState by mutableStateOf(StopwatchUiState())
     private var totalTime by mutableLongStateOf(0L)
     private var currentLapTime by mutableLongStateOf(0L)
+    private var ticker: Job? = null
 
     override fun onCreateView(
         inflater: LayoutInflater,
@@ -41,8 +47,8 @@ class StopwatchFragment : Fragment() {
             ClockTheme {
                 StopwatchScreen(
                     state = uiState,
-                    totalTime = { totalTime },
-                    currentLapTime = { currentLapTime },
+                    totalTime = ::totalTime,
+                    currentLapTime = ::currentLapTime,
                     onToggle = ::togglePlayPause,
                     onReset = Stopwatch::reset,
                     onLap = ::recordLap,
@@ -56,7 +62,7 @@ class StopwatchFragment : Fragment() {
         super.onResume()
         val config = requireContext().config
         Lap.sorting = config.stopwatchLapsSort
-        Stopwatch.addUpdateListener(updateListener)
+        Stopwatch.addStateListener(stateListener)
 
         if (config.toggleStopwatch) {
             config.toggleStopwatch = false
@@ -65,7 +71,8 @@ class StopwatchFragment : Fragment() {
     }
 
     override fun onPause() {
-        Stopwatch.removeUpdateListener(updateListener)
+        Stopwatch.removeStateListener(stateListener)
+        ticker?.cancel()
         super.onPause()
     }
 
@@ -93,8 +100,7 @@ class StopwatchFragment : Fragment() {
     private fun recordLap() {
         if (Stopwatch.state != Stopwatch.State.RUNNING) return
         Stopwatch.lap()
-        currentLapTime = 0
-        totalTime = Stopwatch.laps.first().totalTime
+        updateTimes()
         publishState()
     }
 
@@ -109,21 +115,36 @@ class StopwatchFragment : Fragment() {
         publishState()
     }
 
-    private fun publishState(status: Stopwatch.State = Stopwatch.state) {
-        val laps = if (status == Stopwatch.State.STOPPED) emptyList() else Stopwatch.laps.sorted()
+    private fun publishState() {
         uiState = StopwatchUiState(
-            status = status,
+            status = Stopwatch.state,
             sorting = Lap.sorting,
-            laps = laps.map { StopwatchLap(it.id, it.lapTime, it.totalTime) },
+            laps = Stopwatch.laps.sorted().map { StopwatchLap(it.id, it.lapTime, it.totalTime) },
         )
     }
 
-    private val updateListener = object : Stopwatch.UpdateListener {
-        override fun onUpdate(totalTime: Long, lapTime: Long, useLongerMSFormat: Boolean) {
-            this@StopwatchFragment.totalTime = totalTime
-            currentLapTime = lapTime
-        }
+    private fun updateTimes() {
+        totalTime = Stopwatch.totalTime
+        currentLapTime = Stopwatch.lapTime
+    }
 
-        override fun onStateChanged(state: Stopwatch.State) = publishState(state)
+    private suspend fun tick() {
+        while (true) {
+            updateTimes()
+            delay(TICK_MS - totalTime % TICK_MS)
+        }
+    }
+
+    private val stateListener = Stopwatch.StateListener { state ->
+        ticker?.cancel()
+        updateTimes()
+        publishState()
+        if (state == Stopwatch.State.RUNNING) {
+            ticker = lifecycleScope.launch { tick() }
+        }
+    }
+
+    private companion object {
+        const val TICK_MS = 100L // the last digit shown while running
     }
 }
