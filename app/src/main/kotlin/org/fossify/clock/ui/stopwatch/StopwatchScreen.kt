@@ -1,5 +1,6 @@
 package org.fossify.clock.ui.stopwatch
 
+import androidx.annotation.StringRes
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.clickable
@@ -28,8 +29,12 @@ import androidx.compose.material3.contentColorFor
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -40,8 +45,10 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -210,8 +217,16 @@ private fun LapTable(
 ) {
     val listState = rememberLazyListState()
     val laps = state.laps
-    val best = remember(laps) { laps.takeIf { it.size > 1 }?.minBy { it.lapTime }?.id }
-    val worst = remember(laps) { laps.takeIf { it.size > 1 }?.maxBy { it.lapTime }?.id }
+    val best = remember(laps) { laps.minByOrNull { it.lapTime } }
+    val worst = remember(laps) { laps.maxByOrNull { it.lapTime } }
+    val ranked = best != null && worst != null && best.lapTime < worst.lapTime
+    // A new lap is always announced at the top; a rotation or a return to the tab keeps the position.
+    var shownLaps by rememberSaveable { mutableIntStateOf(laps.size) }
+    LaunchedEffect(laps.size) {
+        val added = laps.size > shownLaps
+        shownLaps = laps.size
+        if (added) listState.animateScrollToItem(0)
+    }
     Column(modifier) {
         LapHeader(state.sorting) {
             onSort(it)
@@ -229,28 +244,32 @@ private fun LapTable(
                         shape = connectedRowShape(first = true, last = false),
                         color = MaterialTheme.colorScheme.primaryContainer,
                     ) {
-                        LapTime({ currentLapTime().formatStopwatchTime(false) })
-                        LapTime({ totalTime().formatStopwatchTime(false) })
+                        LapTime(R.string.stopwatch_lap_time, { currentLapTime().formatStopwatchTime(false) })
+                        LapTime(R.string.stopwatch_total_time, { totalTime().formatStopwatchTime(false) })
                     }
                 }
             }
             itemsIndexed(laps, key = { _, lap -> lap.id }) { index, lap ->
+                val isBest = ranked && lap.id == best.id
+                val accent = if (isBest) MaterialTheme.colorScheme.primary else Color.Unspecified
                 LapRow(
                     number = lap.id,
                     shape = connectedRowShape(first = false, last = index == laps.lastIndex),
                     modifier = Modifier.animateItem(),
+                    marker = when {
+                        isBest -> LapMarker("▼", R.string.fastest_lap)
+                        ranked && lap.id == worst.id -> LapMarker("▲", R.string.slowest_lap)
+                        else -> null
+                    },
+                    markerColor = accent,
                 ) {
                     LapTime(
+                        label = R.string.stopwatch_lap_time,
                         text = { lap.lapTime.formatStopwatchTime(false) },
-                        color = if (lap.id == best) MaterialTheme.colorScheme.primary else Color.Unspecified,
-                        fontWeight = if (lap.id == best) FontWeight.Bold else FontWeight.Normal,
-                        marker = when (lap.id) {
-                            best -> "▼"
-                            worst -> "▲"
-                            else -> null
-                        },
+                        color = accent,
+                        fontWeight = if (isBest) FontWeight.Bold else FontWeight.Normal,
                     )
-                    LapTime({ lap.totalTime.formatStopwatchTime(false) })
+                    LapTime(R.string.stopwatch_total_time, { lap.totalTime.formatStopwatchTime(false) })
                 }
             }
         }
@@ -271,7 +290,10 @@ private fun RowScope.SortHeader(label: Int, column: Int, sorting: Int, align: Te
     val active = sorting and column != 0
     val descending = sorting and SORT_DESCENDING != 0
     val direction = stringResource(if (descending) CommonsR.string.descending else CommonsR.string.ascending)
-    val arrow = if (!active) "" else if (descending) "\u00A0↓" else "\u00A0↑"
+    val name = stringResource(label)
+    // With large text the narrow lap column breaks before its arrow, as the two wider columns break between words.
+    val gap = if (column == SORT_BY_LAP && LocalDensity.current.fontScale >= 1.3f) "\n" else "\u00A0"
+    val arrow = if (!active) "" else if (descending) "$gap↓" else "$gap↑"
     Box(
         modifier = Modifier
             .weight(if (column == SORT_BY_LAP) 1f else 1.5f)
@@ -284,8 +306,11 @@ private fun RowScope.SortHeader(label: Int, column: Int, sorting: Int, align: Te
         contentAlignment = if (align == TextAlign.Start) Alignment.CenterStart else Alignment.CenterEnd,
     ) {
         Text(
-            text = stringResource(label) + arrow,
-            modifier = if (column == SORT_BY_LAP) Modifier.scaleToFit() else Modifier,
+            text = name + arrow,
+            // The arrow is spoken as the state.
+            modifier = Modifier
+                .clearAndSetSemantics { text = AnnotatedString(name) }
+                .then(if (column == SORT_BY_LAP) Modifier.scaleToFit() else Modifier),
             style = MaterialTheme.typography.labelLarge,
             color = with(MaterialTheme.colorScheme) { if (active) primary else onSurfaceVariant },
             textAlign = align,
@@ -293,22 +318,49 @@ private fun RowScope.SortHeader(label: Int, column: Int, sorting: Int, align: Te
     }
 }
 
+private class LapMarker(val symbol: String, @param:StringRes val description: Int)
+
+/** Read out as one item: the lap, its rank if it has one, and both times with their column names. */
 @Composable
 private fun LapRow(
     number: Int,
     shape: RoundedCornerShape,
     modifier: Modifier = Modifier,
     color: Color = MaterialTheme.colorScheme.surfaceContainer,
+    marker: LapMarker? = null,
+    markerColor: Color = Color.Unspecified,
     times: @Composable RowScope.() -> Unit,
 ) {
     val locale = LocalConfiguration.current.locales[0]
     val numberText = remember(number, locale) { NumberFormat.getIntegerInstance(locale).format(number) }
-    Surface(modifier.fillMaxWidth(), shape = shape, color = color, contentColor = contentColorFor(color)) {
+    val description = listOfNotNull(
+        "${stringResource(R.string.lap)} $numberText",
+        marker?.let { stringResource(it.description) },
+    ).joinToString()
+    Surface(
+        modifier = modifier.fillMaxWidth().semantics(mergeDescendants = true) {},
+        shape = shape,
+        color = color,
+        contentColor = contentColorFor(color),
+    ) {
         Row(
             modifier = Modifier.heightIn(min = 56.dp).padding(horizontal = 16.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(numberText, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium.tabular())
+            Box(Modifier.weight(1f)) {
+                Row(
+                    modifier = Modifier
+                        .clearAndSetSemantics { contentDescription = description }
+                        .scaleToFit(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(numberText, style = MaterialTheme.typography.titleMedium.tabular())
+                    if (marker != null) {
+                        Text(marker.symbol, color = markerColor, style = MaterialTheme.typography.labelSmall)
+                    }
+                }
+            }
             times()
         }
     }
@@ -316,28 +368,22 @@ private fun LapRow(
 
 @Composable
 private fun RowScope.LapTime(
+    @StringRes label: Int,
     text: () -> String,
     color: Color = Color.Unspecified,
     fontWeight: FontWeight = FontWeight.Normal,
-    marker: String? = null,
 ) {
-    Row(
-        modifier = Modifier.weight(1.5f).padding(start = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        if (marker != null && LocalDensity.current.fontScale < 1.3f) {
-            Text(marker, Modifier.clearAndSetSemantics {}, color = color, style = MaterialTheme.typography.labelSmall)
-        }
-        LapTimeText(text, color, fontWeight)
+    Box(Modifier.weight(1.5f).padding(start = 16.dp), contentAlignment = Alignment.CenterEnd) {
+        LapTimeText(stringResource(label), text, color, fontWeight)
     }
 }
 
 @Composable
-private fun LapTimeText(text: () -> String, color: Color, fontWeight: FontWeight) {
+private fun LapTimeText(label: String, text: () -> String, color: Color, fontWeight: FontWeight) {
+    val time = text()
     Text(
-        text = text(),
-        modifier = Modifier.scaleToFit(),
+        text = time,
+        modifier = Modifier.semantics { contentDescription = "$label $time" }.scaleToFit(),
         color = color,
         fontWeight = fontWeight,
         style = MaterialTheme.typography.bodyLarge.tabular().copy(letterSpacing = 0.sp),
