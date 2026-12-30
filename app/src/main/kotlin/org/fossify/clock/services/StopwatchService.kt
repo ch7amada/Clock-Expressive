@@ -6,10 +6,13 @@ import android.app.NotificationManager
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.os.SystemClock
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
+import androidx.core.content.ContextCompat
 import org.fossify.clock.R
 import org.fossify.clock.extensions.getOpenStopwatchTabIntent
 import org.fossify.clock.helpers.STOPWATCH_RUNNING_NOTIFICATION_ID
@@ -17,6 +20,7 @@ import org.fossify.clock.helpers.Stopwatch
 import org.fossify.clock.helpers.Stopwatch.State
 import org.fossify.clock.helpers.setChronometer
 import org.fossify.commons.extensions.notificationManager
+import org.fossify.commons.extensions.showErrorToast
 import org.greenrobot.eventbus.EventBus
 import org.greenrobot.eventbus.Subscribe
 import org.greenrobot.eventbus.ThreadMode
@@ -37,8 +41,6 @@ class StopwatchService : Service() {
         lastStartId = startId
         startForeground(STOPWATCH_RUNNING_NOTIFICATION_ID, getNotification())
         Stopwatch.addStateListener(stateListener)
-        // The event to stop was missed if the user returned before the service was created.
-        if (isAppVisible) stopForegroundService()
         return START_NOT_STICKY
     }
 
@@ -97,6 +99,17 @@ class StopwatchService : Service() {
     }
 }
 
-fun startStopwatchService(context: Context) = startBackgroundService(context, StopwatchService::class.java)
+fun startStopwatchService(context: Context) {
+    Handler(Looper.getMainLooper()).post {
+        try {
+            ContextCompat.startForegroundService(
+                context,
+                Intent(context, StopwatchService::class.java)
+            )
+        } catch (e: Exception) {
+            context.showErrorToast(e)
+        }
+    }
+}
 
 object StopwatchStopService

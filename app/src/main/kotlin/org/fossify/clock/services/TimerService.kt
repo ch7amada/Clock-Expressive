@@ -11,6 +11,7 @@ import android.os.IBinder
 import android.os.Looper
 import android.os.SystemClock
 import androidx.core.app.NotificationCompat
+import androidx.core.content.ContextCompat
 import org.fossify.clock.R
 import org.fossify.clock.extensions.getOpenTimerTabIntent
 import org.fossify.clock.extensions.timerHelper
@@ -45,8 +46,7 @@ class TimerService : Service() {
             TIMER_RUNNING_NOTIFICATION_ID,
             notificationBuilder(getString(R.string.timers_notification_msg)).build()
         )
-        // The event to stop was missed if the user returned before the service was created.
-        if (isAppVisible) stopService() else updateNotification()
+        updateNotification()
         return START_NOT_STICKY
     }
 
@@ -64,13 +64,13 @@ class TimerService : Service() {
     }
 
     private fun showRunningTimers(runningTimers: List<Timer>) {
-        val now = SystemClock.elapsedRealtime()
-        val firstTimer = runningTimers.minBy { (it.state as TimerState.Running).remaining(now) }
+        val firstTimer = runningTimers.first()
         val contentText = if (firstTimer.label.isNotEmpty()) {
             getString(R.string.timer_single_notification_label_msg, firstTimer.label)
         } else {
             resources.getQuantityString(R.plurals.timer_notification_msg, runningTimers.size, runningTimers.size)
         }
+        val now = SystemClock.elapsedRealtime()
         val remaining = (firstTimer.state as TimerState.Running).remaining(now)
         val notification = notificationBuilder(contentText)
             .setContentIntent(getOpenTimerTabIntent(firstTimer.id!!))
@@ -134,6 +134,14 @@ class TimerService : Service() {
     }
 }
 
-fun startTimerService(context: Context) = startBackgroundService(context, TimerService::class.java)
+fun startTimerService(context: Context) {
+    Handler(Looper.getMainLooper()).post {
+        try {
+            ContextCompat.startForegroundService(context, Intent(context, TimerService::class.java))
+        } catch (e: Exception) {
+            context.showErrorToast(e)
+        }
+    }
+}
 
 object TimerStopService
