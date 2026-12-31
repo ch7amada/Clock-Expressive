@@ -77,6 +77,15 @@ class TimerHelper(val context: Context) {
         EventBus.getDefault().post(TimerEvent.Refresh)
     }
 
+    /** For timers restored from another phone, whose boots are counted independently. */
+    fun forgetBoot() = inBackground {
+        synchronized(lock) {
+            timerDao.getTimers().forEach { timer ->
+                (timer.state as? TimerState.Running)?.let { timerDao.updateState(timer.id!!, it.withoutBoot()) }
+            }
+        }
+    }
+
     /** Finishes timers that are due and schedules the next wake-up. Safe to call at any time. */
     fun reconcile() = inBackground {
         val changed = synchronized(lock) { finishDueTimers() }
