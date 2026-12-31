@@ -12,11 +12,8 @@ import android.view.ViewTreeObserver
 import android.view.WindowManager
 import androidx.activity.compose.setContent
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -105,7 +102,6 @@ import org.fossify.clock.ui.components.ListSelection
 import org.fossify.clock.ui.components.LocalListSelection
 import org.fossify.clock.ui.components.SelectionBar
 import org.fossify.clock.ui.components.scaleToFit
-import org.fossify.clock.ui.components.swap
 import org.fossify.clock.ui.components.tap
 import org.fossify.clock.ui.theme.ClockTheme
 import org.fossify.commons.extensions.appLaunched
@@ -264,12 +260,11 @@ class MainActivity : SimpleActivity() {
         val useRail = configuration.screenWidthDp >= 600 ||
             configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
         val selections = remember { List(TABS_COUNT) { mutableStateOf<ListSelection?>(null) } }
-        val motion = MaterialTheme.motionScheme
         val haptics = LocalHapticFeedback.current
         val selectTab: (Int) -> Unit = { page ->
             if (page != pagerState.currentPage || pagerState.isScrollInProgress) {
                 if (page != pagerState.targetPage) haptics.tap()
-                scope.launch { pagerState.animateScrollToPage(page, animationSpec = motion.slowSpatialSpec()) }
+                scope.launch { pagerState.animateScrollToPage(page) }
             }
         }
         Surface(color = MaterialTheme.colorScheme.surface) {
@@ -337,11 +332,7 @@ class MainActivity : SimpleActivity() {
                     title = tab.label,
                     horizontalPadding = horizontalPadding,
                     actions = {
-                        AnimatedVisibility(
-                            visible = tab == MainTab.ALARM || tab == MainTab.TIMER,
-                            enter = fadeIn(motion.defaultEffectsSpec()) + scaleIn(motion.fastSpatialSpec()),
-                            exit = fadeOut(motion.fastEffectsSpec()) + scaleOut(motion.fastSpatialSpec()),
-                        ) {
+                        if (tab == MainTab.ALARM || tab == MainTab.TIMER) {
                             IconButton(onClick = ::showSortDialog, shapes = IconButtonDefaults.shapes()) {
                                 Icon(
                                     painter = painterResource(org.fossify.commons.R.drawable.ic_sort_vector),
@@ -461,10 +452,7 @@ class MainActivity : SimpleActivity() {
 
     @Composable
     private fun TabIcon(tab: MainTab, selected: Boolean) {
-        val motion = MaterialTheme.motionScheme
-        AnimatedContent(selected, transitionSpec = { motion.swap() }, label = "Tab icon") { filled ->
-            Icon(painterResource(if (filled) tab.filledIcon else tab.outlineIcon), contentDescription = null)
-        }
+        Icon(painterResource(if (selected) tab.filledIcon else tab.outlineIcon), contentDescription = null)
     }
 
     @Composable

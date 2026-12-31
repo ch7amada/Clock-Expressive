@@ -1,16 +1,13 @@
 package org.fossify.clock.ui.dialogs
 
 import androidx.annotation.StringRes
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -18,17 +15,15 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.ToggleButton
+import androidx.compose.material3.ToggleButtonDefaults
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
@@ -37,17 +32,13 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import org.fossify.clock.R
-import org.fossify.clock.ui.components.controlShape
 import org.fossify.clock.ui.components.scaleToFit
 import org.fossify.clock.ui.components.toggle
 import com.google.android.material.R as MaterialR
@@ -216,56 +207,26 @@ private fun DayTogglePill(
     modifier: Modifier = Modifier,
     minWidth: Dp = 48.dp,
 ) {
-    val colors = MaterialTheme.colorScheme
-    val motion = MaterialTheme.motionScheme
     val haptics = LocalHapticFeedback.current
-    val interactionSource = remember { MutableInteractionSource() }
-    val pressed by interactionSource.collectIsPressedAsState()
-    val containerColor by animateColorAsState(
-        targetValue = if (selected) colors.primary else colors.surfaceContainerLow,
-        animationSpec = motion.fastEffectsSpec(),
-        label = "Day pill color",
-    )
-    val contentColor by animateColorAsState(
-        targetValue = if (selected) colors.onPrimary else colors.onSurfaceVariant,
-        animationSpec = motion.fastEffectsSpec(),
-        label = "Day pill content",
-    )
-    Surface(
-        modifier = modifier,
-        shape = controlShape(48.dp, pressed, active = selected),
-        color = containerColor,
-        contentColor = contentColor,
+    ToggleButton(
+        checked = selected,
+        onCheckedChange = {
+            haptics.toggle(it)
+            onClick()
+        },
+        modifier = modifier
+            .sizeIn(minWidth = minWidth, minHeight = 48.dp)
+            .semantics { contentDescription = fullLabel },
+        colors = ToggleButtonDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+        contentPadding = PaddingValues(horizontal = 4.dp),
     ) {
-        Box(
+        Text(
+            text = shortLabel,
             modifier = Modifier
-                .sizeIn(minWidth = minWidth, minHeight = 48.dp)
-                .toggleable(
-                    value = selected,
-                    interactionSource = interactionSource,
-                    indication = LocalIndication.current,
-                    role = Role.Checkbox,
-                    onValueChange = {
-                        haptics.toggle(it)
-                        onClick()
-                    },
-                )
-                .semantics { contentDescription = fullLabel }
-                .padding(horizontal = 4.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                text = shortLabel,
-                modifier = Modifier
-                    .clearAndSetSemantics { }
-                    .scaleToFit(),
-                style = MaterialTheme.typography.labelLarge.copy(
-                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                ),
-                textAlign = TextAlign.Center,
-                maxLines = 1,
-                softWrap = false,
-            )
-        }
+                .clearAndSetSemantics { }
+                .scaleToFit(),
+            maxLines = 1,
+            softWrap = false,
+        )
     }
 }

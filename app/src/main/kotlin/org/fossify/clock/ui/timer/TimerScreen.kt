@@ -1,14 +1,8 @@
 package org.fossify.clock.ui.timer
 
-import android.animation.ValueAnimator
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.VectorConverter
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.snap
-import androidx.compose.animation.scaleIn
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -24,7 +18,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ProgressIndicatorDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
@@ -32,9 +25,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
@@ -49,28 +39,22 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.lifecycle.compose.currentStateAsState
-import kotlinx.coroutines.flow.collectLatest
 import org.fossify.clock.R
 import org.fossify.clock.ui.components.ConnectedRow
 import org.fossify.clock.ui.components.DragHandle
 import org.fossify.clock.ui.components.EmptyList
 import org.fossify.clock.ui.components.ListScreen
 import org.fossify.clock.ui.components.PlaybackControls
+import org.fossify.clock.ui.components.SelectionControls
 import org.fossify.clock.ui.components.SideAction
 import org.fossify.clock.ui.components.TimeText
 import org.fossify.clock.ui.components.addButtonCovers
 import org.fossify.clock.ui.components.attentionPulse
 import org.fossify.clock.ui.components.connectedGroup
 import org.fossify.clock.ui.components.itemMotion
-import org.fossify.clock.ui.components.noHeightOnExit
 import org.fossify.clock.ui.components.numerals
-import org.fossify.clock.ui.components.springState
 import org.fossify.clock.ui.components.step
 import org.fossify.clock.ui.components.supportingContentColor
-import org.fossify.clock.ui.components.swap
 import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.rememberReorderableLazyListState
 import org.fossify.commons.R as CommonsR
@@ -114,7 +98,6 @@ internal fun TimerScreen(
 ) {
     val items = timers.orEmpty()
     val selecting = selectedIds.isNotEmpty()
-    val motion = MaterialTheme.motionScheme
     val listState = rememberLazyListState()
     val haptics = LocalHapticFeedback.current
     val reorderState = rememberReorderableLazyListState(listState) { from, to ->
@@ -129,7 +112,7 @@ internal fun TimerScreen(
         }
     }
     // One active timer is what the screen is about; several share the list as equals.
-    val heroIndex = if (selecting || items.count { it.active } != 1) -1 else items.indexOfFirst { it.active }
+    val heroIndex = if (items.count { it.active } != 1) -1 else items.indexOfFirst { it.active }
     val density = LocalDensity.current
     val addButtonCoversHero by remember(heroIndex, density) {
         derivedStateOf { listState.layoutInfo.addButtonCovers(heroIndex, HeroControlsMaxWidth, density) }
@@ -152,7 +135,8 @@ internal fun TimerScreen(
                 modifier = Modifier.align(Alignment.Center),
             )
         }
-        BoxWithConstraints {
+        // Rows that a list already has when it first appears do not fade in, so it waits for them.
+        if (timers != null) BoxWithConstraints {
             val compactHeight = maxHeight < 400.dp
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
@@ -169,7 +153,7 @@ internal fun TimerScreen(
                         val isHero = index == heroIndex
                         val gapAbove = if (isHero && index > 0) HeroGap else 0.dp
                         val gapBelow = if (isHero && index < items.lastIndex) HeroGap else 0.dp
-                        val drawnGap = springState(gapAbove, Dp.VectorConverter, motion.defaultSpatialSpec())
+                        val growth = rememberHeroGrowth(isHero)
                         val group = connectedGroup(index, items.size, heroIndex)
                         ConnectedRow(
                             index = index - group.first,
@@ -180,50 +164,50 @@ internal fun TimerScreen(
                             onLongClick = { onLongClick(timer.id) },
                             modifier = Modifier
                                 .padding(top = gapAbove, bottom = gapBelow)
-                                .graphicsLayer { translationY = (drawnGap.value - gapAbove).toPx() },
+                                .graphicsLayer {
+                                    if (index > 0) translationY = (HeroGap * growth.progress - gapAbove).toPx()
+                                }
+                                .then(growth.outside),
+                            contentModifier = if (isHero) growth.hero else growth.row,
                             dragging = isDragging,
                             minHeight = 96.dp,
                             containerColor = containerColor(timer),
                         ) {
                             val controlsEnabled = timer.id !in pendingResetIds
-                            // The row takes its new height at once and springs to it on screen, as do its neighbours.
-                            AnimatedContent(
-                                targetState = isHero,
-                                modifier = Modifier.weight(1f),
-                                transitionSpec = {
-                                    motion.swap(scaleIn(motion.defaultSpatialSpec(), initialScale = 0.9f)) using null
-                                },
-                                contentAlignment = Alignment.TopCenter,
-                                label = "Hero timer",
-                            ) { hero ->
-                                if (hero) {
-                                    HeroTimer(
-                                        timer = timer,
-                                        modifier = noHeightOnExit(),
-                                        time = { time(timer.id) },
-                                        progress = { progress(timer.id) },
-                                        compactHeight = compactHeight,
-                                        controlsEnabled = controlsEnabled,
-                                        onToggle = { onToggle(timer) },
-                                        onReset = { onReset(timer.id) },
-                                    )
-                                } else {
-                                    TimerContent(
-                                        timer = timer,
-                                        time = { time(timer.id) },
-                                        progress = { progress(timer.id) },
-                                        modifier = noHeightOnExit(),
-                                    ) {
-                                        if (selecting) {
-                                            DragHandle(timer.id, items.first().id, items.last().id, onMove)
-                                        } else {
-                                            RowControls(
-                                                timer = timer,
-                                                enabled = controlsEnabled,
-                                                onToggle = { onToggle(timer) },
-                                                onReset = { onReset(timer.id) },
-                                            )
-                                        }
+                            // While selecting, these take the place of the playback controls.
+                            val selectionControls: @Composable (Dp) -> Unit = { width ->
+                                SelectionControls(timer.id in selectedIds, width) {
+                                    DragHandle(timer.id, items.first().id, items.last().id, onMove)
+                                }
+                            }
+                            if (isHero) {
+                                HeroTimer(
+                                    timer = timer,
+                                    modifier = Modifier.weight(1f).graphicsLayer { arrive(growth.progress) },
+                                    time = { time(timer.id) },
+                                    progress = { progress(timer.id) },
+                                    compactHeight = compactHeight,
+                                    controlsEnabled = controlsEnabled,
+                                    onToggle = { onToggle(timer) },
+                                    onReset = { onReset(timer.id) },
+                                    selectionControls = selectionControls.takeIf { selecting },
+                                )
+                            } else {
+                                TimerContent(
+                                    timer = timer,
+                                    time = { time(timer.id) },
+                                    progress = { progress(timer.id) },
+                                    modifier = Modifier.weight(1f).graphicsLayer { arrive(1f - growth.progress) },
+                                ) {
+                                    if (selecting) {
+                                        selectionControls(timer.controlsWidth)
+                                    } else {
+                                        RowControls(
+                                            timer = timer,
+                                            enabled = controlsEnabled,
+                                            onToggle = { onToggle(timer) },
+                                            onReset = { onReset(timer.id) },
+                                        )
                                     }
                                 }
                             }
@@ -279,8 +263,10 @@ private fun HeroTimer(
     controlsEnabled: Boolean,
     onToggle: () -> Unit,
     onReset: () -> Unit,
+    selectionControls: (@Composable (Dp) -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
+    val controlsHeight = if (compactHeight) 56.dp else 96.dp
     Column(
         modifier = modifier.fillMaxWidth().padding(vertical = if (compactHeight) 0.dp else 12.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -293,19 +279,22 @@ private fun HeroTimer(
             style = MaterialTheme.typography.displayLarge.numerals(if (compactHeight) 88.sp else 128.sp),
         )
         if (!timer.finished) TimerProgress(progress, timer.running)
-        PlaybackControls(
-            running = timer.running,
-            paused = timer.paused,
-            height = if (compactHeight) 56.dp else 96.dp,
-            onToggle = onToggle,
-            start = resetAction(visible = true, onReset),
-            modifier = Modifier.widthIn(max = HeroControlsMaxWidth),
-            enabled = controlsEnabled,
-            // Also after a reset, while this is still fading out.
-            toggleColor = with(MaterialTheme.colorScheme) { if (timer.finished) tertiary else primary },
-            sideColor = LocalContentColor.current.copy(alpha = 0.12f),
-            sideContentColor = LocalContentColor.current,
-        )
+        if (selectionControls != null) {
+            Box(Modifier.height(controlsHeight), contentAlignment = Alignment.Center) { selectionControls(72.dp) }
+        } else {
+            PlaybackControls(
+                running = timer.running,
+                paused = timer.paused,
+                height = controlsHeight,
+                onToggle = onToggle,
+                start = resetAction(visible = true, onReset),
+                modifier = Modifier.widthIn(max = HeroControlsMaxWidth),
+                enabled = controlsEnabled,
+                toggleColor = toggleColor(timer),
+                sideColor = LocalContentColor.current.copy(alpha = 0.12f),
+                sideContentColor = LocalContentColor.current,
+            )
+        }
     }
 }
 
@@ -348,10 +337,12 @@ private fun resetAction(visible: Boolean, onReset: () -> Unit) = SideAction(
     onClick = onReset,
 )
 
+private val TimerListItem.controlsWidth get() = if (active) 144.dp else 72.dp
+
 @Composable
 private fun RowControls(timer: TimerListItem, enabled: Boolean, onToggle: () -> Unit, onReset: () -> Unit) {
     val width by animateDpAsState(
-        targetValue = if (timer.active) 144.dp else 72.dp,
+        targetValue = timer.controlsWidth,
         animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
         label = "Row controls",
     )
@@ -369,30 +360,19 @@ private fun RowControls(timer: TimerListItem, enabled: Boolean, onToggle: () -> 
     )
 }
 
+/**
+ * The line is wavy while the timer runs, but it stands still and steps once a second with the time: a moving line would
+ * draw every frame for as long as the timer takes.
+ */
 @Composable
 private fun TimerProgress(progress: () -> Float?, running: Boolean) {
     val color = LocalContentColor.current
-    // The pages beside the selected tab stay composed, but nobody sees what moves there.
-    val visible = LocalLifecycleOwner.current.lifecycle.currentStateAsState().value == Lifecycle.State.RESUMED
-    val amplitude by animateFloatAsState(
-        targetValue = if (running) 1f else 0f,
-        animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
-        label = "Timer wave amplitude",
-    )
-    // Each tick moves the target once and the spring glides there, without recomposing anything.
-    val currentProgress by rememberUpdatedState(progress)
-    val fraction = remember { Animatable(progress() ?: 0f) }
-    LaunchedEffect(fraction, visible) {
-        snapshotFlow { currentProgress() ?: 0f }.collectLatest {
-            fraction.animateTo(it, if (visible) ProgressIndicatorDefaults.ProgressAnimationSpec else snap())
-        }
-    }
     LinearWavyProgressIndicator(
-        progress = { fraction.value },
+        progress = { progress() ?: 0f },
         modifier = Modifier.fillMaxWidth().height(12.dp).clearAndSetSemantics { hideFromAccessibility() },
         color = color,
         trackColor = color.copy(alpha = 0.24f),
-        amplitude = { amplitude },
-        waveSpeed = if (running && visible && ValueAnimator.areAnimatorsEnabled()) 24.dp else 0.dp,
+        amplitude = { if (running) 1f else 0f },
+        waveSpeed = 0.dp,
     )
 }

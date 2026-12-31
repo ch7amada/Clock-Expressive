@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ButtonGroup
@@ -88,13 +90,12 @@ private fun SideActionButton(
     modifier: Modifier = Modifier,
 ) {
     val haptics = LocalHapticFeedback.current
-    val pressed by interactionSource.collectIsPressedAsState()
     Button(
         onClick = {
             haptics.tap()
             onClick()
         },
-        shape = controlShape(height, pressed),
+        shapes = ButtonDefaults.shapes(CircleShape, pressedShape = RoundedCornerShape(percent = 18)),
         modifier = modifier.semantics { contentDescription = description },
         enabled = enabled,
         colors = steadyColors(containerColor, contentColor),

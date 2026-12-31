@@ -25,7 +25,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import org.fossify.clock.ui.components.confirm
-import org.fossify.clock.ui.components.springIn
 import org.fossify.commons.R as CommonsR
 
 @Composable
@@ -39,7 +38,6 @@ internal fun DialogSurface(
         modifier = modifier
             .widthIn(max = maxWidth)
             .fillMaxWidth()
-            .springIn()
             .semantics { paneTitleText?.let { paneTitle = it } },
         shape = MaterialTheme.shapes.extraLarge,
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
