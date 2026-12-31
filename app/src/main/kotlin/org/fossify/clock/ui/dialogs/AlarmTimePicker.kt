@@ -105,7 +105,12 @@ internal fun showAlarmTimePicker(
         setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
         setContent {
             ClockTheme {
-                val state = rememberTimePickerState(initialHour, initialMinute, is24Hour)
+                val state = rememberTimePickerState(
+                    // Damaged data of old versions would crash it.
+                    initialHour = initialHour.coerceIn(0, 23),
+                    initialMinute = initialMinute.coerceIn(0, 59),
+                    is24Hour = is24Hour,
+                )
                 AlarmTimePicker(
                     state = state,
                     onCancel = dialog::dismiss,
