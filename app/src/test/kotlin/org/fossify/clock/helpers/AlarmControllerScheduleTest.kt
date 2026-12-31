@@ -271,12 +271,12 @@ class AlarmControllerScheduleTest {
 
     private fun deleteAndRestore(id: Int, restoredAt: String? = null): Int {
         val alarm = alarm(id)
-        val deletedOn = today().toEpochDay()
+        val deletedAt = now
         controller.deleteAlarms(listOf(alarm))
         assertNull(scheduled[id])
         restoredAt?.let { now = at(it) }
         var restored = 0
-        controller.restoreAlarms(listOf(alarm), deletedOn) { restored = it.single() }
+        controller.restoreAlarms(listOf(alarm), deletedAt) { restored = it.single() }
         assertEquals(alarm.isEnabled, scheduled[restored] != null)
         return restored
     }
@@ -308,7 +308,23 @@ class AlarmControllerScheduleTest {
         ring(restored)
         controller.stopAlarm(restored)
         assertOff(restored)
+
+        now = at("2026-06-02T06:59")
+        val daily = deleteAndRestore(add("07:00", EVERY_DAY_BIT), restoredAt = "2026-06-02T07:00")
+        assertEquals(now, scheduled[daily])
+        ring(daily)
+        controller.stopAlarm(daily)
+        assertRings(daily, "2026-06-03T07:00")
         assertTrue(missed.isEmpty())
+    }
+
+    @Test
+    fun `a repeating alarm undone after it rang does not ring again`() {
+        val id = add("06:50", EVERY_DAY_BIT)
+        assertRings(deleteAndRestore(id, restoredAt = "2026-06-01T06:56"), "2026-06-02T06:50")
+        val skipped = add("07:00", EVERY_DAY_BIT)
+        controller.skipNextOccurrence(skipped)
+        assertRings(deleteAndRestore(skipped, restoredAt = "2026-06-01T07:01"), "2026-06-02T07:00")
     }
 
     @Test

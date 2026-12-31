@@ -510,19 +510,24 @@ class AlarmController internal constructor(
 
     /**
      * Undoes [deleteAlarms]. The alarms get new ids. Other than with [saveAlarm], snoozes and skips go on, and an alarm
-     * whose time came just now rings at once.
-     *
-     * @param deletedOn epoch day the days of one-time alarms refer to
+     * whose time came since [deletedAt] rings at once.
      */
-    fun restoreAlarms(alarms: List<Alarm>, deletedOn: Long, onResult: (ids: List<Int>) -> Unit) {
+    fun restoreAlarms(alarms: List<Alarm>, deletedAt: Long, onResult: (ids: List<Int>) -> Unit) {
         executor.execute {
             val now = env.nowMillis()
-            val today = Instant.ofEpochMilli(now).atZone(env.zone()).toLocalDate().toEpochDay()
+            val zone = env.zone()
+            val (deletedOn, today) = listOf(deletedAt, now).map {
+                Instant.ofEpochMilli(it).atZone(zone).toLocalDate().toEpochDay()
+            }
             val ids = synchronized(scheduleLock) {
                 alarms.map { alarm ->
-                    store.saveAlarm(
-                        alarm.copy(id = 0).also { refreshNonRecurringAlarm(it, today - deletedOn, now, env.zone()) },
-                    )
+                    val copy = alarm.copy(id = 0)
+                    refreshNonRecurringAlarm(copy, today - deletedOn, now, zone)
+                    val ring = getNextRing(alarm, deletedAt, zone)
+                    if (alarm.isEnabled && alarm.isRecurring() && ring != null && ring <= now) {
+                        copy.snoozedUntil = ring // only the end of a snooze can be overdue, see getOverdueSince
+                    }
+                    store.saveAlarm(copy)
                 }
             }
             performReschedule(notifyUiIfUnchanged = true, forceUpcoming = false, clockChanged = false)

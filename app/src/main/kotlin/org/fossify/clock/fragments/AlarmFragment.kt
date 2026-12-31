@@ -56,7 +56,6 @@ import org.fossify.commons.models.AlarmSound
 import org.greenrobot.eventbus.EventBus
 import org.greenrobot.eventbus.Subscribe
 import org.greenrobot.eventbus.ThreadMode
-import java.time.LocalDate
 import java.time.ZoneId
 import org.fossify.commons.R as CommonsR
 
@@ -283,13 +282,13 @@ class AlarmFragment : Fragment() {
         publishAlarms(alarms.filterNot { it.id in selectedIds })
         clearSelection()
         activity.applicationContext.alarmController.deleteAlarms(toDelete, notifyUi = true)
-        val today = LocalDate.now().toEpochDay()
-        deletion = Deletion(times) { restoreAlarms(deleted, today) }
+        val deletedAt = System.currentTimeMillis()
+        deletion = Deletion(times) { restoreAlarms(deleted, deletedAt) }
     }
 
-    private fun restoreAlarms(deleted: List<Alarm>, deletedOn: Long) {
+    private fun restoreAlarms(deleted: List<Alarm>, deletedAt: Long) {
         val context = context?.applicationContext ?: return
-        context.alarmController.restoreAlarms(deleted, deletedOn) { ids ->
+        context.alarmController.restoreAlarms(deleted, deletedAt) { ids ->
             if (-1 in ids) context.toast(CommonsR.string.unknown_error_occurred)
             val newIds = deleted.map { it.id.toString() }.zip(ids.map(Int::toString)).toMap()
             context.config.alarmsCustomSorting =
