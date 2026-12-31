@@ -56,10 +56,7 @@ object TimerWakeUp {
         wakeLock?.release()
         val alarmManager = context.alarmManager
         if (atElapsed == null) {
-            getIntent(context, PendingIntent.FLAG_NO_CREATE)?.let {
-                alarmManager.cancel(it)
-                it.cancel()
-            }
+            cancel(context, getIntent(context, PendingIntent.FLAG_NO_CREATE))
             return
         }
 
@@ -73,19 +70,45 @@ object TimerWakeUp {
             lock.acquire(delay.coerceAtLeast(0) + WAKE_LOCK_MARGIN)
             wakeLock = lock
         }
-        val isExact = Build.VERSION.SDK_INT < Build.VERSION_CODES.S || alarmManager.canScheduleExactAlarms()
-        val headStart = if (isExact && delay >= MIN_ALARM_DISTANCE) ALARM_HEAD_START else 0
+        val headStart = if (alarmManager.isExact() && delay >= MIN_ALARM_DISTANCE) ALARM_HEAD_START else 0
         handler.postDelayed({
             handler.postDelayed({ appContext.timerHelper.reconcile() }, if (isAppOnScreen()) 0 else headStart)
         }, delay)
+        setAlarm(context, atElapsed, getIntent(context, PendingIntent.FLAG_UPDATE_CURRENT)!!)
+    }
+
+    /**
+     * Lets the service ring for a timer it was refused for, as soon as an exact alarm can permit it. There is no message
+     * for this, as it would come first and be refused again, and [schedule] does not touch it. The system forgets the
+     * intent when it is sent.
+     */
+    fun scheduleRetry(context: Context) {
+        if (getRetryIntent(context, PendingIntent.FLAG_NO_CREATE) == null) {
+            setAlarm(context, SystemClock.elapsedRealtime() + MIN_ALARM_DISTANCE, getRetryIntent(context)!!)
+        }
+    }
+
+    fun cancelRetry(context: Context) = cancel(context, getRetryIntent(context, PendingIntent.FLAG_NO_CREATE))
+
+    private fun cancel(context: Context, intent: PendingIntent?) {
+        if (intent != null) {
+            context.alarmManager.cancel(intent)
+            intent.cancel()
+        }
+    }
+
+    private fun AlarmManager.isExact() = Build.VERSION.SDK_INT < Build.VERSION_CODES.S || canScheduleExactAlarms()
+
+    private fun setAlarm(context: Context, atElapsed: Long, intent: PendingIntent) {
+        val alarmManager = context.alarmManager
+        val delay = atElapsed - SystemClock.elapsedRealtime()
         try {
-            val intent = getIntent(context, PendingIntent.FLAG_UPDATE_CURRENT)!!
             val type = AlarmManager.ELAPSED_REALTIME_WAKEUP
             // Android holds back all other alarms of an app that the user restricted in the background.
             if (context.isBackgroundRestricted() || needsAlarmClock(Build.VERSION.SDK_INT, isInUse(context), delay)) {
                 val showIntent = context.getOpenTimerTabIntent(INVALID_TIMER_ID)
                 AlarmManagerCompat.setAlarmClock(alarmManager, System.currentTimeMillis() + delay, showIntent, intent)
-            } else if (isExact) {
+            } else if (alarmManager.isExact()) {
                 AlarmManagerCompat.setExactAndAllowWhileIdle(alarmManager, type, atElapsed, intent)
             } else {
                 AlarmManagerCompat.setAndAllowWhileIdle(alarmManager, type, atElapsed, intent)
@@ -98,9 +121,12 @@ object TimerWakeUp {
     private fun isInUse(context: Context) = context.getSystemService(PowerManager::class.java).isInteractive &&
         !context.getSystemService(KeyguardManager::class.java).isKeyguardLocked
 
-    private fun getIntent(context: Context, flag: Int): PendingIntent? = PendingIntent.getBroadcast(
+    private fun getRetryIntent(context: Context, flag: Int = 0) =
+        getIntent(context, flag or PendingIntent.FLAG_ONE_SHOT, requestCode = 1)
+
+    private fun getIntent(context: Context, flag: Int, requestCode: Int = 0): PendingIntent? = PendingIntent.getBroadcast(
         context,
-        0,
+        requestCode,
         // Other broadcasts, for example those after a boot, can block the background queue for a long time.
         Intent(context, TimerReceiver::class.java).addFlags(Intent.FLAG_RECEIVER_FOREGROUND),
         flag or PendingIntent.FLAG_IMMUTABLE,

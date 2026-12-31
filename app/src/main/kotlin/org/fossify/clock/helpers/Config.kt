@@ -181,6 +181,11 @@ class Config(context: Context) : BaseConfig(context) {
             }
         }
 
+    /** Finished timers that Android did not let the service ring for. Also saved at once. */
+    var refusedTimers: Set<String>
+        get() = prefs.getStringSet(REFUSED_TIMERS, emptySet())!!
+        set(ids) = prefs.edit(commit = true) { putStringSet(REFUSED_TIMERS, ids) }
+
     var timerChannelId: String?
         get() = prefs.getString(TIMER_CHANNEL_ID, null)
         set(id) = prefs.edit { putString(TIMER_CHANNEL_ID, id) }

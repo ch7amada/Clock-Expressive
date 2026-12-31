@@ -136,7 +136,14 @@ class TimerHelper(val context: Context) {
         if (timers.any { (it.state as? TimerState.Running)?.remaining(clock) == 0L }) {
             timers = orElse(timers) { notificationHelper.replaceOldChannels(timers, timerDao::insertOrUpdateTimer) }
         }
-        timers.filter { it.id in refusedIds }.forEach(::retryToRing)
+        val oldRefused = context.config.refusedTimers
+        val refused = timers
+            .filter { it.id.toString() in oldRefused && it.state is TimerState.Finished && !takeOver(it) }
+            .mapTo(mutableSetOf()) { it.id.toString() }
+        if (refused != oldRefused) {
+            context.config.refusedTimers = refused
+            if (refused.isEmpty()) TimerWakeUp.cancelRetry(context)
+        }
         timers.forEach { timer ->
             val id = timer.id ?: return@forEach
             val state = timer.state as? TimerState.Running ?: return@forEach
@@ -145,8 +152,9 @@ class TimerHelper(val context: Context) {
                 // Ring before storing the result, so that a timer is rather repeated than lost if the process dies.
                 if (!AlarmService.startTimer(context, timer)) {
                     notificationHelper.showFallback(timer)
-                    refusedIds += id
-                    retryAt = SystemClock.elapsedRealtime() + RETRY_DELAY
+                    refused += id.toString()
+                    context.config.refusedTimers = refused
+                    TimerWakeUp.scheduleRetry(context)
                 }
                 val saved = orElse(false) {
                     timerDao.updateState(id, TimerState.Finished)
@@ -162,13 +170,10 @@ class TimerHelper(val context: Context) {
                 }
             }
         }
-        if (refusedIds.isNotEmpty() && retryAt > clock.elapsed) {
-            nextEnd = minOf(nextEnd ?: Long.MAX_VALUE, retryAt)
-        }
         // The next one may have become due while the service was started.
-        if (nextEnd?.let { it <= SystemClock.elapsedRealtime() } == true) return finishDueTimers()
+        if (nextEnd?.let { it <= SystemClock.elapsedRealtime() } == true) return finishDueTimers() || changed
         TimerWakeUp.schedule(context, nextEnd)
-        context.config.mayHaveRunningTimers = nextEnd != null || unsaved
+        context.config.mayHaveRunningTimers = nextEnd != null || unsaved || refused.isNotEmpty()
         return changed
     }
 
@@ -183,14 +188,10 @@ class TimerHelper(val context: Context) {
     }
 
     /** The service takes over from the notification as soon as it is allowed, which it is after an exact alarm. */
-    private fun retryToRing(timer: Timer) {
-        val id = timer.id!!
-        if (timer.state !is TimerState.Finished) {
-            refusedIds -= id
-        } else if (AlarmService.startTimer(context, timer)) {
-            refusedIds -= id
-            context.hideNotification(id)
-        }
+    private fun takeOver(timer: Timer): Boolean {
+        val isAllowed = AlarmService.startTimer(context, timer)
+        if (isAllowed) context.hideNotification(timer.id!!)
+        return isAllowed
     }
 
     /** Does not ask whether it rings, as the command to ring may still be on its way. */
@@ -201,13 +202,6 @@ class TimerHelper(val context: Context) {
 
     companion object {
         private val lock = Any()
-
-        /** As close as an exact alarm can be. */
-        private const val RETRY_DELAY = 5_000L
-
-        /** Finished timers that Android did not let the service ring for. */
-        private val refusedIds = mutableSetOf<Int>()
-        private var retryAt = 0L
 
         // One thread keeps the actions of the user in order.
         private val executor = newSerialExecutor("TimerHelper")
