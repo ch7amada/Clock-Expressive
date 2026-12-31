@@ -19,27 +19,25 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun TimerDao(): TimerDao
 
     companion object {
+        @Volatile
         private var db: AppDatabase? = null
 
-        fun getInstance(context: Context): AppDatabase {
-            if (db == null) {
-                synchronized(AppDatabase::class) {
-                    if (db == null) {
-                        db = Room.databaseBuilder(context.applicationContext, AppDatabase::class.java, "app.db")
-                            .fallbackToDestructiveMigration()
-                            .addMigrations(MIGRATION_1_2)
-                            .addCallback(object : Callback() {
-                                override fun onCreate(db: SupportSQLiteDatabase) {
-                                    super.onCreate(db)
-                                    insertDefaultTimer(context, db)
-                                }
-                            })
-                            .build()
-                    }
-                }
-            }
-            return db!!
+        // [closeInstance] may come at any time, so nothing here reads the field twice.
+        fun getInstance(context: Context): AppDatabase = db ?: synchronized(AppDatabase::class) {
+            db ?: build(context).also { db = it }
         }
+
+        private fun build(context: Context) =
+            Room.databaseBuilder(context.applicationContext, AppDatabase::class.java, "app.db")
+                .fallbackToDestructiveMigration()
+                .addMigrations(MIGRATION_1_2)
+                .addCallback(object : Callback() {
+                    override fun onCreate(db: SupportSQLiteDatabase) {
+                        super.onCreate(db)
+                        insertDefaultTimer(context, db)
+                    }
+                })
+                .build()
 
         /** The next use opens it again. */
         fun closeInstance() = synchronized(AppDatabase::class) {

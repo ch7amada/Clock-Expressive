@@ -223,7 +223,11 @@ fun Context.setupAlarmClockOnly(
     triggerTimeMillis: Long,
     openAlarmTabIntent: PendingIntent = getOpenAlarmTabIntent(),
 ): Exception? {
-    val intent = getAlarmIntent(alarm.id, isSnooze = triggerTimeMillis == alarm.snoozedUntil)!!
+    val intent = getAlarmIntent(
+        alarmId = alarm.id,
+        isSnooze = triggerTimeMillis == alarm.snoozedUntil,
+        ringAt = triggerTimeMillis,
+    )!!
     return scheduleExactly(triggerTimeMillis, intent) {
         AlarmManagerCompat.setAlarmClock(alarmManager, triggerTimeMillis, openAlarmTabIntent, intent)
     }
@@ -315,18 +319,26 @@ fun Context.getOpenStopwatchTabIntent(): PendingIntent {
 private fun Context.getAlarmIntent(
     alarmId: Int,
     isSnooze: Boolean = false,
+    ringAt: Long = 0,
     flag: Int = PendingIntent.FLAG_UPDATE_CURRENT,
 ): PendingIntent? {
     val intent = Intent(this, AlarmReceiver::class.java)
         .putExtra(ALARM_ID, alarmId)
         .putExtra(IS_SNOOZE, isSnooze)
+        .putExtra(RING_AT, ringAt)
     return PendingIntent.getBroadcast(this, alarmId, intent, flag or PendingIntent.FLAG_IMMUTABLE)
 }
 
 /** AlarmManager keeps the intent of what it holds. Without one there is nothing to cancel, for example after a boot. */
 fun Context.cancelAlarmClockOnly(alarm: Alarm) {
-    getAlarmIntent(alarm.id, flag = PendingIntent.FLAG_NO_CREATE)?.let(alarmManager::cancel)
+    getAlarmIntent(alarm.id, flag = PendingIntent.FLAG_NO_CREATE)?.let {
+        alarmManager.cancel(it)
+        it.cancel()
+    }
 }
+
+/** If not, AlarmManager holds nothing for the alarm. An intent can outlive its alarm for a while. */
+fun Context.hasAlarmIntent(alarmId: Int) = getAlarmIntent(alarmId, flag = PendingIntent.FLAG_NO_CREATE) != null
 
 fun Context.hideNotification(id: Int) {
     notificationManager.cancel(id)

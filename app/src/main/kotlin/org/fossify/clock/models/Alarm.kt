@@ -22,6 +22,8 @@ data class Alarm(
     var snoozedUntil: Long = 0,
     @Transient // epoch day whose ring is skipped
     var skippedDay: Long = 0,
+    @Transient // when it rang last
+    var rangAt: Long = 0,
 ) : Reminder {
     fun isRecurring() = days > 0
 

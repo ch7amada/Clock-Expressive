@@ -34,26 +34,27 @@ class AlarmControllerScheduleTest {
         }
     private var elapsed = 0L
     private var bootCount = 1
-    private val rows = LinkedHashMap<Int, Row>()
-    private var isStorageFull = false
-    private var isUnreadable = false
+    private val store = FakeAlarmRows(
+        clock = { TimerClock(elapsed, now, bootCount) },
+        zone = { zone },
+        reusesIds = true,
+    )
 
     /** What AlarmManager holds. It loses everything when the phone is turned off. */
     private val scheduled = HashMap<Int, Long>()
+    private var isRefusing = false
     private val scheduledSnoozes = HashSet<Int>()
     private var upcoming: Long? = null
     private val ringing = LinkedHashSet<Int>()
     private val missed = ArrayList<Int>()
     private var controller = newController()
 
-    private data class Row(val alarm: Alarm, val savedOn: LocalDate, val snooze: TimerClock? = null)
-
     @After
     fun everythingShowsTheSameNextAlarm() {
         val inAlarmManager = scheduled.values.filter { it > now }.minOrNull()
         assertEquals("app and widget", inAlarmManager, controller.getNextScheduledAlarm()?.triggerTimeMillis)
         assertEquals("notification", inAlarmManager, upcoming)
-        val inList = selectUpcomingAlarm(Store().getAlarms(), now, zone)?.triggerTimeMillis
+        val inList = selectUpcomingAlarm(store.getAlarms(), now, zone)?.triggerTimeMillis
         assertEquals("highlight in the list", inAlarmManager, inList)
     }
 
@@ -432,6 +433,7 @@ class AlarmControllerScheduleTest {
             ring(id)
             controller.stopAlarm(id)
             if (days == EVERY_DAY_BIT) assertRings(id, "2026-06-02T06:55") else assertOff(id)
+            controller.deleteAlarms(listOf(alarm(id)))
         }
         assertTrue(missed.isEmpty())
     }
@@ -536,7 +538,7 @@ class AlarmControllerScheduleTest {
         travelTo("America/Los_Angeles")
         assertRings(id, "2026-12-31T08:00")
         assertTrue(alarm(id).isEnabled)
-        assertEquals("the row has a new day", LocalDate.of(2026, 12, 30), rows.getValue(id).savedOn)
+        assertEquals("the row has a new day", LocalDate.of(2026, 12, 30).toEpochDay(), store.rows.getValue(id).savedOn)
     }
 
     @Test
@@ -586,14 +588,14 @@ class AlarmControllerScheduleTest {
     }
 
     private fun assertSoonestAreScheduled() {
-        val rings = Store().getEnabledAlarms().map { getNextRing(it, now, zone)!! }.sorted()
+        val rings = store.getEnabledAlarms().map { getNextRing(it, now, zone)!! }.sorted()
         assertEquals(rings.take(MAX_SCHEDULED_ALARMS), scheduled.values.sorted())
     }
 
     @Test
     fun `the soonest of too many alarms are scheduled and the others follow`() {
         importTooMany()
-        assertEquals(0, controller.importAlarms(Store().getAlarms()))
+        assertEquals(0, controller.importAlarms(store.getAlarms()))
         // Until 07:05, with 61 alarms at 07:00.
         repeat(10) {
             now = scheduled.values.min()
@@ -608,14 +610,14 @@ class AlarmControllerScheduleTest {
             assertSoonestAreScheduled()
         }
 
-        val latest = Store().getEnabledAlarms().maxBy { getNextRing(it, now, zone)!! }
+        val latest = store.getEnabledAlarms().maxBy { getNextRing(it, now, zone)!! }
         assertNull(scheduled[latest.id])
         controller.saveAlarm(latest.copy(timeInMinutes = 7 * 60 + 10))
         assertRings(latest.id, "2026-06-01T07:10")
         assertSoonestAreScheduled()
         controller.setAlarmEnabled(latest.id, false)
         assertSoonestAreScheduled()
-        val deleted = Store().getEnabledAlarms().takeLast(200)
+        val deleted = store.getEnabledAlarms().takeLast(200)
         controller.deleteAlarms(deleted)
         assertSoonestAreScheduled()
         controller.restoreAlarms(deleted, deletedAt = now) { assertEquals(200, it.toSet().size) }
@@ -627,11 +629,11 @@ class AlarmControllerScheduleTest {
         importTooMany()
         killProcess()
         now = at("2026-06-01T07:00")
-        val due = scheduled.filterValues { it == now }.keys.toList()
-        assertEquals(61, due.size)
-        ring(due.first())
-        due.drop(1).forEach { assertEquals(now, scheduled[it]) }
-        due.drop(1).forEach(::ring)
+        val due = scheduled.filterValues { it <= now }
+        assertEquals("four of them are late", 65, due.size)
+        ring(due.keys.first())
+        due.entries.drop(1).forEach { (id, ring) -> assertEquals(ring, scheduled[id]) }
+        due.keys.drop(1).forEach(::ring)
         assertSoonestAreScheduled()
     }
 
@@ -640,7 +642,164 @@ class AlarmControllerScheduleTest {
         importTooMany()
         now = at("2026-06-01T12:00")
         reboot()
+        val due = scheduled.filterValues { it <= now }
+        assertEquals(setOf(at("2026-06-01T11:59"), at("2026-06-01T12:00")), due.values.toSet())
+        due.keys.forEach(::ring)
         assertSoonestAreScheduled()
+    }
+
+    @Test
+    fun `alarms that pass all at once make room before others are scheduled`() {
+        now = at("2026-06-01T06:50")
+        val once = (0 until 450).map { alarm("${7 + it / 60}:${it % 60}", TODAY_BIT) }
+        val daily = (0 until 450).map { alarm("${15 + it / 60}:${it % 60}", EVERY_DAY_BIT) }
+        assertEquals(900, controller.importAlarms(once + daily))
+        travelTo("Pacific/Auckland")
+        assertEquals(450, scheduled.size)
+        assertSoonestAreScheduled()
+    }
+
+    @Test
+    fun `an import in a new process makes room for alarms that ring earlier`() {
+        val existing = (0 until 490).map { alarm("${10 + it / 60}:${it % 60}", EVERY_DAY_BIT) }
+        controller.importAlarms(existing)
+        for (earlier in listOf(emptyList(), (0 until 20).map { alarm("7:$it", EVERY_DAY_BIT) })) {
+            killProcess()
+            assertEquals(earlier.size, controller.importAlarms(existing + earlier))
+            assertSoonestAreScheduled()
+        }
+    }
+
+    @Test
+    fun `whatever AlarmManager refuses is tried again with every other change`() {
+        val old = add("08:00", EVERY_DAY_BIT)
+        isRefusing = true
+        val id = add("07:00", EVERY_DAY_BIT)
+        controller.saveAlarm(alarm(old).copy(timeInMinutes = 9 * 60))
+        assertNull(scheduled[id])
+        assertRings(old, "2026-06-01T08:00") // AlarmManager keeps what it had
+        killProcess()
+        controller.setAlarmEnabled(old, true)
+        assertNull(scheduled[id])
+
+        isRefusing = false
+        val other = add("10:00", EVERY_DAY_BIT)
+        assertRings(id, "2026-06-01T07:00")
+        assertRings(old, "2026-06-01T09:00")
+        assertRings(other, "2026-06-01T10:00")
+    }
+
+    // Rings that come late
+
+    @Test
+    fun `a ring that AlarmManager still has to deliver stays through everything else`() {
+        val changes = listOf<(Int) -> Unit>(
+            { controller.importAlarms(listOf(alarm("09:0$it", EVERY_DAY_BIT))) },
+            { add("09:1$it", TODAY_BIT) },
+            { controller.setAlarmEnabled(add("09:2$it", TODAY_BIT), false) },
+            { deleteAndRestore(add("09:3$it", TODAY_BIT)) },
+            { controller.skipNextOccurrence(add("09:4$it", EVERY_DAY_BIT)) },
+            { ring(add("06:5$it", EVERY_DAY_BIT, savedAt = "2026-06-01T06:00")) },
+            { controller.rescheduleEnabledAlarmsAsync() },
+            { listOf("Asia/Tokyo", "Europe/Berlin").forEach(::travelTo) },
+        )
+        val daily = add("07:00", EVERY_DAY_BIT)
+        val once = add("07:00", TODAY_BIT)
+        val snoozed = add("06:00", EVERY_DAY_BIT, savedAt = "2026-06-01T05:00")
+        controller.snoozeAlarm(snoozed, 5)
+        val late = listOf(daily, once, snoozed)
+        val ringAt = at("2026-06-01T07:00")
+        // 8 seconds, almost a minute and 2 hours late
+        for (moment in listOf("2026-06-01T07:00:08", "2026-06-01T07:00:59", "2026-06-01T09:00")) {
+            now = at(moment)
+            for ((i, change) in changes.withIndex()) {
+                killProcess()
+                change(i)
+                assertEquals("change $i at $moment", late.map { ringAt }, late.map(scheduled::get))
+            }
+        }
+        late.forEach {
+            ring(it)
+            assertTrue(it in ringing)
+            controller.stopAlarm(it)
+        }
+        assertRings(daily, "2026-06-02T07:00")
+        assertRings(snoozed, "2026-06-02T06:00")
+        assertOff(once)
+    }
+
+    @Test
+    fun `an alarm set right after another one rang and the clock went back rings today`() {
+        val first = add("07:00", EVERY_DAY_BIT)
+        now = at("2026-06-01T07:00:01")
+        ring(first)
+        setClock("2026-06-01T06:59:42")
+        assertRings(first, "2026-06-02T07:00")
+        assertRings(add("07:00", TODAY_BIT), "2026-06-01T07:00")
+        assertRings(add("07:00", EVERY_DAY_BIT), "2026-06-01T07:00")
+        controller.importAlarms(listOf(alarm("07:00", MONDAY_BIT)))
+        assertRings(store.rows.keys.last(), "2026-06-01T07:00")
+        // It rings once more only if the user asks for it.
+        controller.setAlarmEnabled(first, false)
+        controller.setAlarmEnabled(first, true)
+        assertRings(first, "2026-06-01T07:00")
+    }
+
+    @Test
+    fun `a ring that comes twice as the process ended meanwhile is not heard after it was dismissed`() {
+        val ends = listOf<(Int) -> Unit>({ controller.stopAlarm(it) }, { controller.snoozeAlarm(it, 9) })
+        for (end in ends) {
+            now = at("2026-06-01T06:55")
+            val id = add("07:00", TODAY_BIT)
+            now = at("2026-06-01T07:00")
+            // The service starts, but the process ends before the row says so.
+            scheduled.remove(id)
+            killProcess()
+            controller.rescheduleEnabledAlarmsAsync()
+            ringing += id
+            now += 6_000
+            assertEquals(at("2026-06-01T07:00"), scheduled.remove(id))
+            end(id)
+            controller.onAlarmTriggered(id, ringAt = at("2026-06-01T07:00"))
+            assertTrue(ringing.isEmpty())
+            controller.deleteAlarms(listOf(alarm(id)))
+        }
+    }
+
+    @Test
+    fun `a late snooze is no repetition, even if the clock was set back since the alarm rang`() {
+        val id = add("07:00", EVERY_DAY_BIT)
+        now = at("2026-06-01T07:00")
+        ring(id)
+        controller.snoozeAlarm(id, 10)
+        now = at("2026-06-01T07:20") // not delivered yet
+        val before = elapsed
+        now = at("2026-06-01T05:20")
+        elapsed = before
+        controller.rescheduleEnabledAlarms(clockChanged = true)
+        val ringAt = scheduled.remove(id)!!
+        assertEquals(at("2026-06-01T05:10"), ringAt)
+        controller.onAlarmTriggered(id, isSnooze = true, ringAt = ringAt)
+        assertTrue(id in ringing)
+    }
+
+    @Test
+    fun `a one-time alarm cut off by a reboot after midnight rings again at once, but not the next night`() {
+        val id = add("23:00", TODAY_BIT)
+        now = at("2026-06-01T23:00")
+        ring(id)
+        controller.snoozeAlarm(id, 61)
+        now = at("2026-06-02T00:01")
+        ring(id)
+        now += 30_000
+        reboot()
+        assertRings(id, "2026-06-02T00:01")
+        ring(id)
+        controller.snoozeAlarm(id, 5)
+        now += 5 * MINUTE
+        ring(id)
+        controller.stopAlarm(id)
+        assertOff(id)
     }
 
     // Daylight saving time
@@ -676,7 +835,7 @@ class AlarmControllerScheduleTest {
     fun `alarms ring, snooze and stop with a full storage`() {
         val id = add("06:55", EVERY_DAY_BIT, savedAt = "2026-06-01T06:00")
         val later = add("07:00", EVERY_DAY_BIT)
-        isStorageFull = true
+        store.isStorageFull = true
         ring(id)
         assertRings(id, "2026-06-02T06:55")
         controller.snoozeAlarm(id, 3)
@@ -686,13 +845,13 @@ class AlarmControllerScheduleTest {
         controller.deleteAlarms(listOf(alarm(later)))
         assertRings(later, "2026-06-01T07:00")
         controller.stopAlarm(id)
-        scheduled[id] = at("2026-06-02T06:55")
+        assertEquals(at("2026-06-01T06:58"), scheduled[id])
     }
 
     @Test
     fun `an alarm that cannot be read rings and can be snoozed`() {
         val id = add("06:55", EVERY_DAY_BIT, savedAt = "2026-06-01T06:00")
-        isUnreadable = true
+        store.isUnreadable = true
         ring(id)
         assertTrue(id in ringing)
         controller.snoozeAlarm(id, 10)
@@ -701,7 +860,7 @@ class AlarmControllerScheduleTest {
         ring(id)
         assertTrue(id in ringing)
 
-        isUnreadable = false
+        store.isUnreadable = false
         controller.rescheduleEnabledAlarmsAsync()
         assertRings(id, "2026-06-02T06:55")
     }
@@ -720,7 +879,7 @@ class AlarmControllerScheduleTest {
         assertFalse(alarm(id).isEnabled)
     }
 
-    private fun alarm(id: Int) = Store().getAlarmWithId(id)!!
+    private fun alarm(id: Int) = store.getAlarmForReschedule(id)!!.alarm
 
     private fun alarm(time: String, days: Int) = Alarm(
         id = 0,
@@ -734,16 +893,13 @@ class AlarmControllerScheduleTest {
     )
 
     private fun add(time: String, days: Int, savedAt: String? = null): Int {
-        val id = rows.size + 1
         val present = now
         savedAt?.let { now = at(it) }
-        rows[id] = Row(alarm(time, days).copy(id = id), today())
-        controller.scheduleNextOccurrence(alarm(id))
+        var id = 0
+        controller.saveAlarm(alarm(time, days)) { id = it }
         now = present
         return id
     }
-
-    private fun today() = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
 
     /** AlarmManager forgets an alarm when it goes off. */
     private fun ring(id: Int) {
@@ -753,6 +909,7 @@ class AlarmControllerScheduleTest {
 
     private fun killProcess() {
         ringing.clear()
+        store.killProcess()
         controller = newController()
     }
 
@@ -787,82 +944,26 @@ class AlarmControllerScheduleTest {
     }
 
     private fun newController() = AlarmController(
-        store = Store(),
+        store = store,
         scheduler = Scheduler(),
         executor = DirectExecutor(),
         isMainThread = { true },
         env = AlarmClockEnv(nowMillis = { now }, zone = { zone }),
     )
 
-    /** Handles days of one-time alarms like [DBHelper]. */
-    private inner class Store : AlarmStore {
-        private fun read(row: Row) = row.alarm.copy().also { alarm ->
-            row.snooze?.let {
-                val clock = TimerClock(elapsed, now, bootCount)
-                alarm.snoozedUntil = getSnoozeEnd(it.wall, it.elapsed, it.bootCount, clock)
-            }
-            refreshNonRecurringAlarm(alarm, today().toEpochDay() - row.savedOn.toEpochDay(), now, zone)
-        }
-
-        private fun row(alarm: Alarm, savedOn: LocalDate) = Row(
-            alarm = alarm,
-            savedOn = savedOn,
-            snooze = alarm.snoozedUntil.takeIf { it > 0 }?.let { TimerClock(elapsed + it - now, it, bootCount) },
-        )
-
-        private fun update(id: Int, change: (Alarm) -> Alarm): Boolean {
-            if (isStorageFull || isUnreadable) return false
-            rows[id] = rows.getValue(id).let { row(change(it.alarm), it.savedOn) }
-            return true
-        }
-
-        override fun getAlarms() = if (isUnreadable) emptyList() else rows.values.map(::read)
-        override fun getAlarmWithId(id: Int) = if (isUnreadable) null else rows[id]?.let(::read)
-        override fun getEnabledAlarms() = getAlarms().filter { it.isEnabled }
-        override fun getAlarmsForReschedule() = rows.values
-            .filter { it.alarm.isEnabled || it.alarm.snoozedUntil > 0 }
-            .map {
-                DBHelper.RescheduleCandidate(
-                    alarm = read(it),
-                    wasEnabledInDb = it.alarm.isEnabled,
-                    savedOn = it.savedOn.toEpochDay(),
-                    isOutdated = !it.alarm.isRecurring() && it.savedOn > today() ||
-                        it.alarm.snoozedUntil != read(it).snoozedUntil,
-                )
-            }
-
-        override fun saveAlarm(alarm: Alarm): Int {
-            if (isStorageFull) return -1
-            val id = alarm.id.takeIf { it > 0 } ?: ((rows.keys.maxOrNull() ?: 0) + 1)
-            rows[id] = row(alarm.copy(id = id), today())
-            return id
-        }
-
-        override fun saveAlarms(alarms: List<Alarm>) = alarms.map(::saveAlarm)
-
-        override fun restoreAlarms(alarms: List<Alarm>) =
-            alarms.map { saveAlarm(if (it.id in rows) it.copy(id = 0) else it) }
-
-        override fun updateAlarms(alarms: List<Alarm>) = alarms.all { saveAlarm(it) != -1 }
-
-        override fun setSnooze(id: Int, until: Long) =
-            update(id) { it.copy(isEnabled = it.isEnabled || until > 0, snoozedUntil = until) }
-
-        override fun setSkippedDay(id: Int, epochDay: Long) = update(id) { it.copy(skippedDay = epochDay) }
-        override fun deleteAlarms(alarms: List<Alarm>): Boolean {
-            if (!isStorageFull) alarms.forEach { rows.remove(it.id) }
-            return !isStorageFull
-        }
-
-        override fun replaceSoundUri(deletedUri: String, defaultTitle: String, defaultUri: String) = Unit
-    }
-
     private inner class Scheduler : AlarmSchedulerGateway {
-        override fun scheduleAlarmClocks(alarms: List<ScheduledAlarm>) = alarms.forEach { (alarm, trigger) ->
-            scheduled[alarm.id] = trigger
-            if (trigger == alarm.snoozedUntil) scheduledSnoozes += alarm.id else scheduledSnoozes -= alarm.id
-            assertTrue("too many for Android", scheduled.size <= 495)
+        override fun scheduleAlarmClocks(alarms: List<ScheduledAlarm>): Set<Int> {
+            if (isRefusing) return alarms.map { it.alarm.id }.toSet()
+            alarms.forEach { (alarm, trigger) ->
+                scheduled[alarm.id] = trigger
+                if (trigger == alarm.snoozedUntil) scheduledSnoozes += alarm.id else scheduledSnoozes -= alarm.id
+                assertTrue("too many for Android", scheduled.size <= MAX_SCHEDULED_ALARMS)
+            }
+            return emptySet()
         }
+
+        override fun mayBeScheduled(alarm: Alarm) = alarm.id in scheduled
+        override fun hasDeliveredAllDue() = scheduled.values.none { it <= now }
 
         override fun cancelAlarmClock(alarm: Alarm) {
             scheduled.remove(alarm.id)

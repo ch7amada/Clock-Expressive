@@ -46,7 +46,10 @@ object Stopwatch {
         loaded = null
     }
 
-    /** Has to be called when the wall clock was changed, which would otherwise count as time after a reboot. */
+    /**
+     * Has to be called after every reboot and when the wall clock was changed. A change would otherwise count as time,
+     * as only the wall clock knows how long a reboot took.
+     */
     @Synchronized
     fun reanchor() {
         val anchored = data.anchored(storage?.clock() ?: return)

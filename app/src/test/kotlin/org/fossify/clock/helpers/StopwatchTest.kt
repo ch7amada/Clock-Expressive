@@ -244,6 +244,19 @@ class StopwatchTest {
     }
 
     @Test
+    fun `a wall clock that is changed after a reboot does not count as time if nobody has looked before`() {
+        Stopwatch.toggle()
+        pass(10_000)
+        reboot()
+        Stopwatch.reanchor() // boot completed
+        pass(5_000)
+        restartProcess()
+        wall += 7_200_000
+        Stopwatch.reanchor() // clock changed
+        assertEquals(15_000, Stopwatch.totalTime)
+    }
+
+    @Test
     fun `a small correction of the wall clock is not stored`() {
         Stopwatch.toggle()
         pass(10_000)
