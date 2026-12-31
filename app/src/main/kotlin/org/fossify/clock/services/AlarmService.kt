@@ -41,6 +41,7 @@ import org.fossify.clock.helpers.canShowNotification
 import org.fossify.clock.models.Alarm
 import org.fossify.clock.models.Reminder
 import org.fossify.clock.models.Timer
+import org.fossify.clock.ui.theme.ensureApplicationNightMode
 import org.fossify.commons.extensions.notificationManager
 import org.fossify.commons.helpers.SILENT
 import kotlin.time.Duration.Companion.seconds
@@ -149,6 +150,8 @@ class AlarmService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        // The ringing screen may be the first one that is ever opened, and it must not flash white in the dark.
+        ensureApplicationNightMode(config.themeMode)
         audioManager = getSystemService(AUDIO_SERVICE) as AudioManager
         notificationHelper = AlarmNotificationHelper(this)
         timerNotificationHelper = TimerNotificationHelper(this)
