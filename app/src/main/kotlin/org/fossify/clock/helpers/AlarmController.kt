@@ -523,9 +523,9 @@ class AlarmController internal constructor(
                 alarms.map { alarm ->
                     val copy = alarm.copy(id = 0)
                     refreshNonRecurringAlarm(copy, today - deletedOn, now, zone)
-                    val ring = getNextRing(alarm, deletedAt, zone)
-                    if (alarm.isEnabled && alarm.isRecurring() && ring != null && ring <= now) {
-                        copy.snoozedUntil = ring // only the end of a snooze can be overdue, see getOverdueSince
+                    if (alarm.isEnabled && alarm.isRecurring()) {
+                        // Only the end of a snooze can be overdue, see getOverdueSince.
+                        getNextRing(alarm, deletedAt, zone)?.takeIf { it <= now }?.let { copy.snoozedUntil = it }
                     }
                     store.saveAlarm(copy)
                 }
