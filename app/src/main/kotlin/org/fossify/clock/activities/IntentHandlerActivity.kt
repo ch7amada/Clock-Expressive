@@ -6,6 +6,7 @@ import android.os.Bundle
 import android.provider.AlarmClock
 import androidx.core.os.BundleCompat
 import androidx.core.net.toUri
+import androidx.lifecycle.Lifecycle
 import org.fossify.clock.R
 import org.fossify.clock.dialogs.EditAlarmDialog
 import org.fossify.clock.dialogs.EditTimerDialog
@@ -48,6 +49,9 @@ import org.fossify.commons.R as CommonsR
 class IntentHandlerActivity : SimpleActivity() {
     private val requests = ArrayList<Intent>()
     private val waitingForPermission = ArrayList<Pair<Intent, () -> Unit>>()
+
+    /** Shows editors one after another. The first one is open. */
+    private val editors = ArrayDeque<() -> Unit>()
     private var updateEditorSound: ((AlarmSound) -> Unit)? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -168,10 +172,31 @@ class IntentHandlerActivity : SimpleActivity() {
         }
     }
 
+    private fun showEditor(show: () -> Unit) {
+        editors.add(show)
+        if (editors.size == 1) show()
+    }
+
+    private fun onEditorClosed() {
+        updateEditorSound = null
+        editors.removeFirst()
+        // Editors also close when the activity is destroyed.
+        if (lifecycle.currentState != Lifecycle.State.DESTROYED) editors.firstOrNull()?.invoke()
+    }
+
     private fun openEditor(request: Intent, alarm: Alarm) {
         if (isFinishing || isDestroyed) return
-        val editor = EditAlarmDialog(this, alarm, onDismiss = { done(request) }) {}
-        updateEditorSound = editor::updateSelectedAlarmSound
+        showEditor {
+            val editor = EditAlarmDialog(
+                activity = this,
+                alarm = alarm,
+                onDismiss = {
+                    onEditorClosed()
+                    done(request)
+                },
+            ) {}
+            updateEditorSound = editor::updateSelectedAlarmSound
+        }
     }
 
     private fun setTimer(request: Intent, extras: RequestExtras) {
@@ -201,9 +226,16 @@ class IntentHandlerActivity : SimpleActivity() {
         }
     }
 
-    private fun openEditor(request: Intent, timer: Timer) {
+    private fun openEditor(request: Intent, timer: Timer) = showEditor {
         var saved = false
-        val editor = EditTimerDialog(this, timer, onDismiss = { if (!saved) done(request) }) { id ->
+        val editor = EditTimerDialog(
+            activity = this,
+            timer = timer,
+            onDismiss = {
+                onEditorClosed()
+                if (!saved) done(request)
+            },
+        ) { id ->
             saved = true
             withNotificationPermission(request) { startTimer(request, id.toInt(), timer.seconds) }
         }
@@ -257,7 +289,8 @@ class IntentHandlerActivity : SimpleActivity() {
         }
 
         fun dismiss(alarm: Alarm) {
-            if (ringing.alarms.any { it.id == alarm.id }) {
+            // It may have started to ring while the user was asked.
+            if (AlarmService.ringing.value.alarms.any { it.id == alarm.id }) {
                 alarmController.stopAlarm(alarm.id)
             } else {
                 alarmController.skipNextOccurrence(alarm.id)
