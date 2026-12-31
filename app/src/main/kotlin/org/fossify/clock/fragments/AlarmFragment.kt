@@ -277,7 +277,6 @@ class AlarmFragment : Fragment() {
             val newIds = deleted.map { it.id.toString() }.zip(ids.map(Int::toString)).toMap()
             context.config.alarmsCustomSorting =
                 context.config.alarmsCustomSorting.split(", ").joinToString { newIds[it] ?: it }
-            setupAlarms()
         }
     }
 

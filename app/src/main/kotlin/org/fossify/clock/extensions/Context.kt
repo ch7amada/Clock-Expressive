@@ -191,8 +191,14 @@ internal fun Context.createRemainingTimeToast(triggerInMillis: Long): Toast {
 /**
  * Up to Android 12L the user can take the permission for exact alarms away. The system may then be up to an hour late,
  * but it still wakes the app.
+ *
+ * @return why it failed, or null
  */
-private fun Context.scheduleExactly(triggerTimeMillis: Long, intent: PendingIntent, setExact: () -> Unit) {
+private fun Context.scheduleExactly(
+    triggerTimeMillis: Long,
+    intent: PendingIntent,
+    setExact: () -> Unit,
+): Exception? {
     try {
         try {
             setExact()
@@ -204,18 +210,20 @@ private fun Context.scheduleExactly(triggerTimeMillis: Long, intent: PendingInte
                 intent,
             )
         }
+        return null
     } catch (e: Exception) {
-        showErrorToast(e)
+        return e
     }
 }
 
+/** @return why it failed, or null */
 fun Context.setupAlarmClockOnly(
     alarm: Alarm,
     triggerTimeMillis: Long,
     openAlarmTabIntent: PendingIntent = getOpenAlarmTabIntent(),
-) {
+): Exception? {
     val intent = getAlarmIntent(alarm.id, isSnooze = triggerTimeMillis == alarm.snoozedUntil)!!
-    scheduleExactly(triggerTimeMillis, intent) {
+    return scheduleExactly(triggerTimeMillis, intent) {
         AlarmManagerCompat.setAlarmClock(alarmManager, triggerTimeMillis, openAlarmTabIntent, intent)
     }
 }
@@ -238,7 +246,7 @@ fun Context.setupUpcomingAlarm(alarm: Alarm, triggerTimeMillis: Long) {
             dismissalTriggerTime,
             intent,
         )
-    }
+    }?.let { showErrorToast(it) }
 }
 
 fun Context.cancelUpcomingAlarm() {

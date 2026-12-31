@@ -89,6 +89,11 @@ class AlarmControllerOrderingTest {
             return alarm.id
         }
 
+        override fun saveAlarms(alarms: List<Alarm>): List<Int> {
+            ops.add("transaction")
+            return alarms.map(::saveAlarm)
+        }
+
         override fun updateAlarms(alarms: List<Alarm>): Boolean {
             alarms.forEach(::saveAlarm)
             return true
@@ -124,8 +129,10 @@ class AlarmControllerOrderingTest {
         val widgetUpdates = AtomicInteger(0)
         val uiRefreshes = AtomicInteger(0)
         val events = CopyOnWriteArrayList<String>()
+        var onSchedule: (() -> Unit)? = null
 
         override fun scheduleAlarmClocks(alarms: List<ScheduledAlarm>) {
+            onSchedule?.invoke()
             alarms.forEach { scheduled ->
                 scheduledAlarms[scheduled.alarm.id] = scheduled.triggerTimeMillis
                 events.add("schedule:${scheduled.alarm.id}:${scheduled.triggerTimeMillis}")
@@ -150,7 +157,10 @@ class AlarmControllerOrderingTest {
 
         override fun notifyObservers(updateWidgets: Boolean, refreshUi: Boolean) {
             if (updateWidgets) widgetUpdates.incrementAndGet()
-            if (refreshUi) uiRefreshes.incrementAndGet()
+            if (refreshUi) {
+                uiRefreshes.incrementAndGet()
+                events.add("refreshUi")
+            }
         }
 
         override fun showRemainingTimeToast(toastRequest: Int, remainingMillis: Long) = Unit
@@ -319,6 +329,87 @@ class AlarmControllerOrderingTest {
         assertEquals(enabledImported.id to now + 450 * 60_000L, scheduler.upcomingAlarm)
         assertEquals(1, scheduler.widgetUpdates.get())
         assertEquals(1, scheduler.uiRefreshes.get())
+    }
+
+    @Test
+    fun `an alarm that rings during a large import does not wait for all of it`() {
+        val clock = AtomicLong(MIDNIGHT)
+        val store = FakeAlarmStore(listOf(sampleAlarm(id = 1, timeInMinutes = 1)))
+        val scheduler = FakeSchedulerGateway()
+        val (controller, executor) = newController(store, scheduler, clock::get)
+        controller.rescheduleEnabledAlarms()
+        scheduler.events.clear()
+
+        scheduler.onSchedule = {
+            scheduler.onSchedule = null
+            clock.set(MIDNIGHT + 60_000L)
+            controller.onAlarmTriggered(1)
+        }
+        val count = controller.importAlarms((2..401).map { sampleAlarm(id = it, timeInMinutes = it) })
+        awaitIdle(executor)
+
+        assertEquals(400, count)
+        assertEquals("transaction", store.ops.first())
+        assertEquals(1, store.ops.count { it == "transaction" })
+        assertEquals((1..401).toSet(), scheduler.scheduledAlarms.keys)
+        val scheduledBefore = scheduler.events.takeWhile { !it.startsWith("schedule:1:") }
+            .count { it.startsWith("schedule:") }
+        assertEquals("only what had begun", SCHEDULE_STEP, scheduledBefore)
+    }
+
+    @Test
+    fun `undoing a deletion schedules only the restored alarms and refreshes once`() {
+        val alarms = (1..20).map { sampleAlarm(id = it, timeInMinutes = 400 + it) }
+        val store = FakeAlarmStore(alarms)
+        val scheduler = FakeSchedulerGateway()
+        val (controller, executor) = newController(store, scheduler) { MIDNIGHT }
+        controller.rescheduleEnabledAlarms()
+        controller.deleteAlarms(alarms.takeLast(2))
+        awaitIdle(executor)
+        scheduler.events.clear()
+
+        controller.restoreAlarms(alarms.takeLast(2), deletedAt = MIDNIGHT) { scheduler.events.add("result:$it") }
+        awaitIdle(executor)
+        assertEquals(
+            listOf(
+                "schedule:21:${MIDNIGHT + 419 * 60_000L}",
+                "schedule:22:${MIDNIGHT + 420 * 60_000L}",
+                "result:[21, 22]",
+                "refreshUi",
+            ),
+            scheduler.events,
+        )
+    }
+
+    @Test
+    fun `an imported alarm is on if the backup has it on and never comes twice`() {
+        val on = sampleAlarm(id = 0, label = "Same")
+        val off = on.copy(isEnabled = false)
+        listOf(listOf(on, off), listOf(off, on)).forEach { backup ->
+            val store = FakeAlarmStore()
+            val scheduler = FakeSchedulerGateway()
+            val (controller, executor) = newController(store, scheduler) { MIDNIGHT }
+            assertEquals(1, controller.importAlarms(backup))
+            assertEquals(listOf(on.copy(id = 1)), store.getAlarms())
+            assertEquals(setOf(1), scheduler.scheduledAlarms.keys)
+            assertEquals(0, controller.importAlarms(backup))
+
+            controller.setAlarmEnabled(1, enabled = false)
+            awaitIdle(executor)
+            assertEquals(0, controller.importAlarms(listOf(off)))
+            assertEquals(1, controller.importAlarms(backup))
+            assertEquals(listOf(on.copy(id = 1)), store.getAlarms())
+            assertEquals(setOf(1), scheduler.scheduledAlarms.keys)
+        }
+    }
+
+    @Test
+    fun `importing does not turn on a second alarm if an equal one is on`() {
+        val on = sampleAlarm(id = 2)
+        val store = FakeAlarmStore(listOf(on.copy(id = 1, isEnabled = false), on))
+        val (controller, _) = newController(store, FakeSchedulerGateway()) { MIDNIGHT }
+        assertEquals(0, controller.importAlarms(listOf(on, on.copy(isEnabled = false))))
+        assertEquals(listOf(false, true), store.getAlarms().map { it.isEnabled })
     }
 
     @Test

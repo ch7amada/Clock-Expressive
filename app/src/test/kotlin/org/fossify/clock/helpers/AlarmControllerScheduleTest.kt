@@ -20,6 +20,7 @@ import java.time.ZoneId
 import java.time.ZonedDateTime
 import java.util.concurrent.AbstractExecutorService
 import java.util.concurrent.TimeUnit
+import kotlin.random.Random
 
 /** Follows alarms through the day on a phone that can be turned off, travel and run out of storage. */
 class AlarmControllerScheduleTest {
@@ -523,6 +524,74 @@ class AlarmControllerScheduleTest {
         assertRings(2, "2026-06-01T09:00")
     }
 
+    // More alarms than Android allows
+
+    /** 1200 alarms, of which 60 ring at 07:00. */
+    private fun importTooMany() {
+        val alarms = (0 until 1140).map { alarm("${it / 60}:${it % 60}", EVERY_DAY_BIT) } +
+            (1..60).map { alarm("07:00", EVERY_DAY_BIT).copy(label = "$it") }
+        assertEquals(1200, controller.importAlarms(alarms.shuffled(Random(1))))
+        assertSoonestAreScheduled()
+    }
+
+    private fun assertSoonestAreScheduled() {
+        val rings = Store().getEnabledAlarms().map { getNextRing(it, now, zone)!! }.sorted()
+        assertEquals(rings.take(MAX_SCHEDULED_ALARMS), scheduled.values.sorted())
+    }
+
+    @Test
+    fun `the soonest of too many alarms are scheduled and the others follow`() {
+        importTooMany()
+        assertEquals(0, controller.importAlarms(Store().getAlarms()))
+        // Until 07:05, with 61 alarms at 07:00.
+        repeat(10) {
+            now = scheduled.values.min()
+            val due = scheduled.filterValues { it == now }.keys.toList()
+            // AlarmManager forgets all of them at once, but tells about them one after another.
+            due.forEach(scheduled::remove)
+            due.forEach { controller.onAlarmTriggered(it) }
+            assertSoonestAreScheduled()
+            due.forEach(controller::stopAlarm)
+            now += MINUTE / 2
+            controller.snoozeAlarm(due.first(), 60)
+            assertSoonestAreScheduled()
+        }
+
+        val latest = Store().getEnabledAlarms().maxBy { getNextRing(it, now, zone)!! }
+        assertNull(scheduled[latest.id])
+        controller.saveAlarm(latest.copy(timeInMinutes = 7 * 60 + 10))
+        assertRings(latest.id, "2026-06-01T07:10")
+        assertSoonestAreScheduled()
+        controller.setAlarmEnabled(latest.id, false)
+        assertSoonestAreScheduled()
+        val deleted = Store().getEnabledAlarms().takeLast(200)
+        controller.deleteAlarms(deleted)
+        assertSoonestAreScheduled()
+        controller.restoreAlarms(deleted, deletedAt = now) { assertEquals(200, it.toSet().size) }
+        assertSoonestAreScheduled()
+    }
+
+    @Test
+    fun `a ring in a new process keeps others that are due at the same moment`() {
+        importTooMany()
+        killProcess()
+        now = at("2026-06-01T07:00")
+        val due = scheduled.filterValues { it == now }.keys.toList()
+        assertEquals(61, due.size)
+        ring(due.first())
+        due.drop(1).forEach { assertEquals(now, scheduled[it]) }
+        due.drop(1).forEach(::ring)
+        assertSoonestAreScheduled()
+    }
+
+    @Test
+    fun `too many alarms are scheduled again after a reboot`() {
+        importTooMany()
+        now = at("2026-06-01T12:00")
+        reboot()
+        assertSoonestAreScheduled()
+    }
+
     // Daylight saving time
 
     @Test
@@ -713,10 +782,12 @@ class AlarmControllerScheduleTest {
 
         override fun saveAlarm(alarm: Alarm): Int {
             if (isStorageFull) return -1
-            val id = alarm.id.takeIf { it > 0 } ?: (rows.size + 1)
+            val id = alarm.id.takeIf { it > 0 } ?: ((rows.keys.maxOrNull() ?: 0) + 1)
             rows[id] = row(alarm.copy(id = id), today())
             return id
         }
+
+        override fun saveAlarms(alarms: List<Alarm>) = alarms.map(::saveAlarm)
 
         override fun updateAlarms(alarms: List<Alarm>) = alarms.all { saveAlarm(it) != -1 }
 
@@ -736,6 +807,7 @@ class AlarmControllerScheduleTest {
         override fun scheduleAlarmClocks(alarms: List<ScheduledAlarm>) = alarms.forEach { (alarm, trigger) ->
             scheduled[alarm.id] = trigger
             if (trigger == alarm.snoozedUntil) scheduledSnoozes += alarm.id else scheduledSnoozes -= alarm.id
+            assertTrue("too many for Android", scheduled.size <= 495)
         }
 
         override fun cancelAlarmClock(alarm: Alarm) {
