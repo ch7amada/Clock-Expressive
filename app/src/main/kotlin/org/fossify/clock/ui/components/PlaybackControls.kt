@@ -1,9 +1,8 @@
 package org.fossify.clock.ui.components
 
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.VectorConverter
+import androidx.compose.animation.core.VectorConverter
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
@@ -49,15 +48,15 @@ private fun PlayPauseButton(
     height: Dp,
     enabled: Boolean,
     containerColor: Color,
-    interactionSource: MutableInteractionSource,
+    interactionSource: PressSource,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val haptics = LocalHapticFeedback.current
-    val pressed by interactionSource.collectIsPressedAsState()
     val colorSpec = MaterialTheme.motionScheme.fastEffectsSpec<Color>()
-    val drawnColor by animateColorAsState(containerColor, colorSpec, label = "Play button color")
-    val iconColor by animateColorAsState(contentColorFor(containerColor), colorSpec, label = "Play icon color")
+    val drawnColor by springAsState(containerColor, Color.VectorConverter(containerColor.colorSpace), colorSpec)
+    val contentColor = contentColorFor(containerColor)
+    val iconColor by springAsState(contentColor, Color.VectorConverter(contentColor.colorSpace), colorSpec)
     val description = stringResource(
         when {
             running -> R.string.stopwatch_pause
@@ -70,10 +69,11 @@ private fun PlayPauseButton(
             if (running) haptics.tap() else haptics.confirm()
             onClick()
         },
-        shape = controlShape(height, pressed, active = running),
+        shape = controlShape(height, interactionSource.pressed, active = running),
         modifier = modifier.semantics { contentDescription = description },
         enabled = enabled,
         colors = steadyColors(drawnColor, iconColor),
+        elevation = null, // Flat in every state, so nothing has to wait for a change of it.
         contentPadding = PaddingValues(0.dp),
         interactionSource = interactionSource,
     ) {
@@ -85,7 +85,7 @@ private fun PlayPauseButton(
 @Composable
 private fun SideActionButton(
     icon: Int,
-    description: String,
+    description: Int,
     height: Dp,
     enabled: Boolean,
     containerColor: Color,
@@ -95,15 +95,17 @@ private fun SideActionButton(
     modifier: Modifier = Modifier,
 ) {
     val haptics = LocalHapticFeedback.current
+    val text = stringResource(description)
     Button(
         onClick = {
             haptics.tap()
             onClick()
         },
         shapes = ButtonDefaults.shapes(CircleShape, pressedShape = RoundedCornerShape(percent = 18)),
-        modifier = modifier.semantics { contentDescription = description },
+        modifier = modifier.semantics { contentDescription = text },
         enabled = enabled,
         colors = steadyColors(containerColor, contentColor),
+        elevation = null,
         contentPadding = PaddingValues(0.dp),
         interactionSource = interactionSource,
     ) {
@@ -120,7 +122,7 @@ private fun steadyColors(container: Color, content: Color) =
 @Immutable
 internal data class SideAction(
     val icon: Int,
-    val description: String,
+    val description: Int,
     val visible: Boolean = true,
     val onClick: () -> Unit,
 )
@@ -144,9 +146,9 @@ internal fun PlaybackControls(
     sideColor: Color = MaterialTheme.colorScheme.secondaryContainer,
     sideContentColor: Color = contentColorFor(sideColor),
 ) {
-    val startWeight = sideWeight(start)
-    val endWeight = sideWeight(end)
-    val interactions = remember { List(3) { MutableInteractionSource() } }
+    val startWeight = if (start == null) 0f else sideWeight(start.visible)
+    val endWeight = if (end == null) 0f else sideWeight(end.visible)
+    val playInteraction = remember { PressSource() }
     val currentPlayButton = rememberUpdatedState<@Composable (Modifier) -> Unit> {
         PlayPauseButton(
             running = running,
@@ -156,7 +158,7 @@ internal fun PlaybackControls(
             modifier = it.fillMaxHeight(),
             enabled = enabled,
             containerColor = toggleColor,
-            interactionSource = interactions[1],
+            interactionSource = playInteraction,
         )
     }
     val playButton = remember { movableContentOf<Modifier> { currentPlayButton.value(it) } }
@@ -164,6 +166,7 @@ internal fun PlaybackControls(
         Box(modifier.height(height), propagateMinConstraints = true) { playButton(Modifier.fillMaxWidth()) }
         return
     }
+    val sideInteractions = remember { List(2) { MutableInteractionSource() } }
     ButtonGroup(
         overflowIndicator = {},
         modifier = modifier.height(height),
@@ -192,22 +195,22 @@ internal fun PlaybackControls(
                 menuContent = {},
             )
         }
-        side(start, startWeight, interactions[0])
+        side(start, startWeight, sideInteractions[0])
         customItem(
             buttonGroupContent = {
-                playButton(Modifier.weight(1f).animateWidth(interactions[1]))
+                playButton(Modifier.weight(1f).animateWidth(playInteraction))
             },
             menuContent = {},
         )
-        side(end, endWeight, interactions[2])
+        side(end, endWeight, sideInteractions[1])
     }
 }
 
 @Composable
-private fun sideWeight(action: SideAction?): Float = animateFloatAsState(
-    targetValue = if (action?.visible == true) SIDE_WEIGHT else 0f,
-    animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
-    label = "Side action width",
+private fun sideWeight(visible: Boolean): Float = springAsState(
+    target = if (visible) SIDE_WEIGHT else 0f,
+    converter = Float.VectorConverter,
+    spec = MaterialTheme.motionScheme.fastSpatialSpec(),
 ).value
 
 private fun controlIconSize(height: Dp): Dp = height * ICON_FRACTION

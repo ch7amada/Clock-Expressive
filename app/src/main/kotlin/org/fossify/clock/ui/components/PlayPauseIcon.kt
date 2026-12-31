@@ -1,6 +1,6 @@
 package org.fossify.clock.ui.components
 
-import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.VectorConverter
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.LocalContentColor
@@ -41,10 +41,10 @@ private val PauseBars = listOf(320f, 640f).map { x ->
 internal fun PlayPauseIcon(running: Boolean, size: Dp) {
     val color = LocalContentColor.current
     val path = remember { Path() }
-    val progress = animateFloatAsState(
-        targetValue = if (running) 1f else 0f,
-        animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
-        label = "Play pause icon",
+    val progress = springAsState(
+        target = if (running) 1f else 0f,
+        converter = Float.VectorConverter,
+        spec = MaterialTheme.motionScheme.fastSpatialSpec(),
     )
     // The halves overlap, so a translucent colour applies to the finished icon. That is kept between frames, because
     // paths this complex cost the GPU a render pass of their own whenever they are drawn.

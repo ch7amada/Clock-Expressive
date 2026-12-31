@@ -121,13 +121,13 @@ internal fun StopwatchScreen(
             onToggle = onToggle,
             start = SideAction(
                 icon = CommonsR.drawable.ic_restart_alt_vector,
-                description = stringResource(R.string.stopwatch_reset),
+                description = R.string.stopwatch_reset,
                 visible = state.status != Stopwatch.State.STOPPED,
                 onClick = onReset,
             ),
             end = SideAction(
                 icon = R.drawable.ic_lap_vector,
-                description = stringResource(R.string.lap),
+                description = R.string.lap,
                 visible = state.status == Stopwatch.State.RUNNING,
                 onClick = onLap,
             ),

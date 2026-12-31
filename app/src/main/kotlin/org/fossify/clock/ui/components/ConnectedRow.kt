@@ -1,15 +1,14 @@
 package org.fossify.clock.ui.components
 
 import android.animation.ValueAnimator
-import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.VectorConverter
+import androidx.compose.animation.core.VectorConverter
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.animateOffsetAsState
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -32,7 +31,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.contentColorFor
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -100,16 +98,15 @@ internal fun ConnectedRowSurface(
     content: @Composable (interactionSource: MutableInteractionSource) -> Unit,
 ) {
     val motion = MaterialTheme.motionScheme
-    val interactionSource = remember { MutableInteractionSource() }
-    val pressed by interactionSource.collectIsPressedAsState()
-    val lifted = pressed || dragging
+    val interactionSource = remember { PressSource() }
+    val lifted = interactionSource.pressed || dragging
     // One spring for both corners, because lists scroll through many rows: x is the top radius in dp, y the bottom one.
     val corners = Offset(
         x = if (lifted || first) OUTER_CORNER else INNER_CORNER,
         y = if (lifted || last) OUTER_CORNER else INNER_CORNER,
     )
-    val animatedCorners = animateOffsetAsState(corners, motion.fastSpatialSpec(), label = "Row corners")
-    val animatedColor = animateColorAsState(color, motion.defaultEffectsSpec(), label = "Row color")
+    val animatedCorners = springAsState(corners, Offset.VectorConverter, motion.fastSpatialSpec())
+    val animatedColor = springAsState(color, Color.VectorConverter(color.colorSpace), motion.defaultEffectsSpec())
     val animate = ValueAnimator.areAnimatorsEnabled()
     CompositionLocalProvider(LocalContentColor provides contentColor) {
         Box(

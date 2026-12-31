@@ -56,18 +56,23 @@ private fun Modifier.trimToDigits(fontSize: TextUnit): Modifier = layout { measu
 /**
  * Lays the content out at its natural size and scales it down only when it does not fit.
  * Unlike auto-sized text, a ticking value is laid out once per change instead of once per size tried.
+ *
+ * @param ticking whether it changes so often that drawing it should not draw what is around it again. That takes a
+ * layer, which the rows of a list do without as long as they fit.
  */
-internal fun Modifier.scaleToFit(): Modifier = this then ScaleToFitElement
+internal fun Modifier.scaleToFit(ticking: Boolean = true): Modifier = this then ScaleToFitElement(ticking)
 
-private data object ScaleToFitElement : ModifierNodeElement<ScaleToFitNode>() {
-    override fun create() = ScaleToFitNode()
-    override fun update(node: ScaleToFitNode) = Unit
+private data class ScaleToFitElement(val ticking: Boolean) : ModifierNodeElement<ScaleToFitNode>() {
+    override fun create() = ScaleToFitNode(ticking)
+    override fun update(node: ScaleToFitNode) {
+        node.ticking = ticking
+    }
     override fun InspectorInfo.inspectableProperties() {
         name = "scaleToFit"
     }
 }
 
-private class ScaleToFitNode : Modifier.Node(), LayoutModifierNode {
+private class ScaleToFitNode(var ticking: Boolean) : Modifier.Node(), LayoutModifierNode {
     private var scale by mutableFloatStateOf(1f)
 
     // One instance for all placements: a new one would redraw the layer, and with it a second frame, on every tick.
@@ -90,7 +95,7 @@ private class ScaleToFitNode : Modifier.Node(), LayoutModifierNode {
             .filter { placeable[it] >= 0 }
             .associateWith { scaled(placeable[it]) }
         return layout(scaled(placeable.width), scaled(placeable.height), lines) {
-            placeable.placeWithLayer(0, 0, layerBlock = layer)
+            if (ticking || fit < 1f) placeable.placeWithLayer(0, 0, layerBlock = layer) else placeable.place(0, 0)
         }
     }
 }
@@ -103,15 +108,17 @@ internal fun TimeText(
     modifier: Modifier = Modifier,
     color: Color = LocalContentColor.current,
 ) {
-    val period = time.substringAfter(' ', missingDelimiterValue = "")
+    val split = time.indexOf(' ')
+    if (split < 0) {
+        Digits(time, style, modifier.scaleToFit(ticking = false), color)
+        return
+    }
     Digits(
         text = buildAnnotatedString {
-            append(time.substringBefore(' '))
-            if (period.isNotEmpty()) {
-                withStyle(SpanStyle(fontSize = 0.45.em)) { append(" $period") }
-            }
+            append(time.substring(0, split))
+            withStyle(SpanStyle(fontSize = 0.45.em)) { append(time.substring(split)) }
         },
-        modifier = modifier.scaleToFit(),
+        modifier = modifier.scaleToFit(ticking = false),
         style = style,
         color = color,
     )
@@ -124,18 +131,33 @@ internal fun Digits(
     style: TextStyle,
     modifier: Modifier = Modifier,
     color: Color = LocalContentColor.current,
-) {
+) = Text(
+    text = text,
+    modifier = modifier.trimToDigits(style.fontSize),
+    color = color,
+    style = style.forDigits(text),
+    maxLines = 1,
+    softWrap = false,
+)
+
+/** The same without styles inside of [text], which is laid out with less work. */
+@Composable
+internal fun Digits(
+    text: String,
+    style: TextStyle,
+    modifier: Modifier = Modifier,
+    color: Color = LocalContentColor.current,
+) = Text(
+    text = text,
+    modifier = modifier.trimToDigits(style.fontSize),
+    color = color,
+    style = style.forDigits(text),
+    maxLines = 1,
+    softWrap = false,
+)
+
+private fun TextStyle.forDigits(text: CharSequence) = copy(
     // Tracking applies to Latin digits only: Arabic-script runs are measured without it but wrapped with it.
-    val latin = text.none { it > '\u0590' }
-    Text(
-        text = text,
-        modifier = modifier.trimToDigits(style.fontSize),
-        color = color,
-        style = style.copy(
-            letterSpacing = if (latin) (-0.03).em else 0.em,
-            textDirection = if (text.any { it.isLetter() }) TextDirection.Content else TextDirection.Ltr,
-        ),
-        maxLines = 1,
-        softWrap = false,
-    )
-}
+    letterSpacing = if (text.none { it > '\u0590' }) (-0.03).em else 0.em,
+    textDirection = if (text.any { it.isLetter() }) TextDirection.Content else TextDirection.Ltr,
+)
