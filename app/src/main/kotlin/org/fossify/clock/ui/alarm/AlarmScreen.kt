@@ -55,6 +55,8 @@ internal data class AlarmListItem(
     val label: String,
     val enabled: Boolean,
     val isNext: Boolean,
+    /** The time until which it is snoozed. */
+    val snoozedUntil: String?,
 )
 
 @Composable
@@ -161,17 +163,24 @@ private fun RowScope.AlarmContent(alarm: AlarmListItem) {
         )
         CompositionLocalProvider(LocalContentColor provides supporting) {
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                if (alarm.isNext) {
+                val isSnoozed = alarm.snoozedUntil != null
+                if (alarm.isNext || isSnoozed) {
                     // Sized with the text and centred on its first line.
                     val lineHeight = with(LocalDensity.current) { 24.sp.toDp() }
                     Icon(
-                        painter = painterResource(R.drawable.ic_alarm_filled_vector),
-                        contentDescription = stringResource(R.string.upcoming_alarm),
+                        painter = painterResource(
+                            if (isSnoozed) CommonsR.drawable.ic_snooze_vector else R.drawable.ic_alarm_filled_vector,
+                        ),
+                        contentDescription = listOfNotNull(
+                            R.string.upcoming_alarm.takeIf { alarm.isNext },
+                            CommonsR.string.snooze.takeIf { isSnoozed },
+                        ).map { stringResource(it) }.joinToString(),
                         modifier = Modifier.size(width = lineHeight * 0.7f, height = lineHeight),
                     )
                 }
                 Text(
-                    text = listOf(alarm.label, alarm.days).filter { it.isNotEmpty() }.joinToString(" · "),
+                    text = listOf(alarm.snoozedUntil.orEmpty(), alarm.label, alarm.days)
+                        .filter { it.isNotEmpty() }.joinToString(" · "),
                     style = MaterialTheme.typography.bodyLarge,
                     maxLines = 3,
                     overflow = TextOverflow.Ellipsis,

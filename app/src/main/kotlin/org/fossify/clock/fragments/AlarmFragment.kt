@@ -58,6 +58,7 @@ import org.fossify.commons.models.AlarmSound
 import org.greenrobot.eventbus.EventBus
 import org.greenrobot.eventbus.Subscribe
 import org.greenrobot.eventbus.ThreadMode
+import java.time.Instant
 import java.time.ZoneId
 import org.fossify.commons.R as CommonsR
 
@@ -184,11 +185,15 @@ class AlarmFragment : Fragment() {
     }
 
     private fun buildAlarmRows(context: Context, alarms: List<Alarm>): List<AlarmListItem> {
-        val nextAlarmId = selectUpcomingAlarm(alarms, System.currentTimeMillis(), ZoneId.systemDefault())?.alarm?.id
+        val now = System.currentTimeMillis()
+        val zone = ZoneId.systemDefault()
+        val nextAlarmId = selectUpcomingAlarm(alarms, now, zone)?.alarm?.id
         val everyDayText = context.getString(CommonsR.string.every_day)
         val notScheduledText = context.getString(R.string.not_scheduled)
         val todayText = context.getString(CommonsR.string.today)
         val tomorrowText = context.getString(CommonsR.string.tomorrow)
+        fun format(secondOfDay: Int) =
+            context.getFormattedTime(secondOfDay, showSeconds = false, makeAmPmSmaller = false).toString()
         return alarms.map { alarm ->
             val days = when {
                 alarm.days == EVERY_DAY_BIT -> everyDayText
@@ -199,15 +204,14 @@ class AlarmFragment : Fragment() {
             }
             AlarmListItem(
                 id = alarm.id,
-                time = context.getFormattedTime(
-                    alarm.timeInMinutes * SECONDS_PER_MINUTE,
-                    showSeconds = false,
-                    makeAmPmSmaller = false,
-                ).toString(),
+                time = format(alarm.timeInMinutes * SECONDS_PER_MINUTE),
                 days = days,
                 label = alarm.label,
                 enabled = alarm.isEnabled,
                 isNext = alarm.id == nextAlarmId,
+                snoozedUntil = alarm.snoozedUntil.takeIf { alarm.isEnabled && it > now }?.let {
+                    format(Instant.ofEpochMilli(it).atZone(zone).toLocalTime().toSecondOfDay())
+                },
             )
         }
     }
