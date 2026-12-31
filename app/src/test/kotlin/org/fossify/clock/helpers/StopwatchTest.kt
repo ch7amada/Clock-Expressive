@@ -209,6 +209,68 @@ class StopwatchTest {
         assertEquals(4_000, Stopwatch.totalTime)
     }
 
+    private fun reboot() {
+        boot++
+        time = 20_000
+        restartProcess()
+    }
+
+    @Test
+    fun `a changed wall clock does not count as time after a reboot`() {
+        for (change in listOf(7_200_000, -7_200_000)) {
+            Stopwatch.reset()
+            Stopwatch.toggle()
+            pass(10_000)
+            Stopwatch.lap()
+            wall += change
+            restartProcess()
+            Stopwatch.reanchor()
+            assertEquals(10_000, Stopwatch.totalTime)
+
+            pass(5_000)
+            reboot()
+            assertEquals(15_000, Stopwatch.totalTime)
+            assertEquals(5_000, Stopwatch.lapTime)
+
+            // The process ends between the two again.
+            restartProcess()
+            wall += change
+            restartProcess()
+            Stopwatch.reanchor()
+            pass(1_000)
+            reboot()
+            assertEquals(16_000, Stopwatch.totalTime)
+        }
+    }
+
+    @Test
+    fun `a small correction of the wall clock is not stored`() {
+        Stopwatch.toggle()
+        pass(10_000)
+        wall += 900
+        Stopwatch.reanchor()
+        assertEquals(1, writes)
+        wall += 200
+        Stopwatch.reanchor()
+        assertEquals(2, writes)
+        assertEquals(10_000, Stopwatch.totalTime)
+    }
+
+    @Test
+    fun `a stopwatch that does not run ignores the wall clock`() {
+        wall += 7_200_000
+        Stopwatch.reanchor()
+        assertEquals(0, writes)
+        Stopwatch.toggle()
+        pass(700)
+        Stopwatch.toggle()
+        wall += 7_200_000
+        Stopwatch.reanchor()
+        assertEquals(2, writes)
+        reboot()
+        assertEquals(700, Stopwatch.totalTime)
+    }
+
     @Test
     fun `a reset survives the process`() {
         Stopwatch.toggle()

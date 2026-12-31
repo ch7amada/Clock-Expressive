@@ -2,6 +2,7 @@ package org.fossify.clock.models
 
 import androidx.annotation.Keep
 import org.fossify.clock.helpers.Stopwatch.State
+import kotlin.math.abs
 
 /**
  * All fields are persisted by name, so do not rename them.
@@ -43,6 +44,13 @@ data class StopwatchData(
         state != State.RUNNING -> this
         bootCount == clock.bootCount && startedAtElapsed <= clock.elapsed -> this
         else -> copy(accumulated = accumulated + (clock.wall - startedAtWall).coerceAtLeast(0)).startedAt(clock)
+    }
+
+    /** Moves the start along with the wall clock when that was changed, as only a reboot may count for the time. */
+    fun anchored(clock: TimerClock): StopwatchData {
+        if (state != State.RUNNING || bootCount != clock.bootCount) return this
+        val wall = clock.wall - (clock.elapsed - startedAtElapsed)
+        return if (abs(wall - startedAtWall) < MAX_WALL_DRIFT) this else copy(startedAtWall = wall)
     }
 
     /** For another phone, whose boots are counted independently. Only the wall clock is left to tell the time. */

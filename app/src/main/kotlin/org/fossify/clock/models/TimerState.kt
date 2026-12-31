@@ -5,7 +5,7 @@ import kotlinx.serialization.Transient
 import kotlin.math.abs
 
 private const val NOT_ANCHORED = 0
-private const val MAX_WALL_DRIFT = 1000L // small enough to ignore, so that it causes no writes
+internal const val MAX_WALL_DRIFT = 1000L // small enough to ignore, so that it causes no writes
 
 /**
  * A running timer is stored once, with the moment it ends, and its remaining time is derived from that.

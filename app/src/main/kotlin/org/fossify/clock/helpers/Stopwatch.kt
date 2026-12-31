@@ -20,8 +20,10 @@ object Stopwatch {
 
     private val stateListeners = CopyOnWriteArraySet<StateListener>()
 
+    /** Synchronized like everything that changes it, as [reanchor] is called in the background. */
+    @get:Synchronized
     private var data: StopwatchData
-        get() = loaded ?: (storage?.run { load()?.continued(clock()) } ?: StopwatchData()).also { loaded = it }
+        get() = loaded ?: load().also { loaded = it }
         set(value) {
             loaded = value
             storage?.save(value)
@@ -44,16 +46,33 @@ object Stopwatch {
         loaded = null
     }
 
+    /** Has to be called when the wall clock was changed, which would otherwise count as time after a reboot. */
+    @Synchronized
+    fun reanchor() {
+        val anchored = data.anchored(storage?.clock() ?: return)
+        if (anchored != data) data = anchored
+    }
+
+    private fun load(): StopwatchData {
+        val storage = storage
+        val stored = storage?.load() ?: return StopwatchData()
+        // After a reboot the result is saved, as the wall clock may be changed before the next action of the user.
+        return stored.continued(storage.clock()).also { if (it != stored) storage.save(it) }
+    }
+
     fun reset() = changeState(StopwatchData())
 
+    @Synchronized
     fun toggle() = changeState(data.toggled(storage?.clock() ?: TimerClock(now(), 0, 0)))
 
+    @Synchronized
     fun lap() {
         if (state == State.RUNNING) {
             data = data.withLap(now())
         }
     }
 
+    @Synchronized
     private fun changeState(changed: StopwatchData) {
         data = changed
         stateListeners.forEach { it.onStateChanged(changed.state) }
