@@ -1,7 +1,9 @@
 package org.fossify.clock.helpers
 
 import android.content.Context
+import android.database.sqlite.SQLiteException
 import android.os.SystemClock
+import android.util.Log
 import org.fossify.clock.extensions.hideNotification
 import org.fossify.clock.extensions.timerDb
 import org.fossify.clock.models.Timer
@@ -180,6 +182,16 @@ class TimerHelper(val context: Context) {
         // One thread keeps the actions of the user in order.
         private val executor = Executors.newSingleThreadExecutor()
 
-        private fun inBackground(block: () -> Unit) = if (isOnMainThread()) executor.execute(block) else block()
+        private fun inBackground(block: () -> Unit) =
+            if (isOnMainThread()) executor.execute { attempt(block) } else attempt(block)
+
+        /** Every process start gets here, also one for an alarm, which has to ring when the storage is full. */
+        private fun attempt(block: () -> Unit) {
+            try {
+                block()
+            } catch (e: SQLiteException) {
+                Log.e("TimerHelper", "Timers are not available", e)
+            }
+        }
     }
 }
