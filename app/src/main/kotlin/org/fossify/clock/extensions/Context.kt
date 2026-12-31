@@ -68,6 +68,7 @@ import org.fossify.commons.helpers.SUNDAY_BIT
 import org.fossify.commons.helpers.THURSDAY_BIT
 import org.fossify.commons.helpers.TUESDAY_BIT
 import org.fossify.commons.helpers.WEDNESDAY_BIT
+import java.text.DateFormatSymbols
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
@@ -386,21 +387,15 @@ fun Context.getFormattedTime(
     }
 }
 
-fun Context.formatTo12HourFormat(
+private fun formatTo12HourFormat(
     showSeconds: Boolean,
     hours: Int,
     minutes: Int,
     seconds: Int,
 ): String {
-    val appendable = getString(
-        if (hours >= 12) {
-            org.fossify.commons.R.string.p_m
-        } else {
-            org.fossify.commons.R.string.a_m
-        }
-    )
+    val period = DateFormatSymbols.getInstance(Locale.getDefault()).amPmStrings[if (hours >= 12) 1 else 0]
     val newHours = if (hours == 0 || hours == 12) 12 else hours % 12
-    return "${formatTime(showSeconds, false, newHours, minutes, seconds)} $appendable"
+    return "${formatTime(showSeconds, false, newHours, minutes, seconds)} $period"
 }
 
 private const val UPCOMING_IMMEDIATE_DELAY_MS = 500L

@@ -20,7 +20,6 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.node.LayoutModifierNode
 import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.platform.InspectorInfo
-import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
@@ -104,13 +103,12 @@ internal fun TimeText(
     modifier: Modifier = Modifier,
     color: Color = LocalContentColor.current,
 ) {
-    val locale = LocalLocale.current.platformLocale
     val period = time.substringAfter(' ', missingDelimiterValue = "")
     Digits(
         text = buildAnnotatedString {
             append(time.substringBefore(' '))
             if (period.isNotEmpty()) {
-                withStyle(SpanStyle(fontSize = 0.45.em)) { append(" ${period.uppercase(locale)}") }
+                withStyle(SpanStyle(fontSize = 0.45.em)) { append(" $period") }
             }
         },
         modifier = modifier.scaleToFit(),
