@@ -64,6 +64,8 @@ import com.google.android.material.R as MaterialR
 import org.fossify.commons.R as CommonsR
 
 private const val DIALOG = "time"
+private const val LAST_HOUR = 23
+private const val LAST_MINUTE = 59
 
 private val MIN_DIAL_HEIGHT = 180.dp
 
@@ -107,8 +109,8 @@ internal fun showAlarmTimePicker(
             ClockTheme {
                 val state = rememberTimePickerState(
                     // Damaged data of old versions would crash it.
-                    initialHour = initialHour.coerceIn(0, 23),
-                    initialMinute = initialMinute.coerceIn(0, 59),
+                    initialHour = initialHour.coerceIn(0, LAST_HOUR),
+                    initialMinute = initialMinute.coerceIn(0, LAST_MINUTE),
                     is24Hour = is24Hour,
                 )
                 AlarmTimePicker(

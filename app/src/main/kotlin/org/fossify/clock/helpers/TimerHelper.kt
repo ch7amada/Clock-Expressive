@@ -136,14 +136,7 @@ class TimerHelper(val context: Context) {
         if (timers.any { (it.state as? TimerState.Running)?.remaining(clock) == 0L }) {
             timers = orElse(timers) { notificationHelper.replaceOldChannels(timers, timerDao::insertOrUpdateTimer) }
         }
-        val oldRefused = context.config.refusedTimers
-        val refused = timers
-            .filter { it.id.toString() in oldRefused && it.state is TimerState.Finished && !takeOver(it) }
-            .mapTo(mutableSetOf()) { it.id.toString() }
-        if (refused != oldRefused) {
-            context.config.refusedTimers = refused
-            if (refused.isEmpty()) TimerWakeUp.cancelRetry(context)
-        }
+        val refused = ringForRefused(timers).toMutableSet()
         timers.forEach { timer ->
             val id = timer.id ?: return@forEach
             val state = timer.state as? TimerState.Running ?: return@forEach
@@ -188,10 +181,23 @@ class TimerHelper(val context: Context) {
     }
 
     /** The service takes over from the notification as soon as it is allowed, which it is after an exact alarm. */
-    private fun takeOver(timer: Timer): Boolean {
-        val isAllowed = AlarmService.startTimer(context, timer)
-        if (isAllowed) context.hideNotification(timer.id!!)
-        return isAllowed
+    private fun ringForRefused(timers: List<Timer>): Set<String> {
+        val waiting = context.config.refusedTimers
+        val refused = timers.filter { timer ->
+            when {
+                timer.id.toString() !in waiting || timer.state !is TimerState.Finished -> false
+                AlarmService.startTimer(context, timer) -> {
+                    context.hideNotification(timer.id!!)
+                    false
+                }
+                else -> true
+            }
+        }.map { it.id.toString() }.toSet()
+        if (refused != waiting) {
+            context.config.refusedTimers = refused
+            if (refused.isEmpty()) TimerWakeUp.cancelRetry(context)
+        }
+        return refused
     }
 
     /** Does not ask whether it rings, as the command to ring may still be on its way. */

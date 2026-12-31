@@ -78,9 +78,9 @@ object TimerWakeUp {
     }
 
     /**
-     * Lets the service ring for a timer it was refused for, as soon as an exact alarm can permit it. There is no message
-     * for this, as it would come first and be refused again, and [schedule] does not touch it. The system forgets the
-     * intent when it is sent.
+     * Lets the service ring for a timer it was refused for, as soon as an exact alarm can permit it. There is no
+     * message for this, as it would come first and be refused again, and [schedule] does not touch it. The system
+     * forgets the intent when it is sent.
      */
     fun scheduleRetry(context: Context) {
         if (getRetryIntent(context, PendingIntent.FLAG_NO_CREATE) == null) {
@@ -124,13 +124,14 @@ object TimerWakeUp {
     private fun getRetryIntent(context: Context, flag: Int = 0) =
         getIntent(context, flag or PendingIntent.FLAG_ONE_SHOT, requestCode = 1)
 
-    private fun getIntent(context: Context, flag: Int, requestCode: Int = 0): PendingIntent? = PendingIntent.getBroadcast(
-        context,
-        requestCode,
-        // Other broadcasts, for example those after a boot, can block the background queue for a long time.
-        Intent(context, TimerReceiver::class.java).addFlags(Intent.FLAG_RECEIVER_FOREGROUND),
-        flag or PendingIntent.FLAG_IMMUTABLE,
-    )
+    private fun getIntent(context: Context, flag: Int, requestCode: Int = 0): PendingIntent? =
+        PendingIntent.getBroadcast(
+            context,
+            requestCode,
+            // Other broadcasts, for example those after a boot, can block the background queue for a long time.
+            Intent(context, TimerReceiver::class.java).addFlags(Intent.FLAG_RECEIVER_FOREGROUND),
+            flag or PendingIntent.FLAG_IMMUTABLE,
+        )
 }
 
 fun Context.readTimerClock() = TimerClock(
