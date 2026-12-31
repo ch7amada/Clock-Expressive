@@ -4,6 +4,7 @@ import androidx.annotation.Keep
 import kotlinx.serialization.Transient
 import org.fossify.clock.helpers.TODAY_BIT
 import org.fossify.clock.helpers.TOMORROW_BIT
+import org.fossify.clock.helpers.getCurrentDayMinutes
 
 @Keep
 @kotlinx.serialization.Serializable
@@ -27,7 +28,26 @@ data class Alarm(
     fun isToday() = days == TODAY_BIT
 
     fun isTomorrow() = days == TOMORROW_BIT
+
+    /** Whether a pending snooze outlives saving this alarm as [edited]. A new time or day replaces it. */
+    fun keepsSnooze(edited: Alarm, nowMillis: Long): Boolean {
+        val hasSameDays = days == edited.days || (!isRecurring() && !edited.isRecurring())
+        val hasSameSchedule = hasSameDays && timeInMinutes == edited.timeInMinutes
+        return hasSameSchedule && isEnabled && edited.isEnabled && snoozedUntil > nowMillis
+    }
 }
+
+/** Stands in for an alarm whose row cannot be read. Without a sound of its own the service plays the default one. */
+internal fun createUnreadableAlarm(id: Int) = Alarm(
+    id = id,
+    timeInMinutes = getCurrentDayMinutes(),
+    days = TODAY_BIT,
+    isEnabled = true,
+    vibrate = true,
+    soundTitle = "",
+    soundUri = "",
+    label = "",
+)
 
 @Keep
 data class ObfuscatedAlarm(

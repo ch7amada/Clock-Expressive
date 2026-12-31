@@ -130,7 +130,7 @@ class AlarmService : Service() {
 
     private fun startAlarm(alarmId: Int) {
         val state = ringing.value
-        val alarm = applicationContext.dbHelper.getAlarmWithId(alarmId)
+        val alarm = applicationContext.dbHelper.getAlarmToRing(alarmId)
         val new = if (alarm == null) state else state.start(alarm)
         if (!isForeground && new.active?.id == state.active?.id) {
             // Android crashes the app if startForegroundService() is not followed by startForeground(), even when

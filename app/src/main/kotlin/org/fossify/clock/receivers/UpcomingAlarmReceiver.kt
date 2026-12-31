@@ -8,6 +8,7 @@ import android.content.Context
 import android.content.Intent
 import androidx.core.app.NotificationCompat
 import org.fossify.clock.R
+import org.fossify.clock.extensions.UPCOMING_NOTICE_MS
 import org.fossify.clock.extensions.alarmController
 import org.fossify.clock.extensions.formatAlarmTriggerTime
 import org.fossify.clock.extensions.getOpenAlarmTabIntent
@@ -39,7 +40,10 @@ class UpcomingAlarmReceiver : BroadcastReceiver() {
     }
 
     private fun showUpcomingAlarmNotification(context: Context, alarmId: Int) {
-        val ringAt = context.alarmController.getNextScheduledTriggerMillis() ?: return
+        // The alarm may have been turned off or skipped, or have rung, since this was scheduled.
+        val ringAt = context.alarmController.getNextScheduledAlarm()
+            ?.takeIf { it.alarm.id == alarmId }?.triggerTimeMillis ?: return
+        if (ringAt - System.currentTimeMillis() > UPCOMING_NOTICE_MS + MINUTE_MILLIS) return
         val alarmString = context.formatAlarmTriggerTime(ringAt)
         val notificationManager = context.notificationManager
         NotificationChannel(
@@ -76,5 +80,9 @@ class UpcomingAlarmReceiver : BroadcastReceiver() {
             .build()
 
         notificationManager.notify(UPCOMING_ALARM_NOTIFICATION_ID, notification)
+    }
+
+    private companion object {
+        const val MINUTE_MILLIS = 60_000L
     }
 }

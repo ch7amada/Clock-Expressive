@@ -7,8 +7,6 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.media.RingtoneManager
-import android.os.Handler
-import android.os.Looper
 import android.text.SpannableString
 import android.text.style.RelativeSizeSpan
 import android.widget.Toast
@@ -23,6 +21,7 @@ import org.fossify.clock.helpers.DBHelper
 import org.fossify.clock.helpers.EDITED_TIME_ZONE_SEPARATOR
 import org.fossify.clock.helpers.FORMAT_12H
 import org.fossify.clock.helpers.FORMAT_24H
+import org.fossify.clock.helpers.IS_SNOOZE
 import org.fossify.clock.helpers.MyAnalogueTimeWidgetProvider
 import org.fossify.clock.helpers.MyDigitalTimeWidgetProvider
 import org.fossify.clock.helpers.NOTIFICATION_ID
@@ -38,6 +37,7 @@ import org.fossify.clock.helpers.TODAY_BIT
 import org.fossify.clock.helpers.TOMORROW_BIT
 import org.fossify.clock.helpers.TimerHelper
 import org.fossify.clock.helpers.UPCOMING_ALARM_INTENT_ID
+import org.fossify.clock.helpers.UPCOMING_ALARM_NOTIFICATION_ID
 import org.fossify.clock.helpers.formatTime
 import org.fossify.clock.helpers.getAllTimeZones
 import org.fossify.clock.helpers.getDefaultTimeZoneTitle
@@ -69,7 +69,6 @@ import org.fossify.commons.helpers.SUNDAY_BIT
 import org.fossify.commons.helpers.THURSDAY_BIT
 import org.fossify.commons.helpers.TUESDAY_BIT
 import org.fossify.commons.helpers.WEDNESDAY_BIT
-import org.fossify.commons.helpers.ensureBackgroundThread
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
@@ -190,9 +189,25 @@ internal fun Context.createRemainingTimeToast(triggerInMillis: Long): Toast {
     )
 }
 
-fun Context.setupAlarmClock(alarm: Alarm, triggerTimeMillis: Long) {
-    setupAlarmClockOnly(alarm, triggerTimeMillis)
-    setupUpcomingAlarm(alarm, triggerTimeMillis)
+/**
+ * Up to Android 12L the user can take the permission for exact alarms away. The system may then be up to an hour late,
+ * but it still wakes the app.
+ */
+private fun Context.scheduleExactly(triggerTimeMillis: Long, intent: PendingIntent, setExact: () -> Unit) {
+    try {
+        try {
+            setExact()
+        } catch (_: SecurityException) {
+            AlarmManagerCompat.setAndAllowWhileIdle(
+                alarmManager,
+                AlarmManager.RTC_WAKEUP,
+                triggerTimeMillis,
+                intent,
+            )
+        }
+    } catch (e: Exception) {
+        showErrorToast(e)
+    }
 }
 
 fun Context.setupAlarmClockOnly(
@@ -200,41 +215,35 @@ fun Context.setupAlarmClockOnly(
     triggerTimeMillis: Long,
     openAlarmTabIntent: PendingIntent = getOpenAlarmTabIntent(),
 ) {
-    try {
-        AlarmManagerCompat.setAlarmClock(
-            alarmManager,
-            triggerTimeMillis,
-            openAlarmTabIntent,
-            getAlarmIntent(alarm),
-        )
-    } catch (e: Exception) {
-        showErrorToast(e)
+    val intent = getAlarmIntent(alarm.id, isSnooze = triggerTimeMillis == alarm.snoozedUntil)!!
+    scheduleExactly(triggerTimeMillis, intent) {
+        AlarmManagerCompat.setAlarmClock(alarmManager, triggerTimeMillis, openAlarmTabIntent, intent)
     }
 }
 
+/** Shows a notification to allow dismissing the alarm 10 minutes before it actually triggers. */
 fun Context.setupUpcomingAlarm(alarm: Alarm, triggerTimeMillis: Long) {
-    try {
-        // show a notification to allow dismissing the alarm 10 minutes before it actually triggers
-        val now = System.currentTimeMillis()
-        val tenMinutesMillis = 10.minutes.inWholeMilliseconds
-        val dismissalTriggerTime = if (triggerTimeMillis - now < tenMinutesMillis) {
-            now + UPCOMING_IMMEDIATE_DELAY_MS
-        } else {
-            triggerTimeMillis - tenMinutesMillis
-        }
+    val now = System.currentTimeMillis()
+    val dismissalTriggerTime = if (triggerTimeMillis - now < UPCOMING_NOTICE_MS) {
+        now + UPCOMING_IMMEDIATE_DELAY_MS
+    } else {
+        hideNotification(UPCOMING_ALARM_NOTIFICATION_ID) // may show an alarm that is not the next one any more
+        triggerTimeMillis - UPCOMING_NOTICE_MS
+    }
 
+    val intent = getUpcomingAlarmPendingIntent(alarm)
+    scheduleExactly(dismissalTriggerTime, intent) {
         AlarmManagerCompat.setExactAndAllowWhileIdle(
             alarmManager,
             AlarmManager.RTC_WAKEUP,
             dismissalTriggerTime,
-            getUpcomingAlarmPendingIntent(alarm),
+            intent,
         )
-    } catch (e: Exception) {
-        showErrorToast(e)
     }
 }
 
 fun Context.cancelUpcomingAlarm() {
+    hideNotification(UPCOMING_ALARM_NOTIFICATION_ID)
     val intent = Intent(this, UpcomingAlarmReceiver::class.java)
     val pendingIntent = PendingIntent.getBroadcast(
         this,
@@ -295,25 +304,20 @@ fun Context.getOpenStopwatchTabIntent(): PendingIntent {
     )
 }
 
-fun Context.getAlarmIntent(alarm: Alarm): PendingIntent {
+private fun Context.getAlarmIntent(
+    alarmId: Int,
+    isSnooze: Boolean = false,
+    flag: Int = PendingIntent.FLAG_UPDATE_CURRENT,
+): PendingIntent? {
     val intent = Intent(this, AlarmReceiver::class.java)
-    intent.putExtra(ALARM_ID, alarm.id)
-    return PendingIntent.getBroadcast(
-        this,
-        alarm.id,
-        intent,
-        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-    )
+        .putExtra(ALARM_ID, alarmId)
+        .putExtra(IS_SNOOZE, isSnooze)
+    return PendingIntent.getBroadcast(this, alarmId, intent, flag or PendingIntent.FLAG_IMMUTABLE)
 }
 
+/** AlarmManager keeps the intent of what it holds. Without one there is nothing to cancel, for example after a boot. */
 fun Context.cancelAlarmClockOnly(alarm: Alarm) {
-    alarmManager.cancel(getAlarmIntent(alarm))
-}
-
-fun Context.cancelAlarmClock(alarm: Alarm) {
-    val alarmManager = alarmManager
-    alarmManager.cancel(getAlarmIntent(alarm))
-    alarmManager.cancel(getUpcomingAlarmPendingIntent(alarm))
+    getAlarmIntent(alarm.id, flag = PendingIntent.FLAG_NO_CREATE)?.let(alarmManager::cancel)
 }
 
 fun Context.hideNotification(id: Int) {
@@ -411,6 +415,7 @@ fun Context.formatTo12HourFormat(
 }
 
 private const val UPCOMING_IMMEDIATE_DELAY_MS = 500L
+internal val UPCOMING_NOTICE_MS = 10.minutes.inWholeMilliseconds
 private const val DAY_OF_WEEK_MONDAY_OFFSET = 5
 private const val DAYS_IN_WEEK = 7
 
@@ -424,8 +429,8 @@ fun Context.formatAlarmTriggerTime(triggerTimeMillis: Long): String {
 }
 
 fun Context.getClosestEnabledAlarmStringSync(): String {
-    val closestMillis = alarmController.getNextScheduledTriggerMillis() ?: return ""
-    return formatAlarmTriggerTime(closestMillis)
+    val closest = alarmController.getNextScheduledAlarm() ?: return ""
+    return formatAlarmTriggerTime(closest.triggerTimeMillis)
 }
 
 fun Context.syncCommonsAutoThemeColors() {
@@ -448,24 +453,6 @@ fun Context.syncCommonsAutoThemeColors() {
     val cfg = config
     if (cfg.textColor != textColor) cfg.textColor = textColor
     if (cfg.backgroundColor != backgroundColor) cfg.backgroundColor = backgroundColor
-}
-
-fun Context.getClosestEnabledAlarmString(callback: (result: String) -> Unit) {
-    ensureBackgroundThread {
-        val formatted = getClosestEnabledAlarmStringSync()
-        Handler(Looper.getMainLooper()).post {
-            callback(formatted)
-        }
-    }
-}
-
-fun Context.getEnabledAlarms(callback: (result: List<Alarm>?) -> Unit) {
-    ensureBackgroundThread {
-        val alarms = dbHelper.getEnabledAlarms()
-        Handler(Looper.getMainLooper()).post {
-            callback(alarms)
-        }
-    }
 }
 
 fun Context.getHideTimerPendingIntent(timerId: Int): PendingIntent {

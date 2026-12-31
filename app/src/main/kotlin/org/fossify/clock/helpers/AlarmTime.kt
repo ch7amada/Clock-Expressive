@@ -37,7 +37,7 @@ internal fun getNextRingDay(alarm: Alarm, nowMillis: Long, zone: ZoneId): LocalD
     // Starts yesterday for zones that skip a whole day, and spans two weeks as one ring may be skipped.
     return (-1..2 * DAYS_IN_WEEK).asSequence().map(today::plusDays).firstOrNull { day ->
         alarm.isOn(day, today) &&
-            day.toEpochDay() != alarm.skippedDay &&
+            (alarm.skippedDay == 0L || day.toEpochDay() != alarm.skippedDay) &&
             alarm.ringTimeOn(day, zone).toEpochMilli() > nowMillis
     }
 }
@@ -49,9 +49,19 @@ internal fun getNextRing(alarm: Alarm, nowMillis: Long, zone: ZoneId): Long? {
     return listOfNotNull(scheduled, snoozed).minOrNull()
 }
 
-/** Since when a ring of [alarm] is due that nobody has dealt with. A repeating alarm only leaves snoozes behind. */
-internal fun getOverdueSince(alarm: Alarm, nowMillis: Long, zone: ZoneId): Long? = when {
+/**
+ * Since when a ring of [alarm] is due that nobody has dealt with. A repeating alarm only leaves snoozes behind.
+ *
+ * @param savedOn epoch day of the row, which gives a one-time alarm that [refreshNonRecurringAlarm] has turned off
+ * its date
+ */
+internal fun getOverdueSince(alarm: Alarm, savedOn: Long, nowMillis: Long, zone: ZoneId): Long? = when {
     alarm.snoozedUntil in 1..nowMillis -> alarm.snoozedUntil
+    !alarm.isEnabled -> {
+        val day = LocalDate.ofEpochDay(if (alarm.isTomorrow()) savedOn + 1 else savedOn)
+        alarm.ringTimeOn(day, zone).toEpochMilli()
+    }
+
     alarm.isRecurring() || getNextRing(alarm, nowMillis, zone) != null -> null
     else -> alarm.ringTimeOn(dateAt(nowMillis, zone), zone).toEpochMilli()
 }

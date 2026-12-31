@@ -5,8 +5,10 @@ import android.content.ContentValues
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
+import androidx.core.database.sqlite.transaction
 import org.fossify.clock.extensions.createNewAlarm
 import org.fossify.clock.models.Alarm
+import org.fossify.clock.models.createUnreadableAlarm
 import org.fossify.commons.helpers.FRIDAY_BIT
 import org.fossify.commons.helpers.MONDAY_BIT
 import org.fossify.commons.helpers.SATURDAY_BIT
@@ -24,14 +26,17 @@ class DBHelper private constructor(
     data class RescheduleCandidate(
         val alarm: Alarm,
         val wasEnabledInDb: Boolean,
+        /** Epoch day. */
+        val savedOn: Long = 0,
         /** The clock or time zone has changed so much that the row has to be written again. */
         val isOutdated: Boolean = false,
     )
 
-    private val mDb: SQLiteDatabase by lazy { writableDatabase }
+    /** A moment on the wall clock, and the same one since boot [bootCount]. 0 if there is no snooze. */
+    private class Snooze(val until: Long = 0, val elapsedUntil: Long = 0, val bootCount: Int = 0)
 
-    /** Snoozes that could not be written, because the storage is full, by alarm. They must ring nevertheless. */
-    private val unsavedSnoozes = ConcurrentHashMap<Int, Long>()
+    /** Snoozes, also ended ones, that could not be written because the storage is full, by alarm. */
+    private val unsavedSnoozes = ConcurrentHashMap<Int, Snooze>()
 
     init {
         setWriteAheadLoggingEnabled(true)
@@ -132,89 +137,82 @@ class DBHelper private constructor(
         insertAlarm(weekEndAlarm, db)
     }
 
-    fun insertAlarm(alarm: Alarm, db: SQLiteDatabase = mDb): Int {
+    fun insertAlarm(alarm: Alarm, db: SQLiteDatabase = writableDatabase): Int {
         val values = fillAlarmContentValues(alarm)
         return db.insert(ALARMS_TABLE_NAME, null, values).toInt()
     }
 
     fun updateAlarm(alarm: Alarm): Boolean {
-        val selectionArgs = arrayOf(alarm.id.toString())
-        val values = fillAlarmContentValues(alarm)
-        val selection = "$COL_ID = ?"
-        val isUpdated = mDb.update(ALARMS_TABLE_NAME, values, selection, selectionArgs) == 1
+        val isUpdated = updateRow(alarm.id, fillAlarmContentValues(alarm))
         unsavedSnoozes.remove(alarm.id)
         return isUpdated
     }
 
-    fun updateAlarmEnabledState(id: Int, isEnabled: Boolean): Boolean {
-        val selectionArgs = arrayOf(id.toString())
-        val values = ContentValues()
-        values.put(COL_IS_ENABLED, isEnabled)
-        if (!isEnabled) {
-            values.put(COL_SNOOZED_UNTIL, 0)
-            unsavedSnoozes.remove(id)
-        }
-        val selection = "$COL_ID = ?"
-        return mDb.update(ALARMS_TABLE_NAME, values, selection, selectionArgs) == 1
+    /** All or none. */
+    fun updateAlarms(alarms: List<Alarm>) {
+        alarms.filter { it.snoozedUntil == 0L }.forEach { unsavedSnoozes[it.id] = Snooze() }
+        writableDatabase.transaction(exclusive = false) { alarms.forEach(::updateAlarm) }
     }
 
-    /** Also turns the alarm on, as it may have expired while ringing past midnight. */
-    fun snoozeAlarm(id: Int, snoozedUntil: Long): Boolean {
-        unsavedSnoozes[id] = snoozedUntil
-        val isSnoozed = updateRow(id) {
-            putSnooze(snoozedUntil)
-            put(COL_IS_ENABLED, true)
-        }
-        unsavedSnoozes.remove(id)
-        return isSnoozed
-    }
-
-    fun clearSnooze(id: Int): Boolean {
-        unsavedSnoozes.remove(id)
-        return updateRow(id) { putSnooze(0) }
-    }
-
-    fun setSkippedDay(id: Int, epochDay: Long): Boolean = updateRow(id) { put(COL_SKIPPED_DAY, epochDay) }
-
-    private fun updateRow(id: Int, fill: ContentValues.() -> Unit): Boolean =
-        mDb.update(ALARMS_TABLE_NAME, ContentValues().apply(fill), "$COL_ID = ?", arrayOf(id.toString())) == 1
-
-    private fun ContentValues.putSnooze(until: Long) {
-        put(COL_SNOOZED_UNTIL, until)
-        if (until > 0) {
-            val clock = context.readTimerClock()
-            put(COL_SNOOZED_UNTIL_ELAPSED, clock.elapsed + until - clock.wall)
-            put(COL_SNOOZE_BOOT, clock.bootCount)
-        }
-    }
-
-    fun disableAlarms(ids: Collection<Int>): Int {
-        if (ids.isEmpty()) return 0
+    /**
+     * Snoozes an alarm, or ends its snooze if [until] is 0. Snoozing also turns it on, as it may have expired while
+     * ringing past midnight.
+     */
+    fun setSnooze(id: Int, until: Long): Boolean {
+        val snooze = createSnooze(until)
+        unsavedSnoozes[id] = snooze
         val values = ContentValues().apply {
-            put(COL_IS_ENABLED, false)
-            put(COL_SNOOZED_UNTIL, 0)
+            putSnooze(snooze)
+            if (until > 0) put(COL_IS_ENABLED, true)
         }
-        unsavedSnoozes.keys.removeAll(ids.toSet())
-        var updated = 0
-        ids.chunked(SQL_IN_CHUNK_SIZE).forEach { chunk ->
-            val placeholders = chunk.joinToString(",") { "?" }
-            val args = Array(chunk.size) { chunk[it].toString() }
-            updated += mDb.update(ALARMS_TABLE_NAME, values, "$COL_ID IN ($placeholders)", args)
-        }
-        return updated
+        val isUpdated = updateRow(id, values)
+        unsavedSnoozes.remove(id)
+        return isUpdated
     }
+
+    fun setSkippedDay(id: Int, epochDay: Long): Boolean =
+        updateRow(id, ContentValues().apply { put(COL_SKIPPED_DAY, epochDay) })
+
+    private fun updateRow(id: Int, values: ContentValues): Boolean =
+        writableDatabase.update(ALARMS_TABLE_NAME, values, "$COL_ID = ?", arrayOf(id.toString())) == 1
+
+    private fun createSnooze(until: Long): Snooze {
+        if (until == 0L) return Snooze()
+        val clock = context.readTimerClock()
+        return Snooze(until, elapsedUntil = clock.elapsed + until - clock.wall, bootCount = clock.bootCount)
+    }
+
+    private fun ContentValues.putSnooze(snooze: Snooze) {
+        put(COL_SNOOZED_UNTIL, snooze.until)
+        put(COL_SNOOZED_UNTIL_ELAPSED, snooze.elapsedUntil)
+        put(COL_SNOOZE_BOOT, snooze.bootCount)
+    }
+
+    /** For rows of another phone, whose boots are counted independently. Only the wall clock makes sense here. */
+    fun forgetBoot() = writableDatabase.execSQL("UPDATE $ALARMS_TABLE_NAME SET $COL_SNOOZE_BOOT = 0")
+
+    /** Everyone else who wants to write waits until [block] is done. Reading goes on. */
+    fun withoutWrites(block: () -> Unit) = writableDatabase.transaction(exclusive = false) { block() }
 
     fun deleteAlarms(alarms: List<Alarm>) {
         alarms.forEach { unsavedSnoozes.remove(it.id) }
         alarms.chunked(SQL_IN_CHUNK_SIZE).forEach { chunk ->
             val placeholders = chunk.joinToString(",") { "?" }
             val args = Array(chunk.size) { chunk[it].id.toString() }
-            mDb.delete(ALARMS_TABLE_NAME, "$COL_ID IN ($placeholders)", args)
+            writableDatabase.delete(ALARMS_TABLE_NAME, "$COL_ID IN ($placeholders)", args)
         }
     }
 
     fun getAlarmWithId(id: Int): Alarm? =
         queryAlarms(selection = "$COL_ID = ?", selectionArgs = arrayOf(id.toString()), limit = "1").firstOrNull()
+
+    /** Null only if the alarm was deleted. If it cannot be read, it has to ring all the same. */
+    @Suppress("TooGenericExceptionCaught")
+    fun getAlarmToRing(id: Int): Alarm? = try {
+        getAlarmWithId(id)
+    } catch (_: RuntimeException) {
+        createUnreadableAlarm(id)
+    }
 
     fun getAlarmsWithUri(uri: String): List<Alarm> =
         queryAlarms(selection = "$COL_SOUND_URI = ?", selectionArgs = arrayOf(uri))
@@ -230,7 +228,7 @@ class DBHelper private constructor(
             put(COL_SOUND_URI, alarm.soundUri)
             put(COL_LABEL, alarm.label)
             put(COL_ONE_SHOT, alarm.oneShot)
-            putSnooze(alarm.snoozedUntil)
+            putSnooze(createSnooze(alarm.snoozedUntil))
             put(COL_SKIPPED_DAY, alarm.skippedDay)
         }
     }
@@ -263,7 +261,9 @@ class DBHelper private constructor(
     ): ArrayList<RescheduleCandidate> {
         val result = ArrayList<RescheduleCandidate>()
         val today = LocalDate.now().toEpochDay()
-        mDb.query(
+        val clock by lazy(LazyThreadSafetyMode.NONE) { context.readTimerClock() }
+        // Unlike the writable one it can sometimes still be opened when the storage is full.
+        readableDatabase.query(
             ALARMS_TABLE_NAME,
             ALARM_COLUMNS,
             selection,
@@ -293,18 +293,18 @@ class DBHelper private constructor(
                 try {
                     val wasEnabledInDb = cursor.getInt(enabledIdx) == 1
                     val storedSnooze = cursor.getLong(snoozedUntilIdx)
-                    val unsavedSnooze = unsavedSnoozes[cursor.getInt(idIdx)]
-                    val snoozedUntil = when {
-                        unsavedSnooze != null -> unsavedSnooze
-                        storedSnooze == 0L -> 0L
-                        else -> getSnoozeEnd(
-                            until = storedSnooze,
-                            elapsedUntil = cursor.getLong(snoozedUntilElapsedIdx),
-                            bootCount = cursor.getInt(snoozeBootIdx),
-                            clock = context.readTimerClock(),
-                        )
+                    val snooze = unsavedSnoozes[cursor.getInt(idIdx)] ?: Snooze(
+                        until = storedSnooze,
+                        elapsedUntil = cursor.getLong(snoozedUntilElapsedIdx),
+                        bootCount = cursor.getInt(snoozeBootIdx),
+                    )
+                    val snoozedUntil = if (snooze.until == 0L) {
+                        0L
+                    } else {
+                        getSnoozeEnd(snooze.until, snooze.elapsedUntil, snooze.bootCount, clock)
                     }
-                    val daysSinceSaved = today - cursor.getLong(daysSavedOnIdx)
+                    val savedOn = cursor.getLong(daysSavedOnIdx)
+                    val daysSinceSaved = today - savedOn
                     val alarm = Alarm(
                         id = cursor.getInt(idIdx),
                         timeInMinutes = cursor.getInt(timeIdx),
@@ -323,6 +323,7 @@ class DBHelper private constructor(
                         RescheduleCandidate(
                             alarm = alarm,
                             wasEnabledInDb = wasEnabledInDb,
+                            savedOn = savedOn,
                             isOutdated = snoozedUntil != storedSnooze ||
                                 (daysSinceSaved < 0 && wasEnabledInDb && !alarm.isRecurring()),
                         ),

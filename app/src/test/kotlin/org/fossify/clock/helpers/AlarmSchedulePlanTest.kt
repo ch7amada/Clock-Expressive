@@ -54,7 +54,7 @@ class AlarmSchedulePlanTest {
         val plan = planAlarmReschedule(candidates = candidates, nowMillis = at("08:00"), zone = zone)
 
         assertTrue(plan.hasEnabledAlarms)
-        assertTrue(plan.expiredToDisable.isEmpty())
+        assertTrue(plan.changed.isEmpty())
         assertEquals(50, plan.toSchedule.size)
         assertEquals(21, plan.earliestUpcoming?.alarm?.id) // 21 * 23 = 483 minutes
         assertEquals(at("08:03"), plan.earliestUpcoming?.triggerTimeMillis)
@@ -82,9 +82,12 @@ class AlarmSchedulePlanTest {
 
         val plan = planAlarmReschedule(candidates, nowMillis = at("09:00"), zone = zone)
 
-        assertEquals(listOf(1, 3, 4), plan.expiredToDisable.map { it.id })
-        assertEquals(listOf(1, 3, 4, 5), plan.missed.map { it.id })
-        assertEquals(listOf(2, 5), plan.snoozesToClear.map { it.id })
+        assertEquals(
+            mapOf(1 to false, 2 to false, 3 to false, 4 to false, 5 to true),
+            plan.changed.associate { it.id to it.isEnabled },
+        )
+        assertTrue(plan.changed.all { it.snoozedUntil == 0L })
+        assertEquals("newest first", listOf(3, 4, 5, 1), plan.missed.map { it.alarm.id })
         assertEquals(
             mapOf(5 to at("07:00") + DAY, 6 to at("09:10"), 7 to at("08:00") + DAY),
             plan.toSchedule.associate { it.alarm.id to it.triggerTimeMillis },
@@ -101,7 +104,7 @@ class AlarmSchedulePlanTest {
         val plan = planAlarmReschedule(due, nowMillis = at("09:00") + 30_000, zone = zone)
 
         assertTrue(plan.missed.isEmpty())
-        assertTrue(plan.expiredToDisable.isEmpty())
+        assertTrue(plan.changed.isEmpty())
         assertEquals(listOf(at("09:00"), at("09:00")), plan.toSchedule.map { it.triggerTimeMillis })
         assertNull(plan.earliestUpcoming)
     }
@@ -114,11 +117,11 @@ class AlarmSchedulePlanTest {
         )
         val plans = listOf(
             planAlarmReschedule(candidates, at("09:00"), zone, clockChanged = true),
-            planAlarmReschedule(candidates, at("09:00"), zone, isRinging = { true }),
+            planAlarmReschedule(candidates, at("09:00"), zone, isHandled = { true }),
         )
         plans.forEach {
             assertTrue(it.missed.isEmpty())
-            assertTrue(it.expiredToDisable.isEmpty())
+            assertTrue(it.changed.isEmpty())
             assertTrue(it.toSchedule.isEmpty())
         }
     }

@@ -89,40 +89,19 @@ class AlarmControllerOrderingTest {
             return alarm.id
         }
 
-        override fun updateAlarmEnabledState(id: Int, isEnabled: Boolean): Boolean {
-            val existing = alarms[id] ?: return false
-            val updated = existing.copy(
-                isEnabled = isEnabled,
-                snoozedUntil = if (!isEnabled) 0L else existing.snoozedUntil,
-            )
-            alarms[id] = updated
-            ops.add("toggle:$id:$isEnabled")
+        override fun updateAlarms(alarms: List<Alarm>): Boolean {
+            alarms.forEach(::saveAlarm)
             return true
         }
 
-        override fun snoozeAlarm(id: Int, snoozedUntil: Long) =
-            update(id) { it.copy(isEnabled = true, snoozedUntil = snoozedUntil) }
-
-        override fun clearSnooze(id: Int) = update(id) { it.copy(snoozedUntil = 0) }
+        override fun setSnooze(id: Int, until: Long) =
+            update(id) { it.copy(isEnabled = it.isEnabled || until > 0, snoozedUntil = until) }
 
         override fun setSkippedDay(id: Int, epochDay: Long) = update(id) { it.copy(skippedDay = epochDay) }
 
         private fun update(id: Int, change: (Alarm) -> Alarm): Boolean {
             alarms[id] = change(alarms[id] ?: return false)
             return true
-        }
-
-        override fun disableAlarms(ids: Collection<Int>): Int {
-            var count = 0
-            ids.forEach { id ->
-                val existing = alarms[id]
-                if (existing != null) {
-                    alarms[id] = existing.copy(isEnabled = false, snoozedUntil = 0L)
-                    count++
-                }
-            }
-            ops.add("disable:${ids.joinToString(",")}")
-            return count
         }
 
         override fun deleteAlarms(alarms: List<Alarm>): Boolean {
@@ -142,7 +121,6 @@ class AlarmControllerOrderingTest {
         val scheduledAlarms = LinkedHashMap<Int, Long>()
         var upcomingAlarm: Pair<Int, Long>? = null
         val upcomingCalls = CopyOnWriteArrayList<Pair<Int, Long>>()
-        val hiddenNotifications = AtomicInteger(0)
         val widgetUpdates = AtomicInteger(0)
         val uiRefreshes = AtomicInteger(0)
         val events = CopyOnWriteArrayList<String>()
@@ -168,11 +146,6 @@ class AlarmControllerOrderingTest {
         override fun cancelUpcomingAlarm() {
             upcomingAlarm = null
             events.add("cancelUpcoming")
-        }
-
-        override fun hideUpcomingNotification() {
-            hiddenNotifications.incrementAndGet()
-            events.add("hideUpcoming")
         }
 
         override fun notifyObservers(updateWidgets: Boolean, refreshUi: Boolean) {
@@ -380,7 +353,7 @@ class AlarmControllerOrderingTest {
         awaitIdle(executor)
 
         assertEquals(alarmC.id to dayStart + 480 * 60_000L, scheduler.upcomingAlarm)
-        assertEquals(dayStart + 480 * 60_000L, controller.getNextScheduledTriggerMillis())
+        assertEquals(dayStart + 480 * 60_000L, controller.getNextScheduledAlarm()?.triggerTimeMillis)
     }
 
     @Test
@@ -410,7 +383,7 @@ class AlarmControllerOrderingTest {
 
         assertEquals(alarmA.id to snoozeTime, scheduler.upcomingAlarm)
         assertEquals(1, scheduler.upcomingCalls.size)
-        assertEquals(snoozeTime, controller.getNextScheduledTriggerMillis())
+        assertEquals(snoozeTime, controller.getNextScheduledAlarm()?.triggerTimeMillis)
     }
 
     @Test
