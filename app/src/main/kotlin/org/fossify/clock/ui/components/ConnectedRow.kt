@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -56,6 +57,8 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import org.fossify.clock.ui.theme.tabular
 import sh.calvin.reorderable.ReorderableCollectionItemScope
+import sh.calvin.reorderable.ReorderableLazyListState
+import sh.calvin.reorderable.rememberReorderableLazyListState
 import org.fossify.commons.R as CommonsR
 
 internal val ConnectedRowGap = 2.dp
@@ -321,6 +324,24 @@ internal fun connectedGroup(index: Int, count: Int, heroIndex: Int): IntRange = 
     index < heroIndex -> 0 until heroIndex
     index > heroIndex -> heroIndex + 1 until count
     else -> index..index
+}
+
+/**
+ * Lets the rows of [listState] be dragged while [selecting]. The library reads the layout of its list in composition,
+ * which costs a check on every scrolled frame, so until rows can be dragged it gets a list that never scrolls.
+ */
+@Composable
+internal fun rememberRowReorderState(
+    listState: LazyListState,
+    selecting: Boolean,
+    onMove: (Int, Int) -> Unit,
+): ReorderableLazyListState {
+    val haptics = LocalHapticFeedback.current
+    val idleState = remember { LazyListState() }
+    return rememberReorderableLazyListState(if (selecting) listState else idleState) { from, to ->
+        onMove(from.key as Int, to.key as Int)
+        haptics.step()
+    }
 }
 
 /** Reorders a row by dragging, or through "move to top / bottom" accessibility actions. */
