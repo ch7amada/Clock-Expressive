@@ -57,8 +57,6 @@ class AlarmService : Service() {
         /** As loud as the alarm of AOSP's clock during a call. */
         private const val IN_CALL_GAIN = 0.125f
         private const val CALL_CHECK_DELAY = 1_000L
-        private const val FOCUS_RETRY_DELAY = 250L
-        private const val FOCUS_ATTEMPTS = 40
         private val CALL_MODES =
             setOf(AudioManager.MODE_RINGTONE, AudioManager.MODE_IN_CALL, AudioManager.MODE_IN_COMMUNICATION)
 
@@ -287,15 +285,14 @@ class AlarmService : Service() {
     }
 
     /** Kept until everything ends, so that music does not start again while a snooze time is chosen. */
-    private fun pauseOtherSound(reminder: Reminder, attempts: Int = FOCUS_ATTEMPTS) {
+    private fun pauseOtherSound(reminder: Reminder) {
         if (reminder.soundUri == SILENT) {
             audioManager.abandonAudioFocusRequest(PAUSE_OTHER_SOUND)
         } else if (!inCall) {
             // Apps for calls over the internet may hang up when they lose the focus.
             val result = audioManager.requestAudioFocus(PAUSE_OTHER_SOUND)
-            if (result == AudioManager.AUDIOFOCUS_REQUEST_FAILED && attempts > 1) {
-                // Android 15+ only allows it in the foreground and may notice a moment late that the service is.
-                handler.postDelayed({ pauseOtherSound(reminder, attempts - 1) }, FOCUS_RETRY_DELAY)
+            if (result == AudioManager.AUDIOFOCUS_REQUEST_FAILED && audioManager.isMusicActive) {
+                showNotification(notificationHelper.withSilentSound(buildNotification(reminder)))
             }
         }
     }

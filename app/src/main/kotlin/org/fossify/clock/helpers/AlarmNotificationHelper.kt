@@ -4,9 +4,12 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.content.ContentResolver
 import android.content.Context
 import android.content.Intent
+import android.media.AudioAttributes
 import androidx.core.app.NotificationCompat
+import androidx.core.net.toUri
 import org.fossify.clock.R
 import org.fossify.clock.activities.AlarmActivity
 import org.fossify.clock.extensions.getFormattedTime
@@ -91,6 +94,33 @@ class AlarmNotificationHelper(private val context: Context) {
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setFullScreenIntent(pendingIntent, true)
             .build()
+    }
+
+    /**
+     * Lets the system play silence for [notification], for which it pauses other sound until the notification is gone.
+     * Android 15+ refuses the audio focus to services that were started in the background, as those of alarms are.
+     */
+    fun withSilentSound(notification: Notification): Notification {
+        val channel = NotificationChannel(
+            PAUSE_OTHER_SOUND_CHANNEL_ID,
+            context.getString(org.fossify.commons.R.string.alarm),
+            NotificationManager.IMPORTANCE_HIGH
+        ).apply {
+            setBypassDnd(true)
+            val name = context.resources.getResourceEntryName(R.raw.silence)
+            setSound(
+                "${ContentResolver.SCHEME_ANDROID_RESOURCE}://${context.packageName}/raw/$name".toUri(),
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_ALARM)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                    .build(),
+            )
+        }
+        context.notificationManager.createNotificationChannel(channel)
+        return Notification.Builder.recoverBuilder(context, notification)
+            .setChannelId(PAUSE_OTHER_SOUND_CHANNEL_ID)
+            .build()
+            .apply { flags = flags or Notification.FLAG_INSISTENT }
     }
 
     /**
