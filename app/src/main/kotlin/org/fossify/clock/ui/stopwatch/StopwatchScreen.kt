@@ -39,6 +39,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
@@ -247,10 +248,15 @@ private fun LapTable(
         if (added) listState.animateScrollToItem(0)
     }
     Column(modifier) {
-        LapHeader(state.sorting) {
-            onSort(it)
-            listState.requestScrollToItem(0)
-        }
+        // After a reset the space for the laps closes. The headings leave at once, like the current lap.
+        LapHeader(
+            sorting = state.sorting,
+            onSort = {
+                onSort(it)
+                listState.requestScrollToItem(0)
+            },
+            modifier = Modifier.alpha(if (laps.isEmpty()) 0f else 1f),
+        )
         LazyColumn(
             state = listState,
             contentPadding = PaddingValues(bottom = 8.dp),
@@ -292,8 +298,8 @@ private fun lapShape(first: Boolean, last: Boolean): Shape {
 }
 
 @Composable
-private fun LapHeader(sorting: Int, onSort: (Int) -> Unit) {
-    Row(Modifier.padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+private fun LapHeader(sorting: Int, onSort: (Int) -> Unit, modifier: Modifier = Modifier) {
+    Row(modifier.padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         SortHeader(R.string.lap, SORT_BY_LAP, sorting, TextAlign.Start, onSort)
         SortHeader(R.string.stopwatch_lap_time, SORT_BY_LAP_TIME, sorting, TextAlign.End, onSort)
         SortHeader(R.string.stopwatch_total_time, SORT_BY_TOTAL_TIME, sorting, TextAlign.End, onSort)
