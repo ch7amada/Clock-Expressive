@@ -1,0 +1,4 @@
+- Cleaner, more expressive design, with spring animations and haptic feedback.
+- Alarms survive restarts, full storage and clock changes more reliably.
+- Music pauses while an alarm or timer rings and continues afterwards.
+- Far less work in the background, a faster start, and half the download size.
