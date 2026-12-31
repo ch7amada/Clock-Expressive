@@ -1,0 +1,3 @@
+- Alarms now ring after a restart even if the phone has not been unlocked yet.
+- The notification of a running stopwatch comes back after a restart or an update.
+- Importing a backup no longer turns on alarms that you have turned off.
