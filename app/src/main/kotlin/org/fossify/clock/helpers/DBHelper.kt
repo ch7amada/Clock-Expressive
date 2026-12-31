@@ -142,6 +142,18 @@ class DBHelper private constructor(
         return db.insert(ALARMS_TABLE_NAME, null, values).toInt()
     }
 
+    /** All or none. */
+    fun saveAlarms(alarms: List<Alarm>): List<Int> = writableDatabase.transaction(exclusive = false) {
+        alarms.map { alarm ->
+            if (alarm.id > 0) {
+                updateAlarm(alarm)
+                alarm.id
+            } else {
+                insertOrThrow(ALARMS_TABLE_NAME, null, fillAlarmContentValues(alarm)).toInt()
+            }
+        }
+    }
+
     fun updateAlarm(alarm: Alarm): Boolean {
         val isUpdated = updateRow(alarm.id, fillAlarmContentValues(alarm))
         unsavedSnoozes.remove(alarm.id)

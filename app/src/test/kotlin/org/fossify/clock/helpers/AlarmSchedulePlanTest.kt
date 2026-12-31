@@ -3,7 +3,6 @@ package org.fossify.clock.helpers
 import org.fossify.clock.models.Alarm
 import org.fossify.commons.helpers.EVERY_DAY_BIT
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -155,7 +154,7 @@ class AlarmSchedulePlanTest {
     }
 
     @Test
-    fun `isAlarmAlreadyInserted matches duplicate recurring and non-recurring alarms`() {
+    fun `importing leaves out alarms that exist, whatever day a one-time alarm was meant for`() {
         val existing = listOf(
             sampleAlarm(id = 1, timeInMinutes = 420, days = TODAY_BIT, isEnabled = true),
             sampleAlarm(id = 2, timeInMinutes = 540, days = EVERY_DAY_BIT, isEnabled = false),
@@ -163,11 +162,14 @@ class AlarmSchedulePlanTest {
 
         val nonRecurringOtherDay = sampleAlarm(id = 0, timeInMinutes = 420, days = TOMORROW_BIT, isEnabled = false)
             .copy(label = "Alarm 1")
-        assertTrue(isAlarmAlreadyInserted(nonRecurringOtherDay, existing))
+        assertTrue(mergeImportedAlarms(listOf(nonRecurringOtherDay), existing, at("06:00"), zone).isEmpty())
 
         val distinctAlarm = sampleAlarm(id = 0, timeInMinutes = 600, days = EVERY_DAY_BIT, isEnabled = true)
             .copy(label = "New")
-        assertFalse(isAlarmAlreadyInserted(distinctAlarm, existing))
+        assertEquals(
+            listOf(distinctAlarm),
+            mergeImportedAlarms(listOf(distinctAlarm), existing, at("06:00"), zone),
+        )
     }
 
     private companion object {

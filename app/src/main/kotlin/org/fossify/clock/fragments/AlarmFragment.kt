@@ -173,7 +173,7 @@ class AlarmFragment : Fragment() {
             } ?: return@launch
             this@AlarmFragment.alarms = sortedAlarms
             rows = builtRows
-            clearSelection()
+            if (selectedIds.isNotEmpty()) updateSelection(selectedIds.intersect(sortedAlarms.map { it.id }.toSet()))
         }
     }
 
@@ -277,7 +277,6 @@ class AlarmFragment : Fragment() {
             val newIds = deleted.map { it.id.toString() }.zip(ids.map(Int::toString)).toMap()
             context.config.alarmsCustomSorting =
                 context.config.alarmsCustomSorting.split(", ").joinToString { newIds[it] ?: it }
-            setupAlarms()
         }
     }
 
