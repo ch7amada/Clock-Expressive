@@ -125,6 +125,16 @@ class AlarmNotificationHelper(private val context: Context) {
     }
 
     /**
+     * Keeps [notification] from covering the ringing screen, which shows the same. This is what
+     * [NotificationCompat.Builder.setSilent] does: a group is to alert for it, but there is none.
+     */
+    fun withoutPopUp(notification: Notification): Notification =
+        Notification.Builder.recoverBuilder(context, notification)
+            .setGroup(NotificationCompat.GROUP_KEY_SILENT)
+            .setGroupAlertBehavior(Notification.GROUP_ALERT_SUMMARY)
+            .build()
+
+    /**
      * Creates the missed alarm notification channel.
      */
     private fun createMissedAlarmNotificationChannel() {

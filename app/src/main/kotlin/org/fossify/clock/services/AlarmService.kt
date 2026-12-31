@@ -223,9 +223,9 @@ class AlarmService : Service() {
 
         if (active.key != old.active?.key) {
             // The next one needs an id of its own to alert, an update of the current notification stays silent. But if
-            // that pauses other sound, only an update goes on without a gap. The ringing screen shows it by itself.
+            // that pauses other sound, only an update goes on without a gap.
             val previousId = notificationId
-            if (!isNotificationPausing && !AlarmActivity.isShown) {
+            if (!isNotificationPausing) {
                 notificationId = if (previousId == ALARM_NOTIFICATION_ID) previousId + 1 else ALARM_NOTIFICATION_ID
             }
             showNotification(buildNotification(active))
@@ -284,7 +284,11 @@ class AlarmService : Service() {
         }
         // The next one has to go on with the silence, or music starts again.
         val pauses = isNotificationPausing && reminder.soundUri != SILENT
-        return if (pauses) notificationHelper.withSilentSound(notification) else notification
+        return when {
+            pauses -> notificationHelper.withSilentSound(notification)
+            AlarmActivity.isShown -> notificationHelper.withoutPopUp(notification)
+            else -> notification
+        }
     }
 
     private fun showNotification(notification: Notification) {
