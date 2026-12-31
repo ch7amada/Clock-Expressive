@@ -182,6 +182,11 @@ class TimerHelper(val context: Context) {
         // One thread keeps the actions of the user in order.
         private val executor = Executors.newSingleThreadExecutor()
 
+        /** Waits for the changes that were asked for before. */
+        fun awaitChanges() {
+            executor.submit {}.get()
+        }
+
         private fun inBackground(block: () -> Unit) =
             if (isOnMainThread()) executor.execute { attempt(block) } else attempt(block)
 

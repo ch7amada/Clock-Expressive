@@ -18,12 +18,12 @@ class RescheduleAlarmsReceiver : BroadcastReceiver() {
     @SuppressLint("UnsafeProtectedBroadcastReceiver")
     override fun onReceive(context: Context, intent: Intent) {
         val clockChanged = intent.action == Intent.ACTION_TIME_CHANGED
-        if (RestoreAgent.postponeReschedule(context, clockChanged)) return
-
         goAsync {
-            context.alarmController.rescheduleEnabledAlarms(clockChanged)
-            context.timerHelper.reconcile()
-            updateRunningTimers(context)
+            RestoreAgent.rescheduleWhenComplete(context, clockChanged) {
+                context.alarmController.rescheduleEnabledAlarms(clockChanged)
+                context.timerHelper.reconcile()
+                updateRunningTimers(context)
+            }
         }
     }
 }

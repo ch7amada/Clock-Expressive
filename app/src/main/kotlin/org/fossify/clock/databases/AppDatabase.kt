@@ -43,22 +43,27 @@ abstract class AppDatabase : RoomDatabase() {
             return db!!
         }
 
+        /** The next use opens it again. */
+        fun closeInstance() = synchronized(AppDatabase::class) {
+            db?.close()
+            db = null
+        }
+
         private fun insertDefaultTimer(context: Context) {
             Executors.newSingleThreadScheduledExecutor().execute {
                 val config = context.config
-                db!!.TimerDao().insertOrUpdateTimer(
-                    Timer(
-                        id = null,
-                        seconds = config.timerSeconds,
-                        state = TimerState.Idle,
-                        vibrate = config.timerVibrate,
-                        soundUri = config.timerSoundUri,
-                        soundTitle = config.timerSoundTitle,
-                        label = config.timerLabel ?: "",
-                        createdAt = System.currentTimeMillis(),
-                        channelId = config.timerChannelId,
-                    )
+                val timer = Timer(
+                    id = null,
+                    seconds = config.timerSeconds,
+                    state = TimerState.Idle,
+                    vibrate = config.timerVibrate,
+                    soundUri = config.timerSoundUri,
+                    soundTitle = config.timerSoundTitle,
+                    label = config.timerLabel ?: "",
+                    createdAt = System.currentTimeMillis(),
+                    channelId = config.timerChannelId,
                 )
+                synchronized(AppDatabase::class) { db?.TimerDao()?.insertOrUpdateTimer(timer) }
             }
         }
 
