@@ -29,7 +29,6 @@ import androidx.core.view.WindowCompat
 import org.fossify.clock.extensions.config
 import org.fossify.clock.helpers.ClockAppearance
 import org.fossify.clock.helpers.ClockThemeMode
-import org.fossify.commons.extensions.isCredentialStorageAvailable
 
 internal val LocalClockAppearance = compositionLocalOf { ClockAppearance() }
 
@@ -68,7 +67,7 @@ internal fun Context.ensureApplicationNightMode(mode: ClockThemeMode) {
 
 /** Covers the time before the first Compose frame, and commons changing the system bars in onResume. */
 internal fun ComponentActivity.applyResolvedWindowSurface() {
-    val appearance = if (isCredentialStorageAvailable) config.appearance else ClockAppearance()
+    val appearance = config.appearance
     val darkTheme = appearance.mode.isDark(systemDark = resources.configuration.isNight)
     window.applySurface(activeColorScheme(appearance.palette, darkTheme).surface, darkTheme)
 }
@@ -91,7 +90,7 @@ fun ClockTheme(window: Window? = null, content: @Composable () -> Unit) {
     val configuration = LocalConfiguration.current
     val systemDark = isSystemInDarkTheme()
     val config = remember(context, preview) {
-        if (!preview && context.isCredentialStorageAvailable) context.config else null
+        if (preview) null else context.config
     }
     var appearance by remember(config) { mutableStateOf(config?.appearance ?: ClockAppearance()) }
 

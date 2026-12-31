@@ -94,7 +94,7 @@ internal class UnsavedChanges<T : Any>(private val merge: (older: T, newer: T) -
 
 class DBHelper private constructor(
     val context: Context,
-) : SQLiteOpenHelper(context, DB_NAME, null, DB_VERSION) {
+) : SQLiteOpenHelper(AlwaysReadableDatabases(context), DB_NAME, null, DB_VERSION) {
 
     data class RescheduleCandidate(
         val alarm: Alarm,

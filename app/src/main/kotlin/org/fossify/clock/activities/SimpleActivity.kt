@@ -1,9 +1,11 @@
 package org.fossify.clock.activities
 
+import android.content.Context
 import android.os.Bundle
 import org.fossify.clock.R
 import org.fossify.clock.extensions.config
 import org.fossify.clock.helpers.REPOSITORY_NAME
+import org.fossify.clock.helpers.ReadableSettings
 import org.fossify.clock.ui.theme.applyResolvedWindowSurface
 import org.fossify.clock.ui.theme.ensureApplicationNightMode
 import org.fossify.commons.activities.BaseSimpleActivity
@@ -14,10 +16,12 @@ open class SimpleActivity : BaseSimpleActivity() {
         useDynamicTheme = false
     }
 
+    /** The ringing screen may be shown before the phone is unlocked for the first time after a restart. */
+    override fun attachBaseContext(newBase: Context) =
+        super.attachBaseContext(if (newBase.isCredentialStorageAvailable) newBase else ReadableSettings(newBase))
+
     override fun onCreate(savedInstanceState: Bundle?) {
-        if (isCredentialStorageAvailable) {
-            ensureApplicationNightMode(config.themeMode)
-        }
+        ensureApplicationNightMode(config.themeMode)
         super.onCreate(savedInstanceState)
         applyResolvedWindowSurface()
     }

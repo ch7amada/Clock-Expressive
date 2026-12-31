@@ -14,7 +14,9 @@ import org.fossify.clock.models.StopwatchData
 import org.fossify.clock.models.Timer
 import org.fossify.commons.extensions.getDefaultAlarmSound
 import org.fossify.commons.extensions.getDefaultAlarmTitle
+import org.fossify.commons.extensions.isCredentialStorageAvailable
 import org.fossify.commons.helpers.BaseConfig
+import org.fossify.commons.helpers.PREFS_KEY
 import org.fossify.commons.helpers.SORT_DESCENDING
 
 class Config(context: Context) : BaseConfig(context) {
@@ -29,11 +31,16 @@ class Config(context: Context) : BaseConfig(context) {
 
         fun newInstance(context: Context): Config {
             val appContext = context.applicationContext
+            // Until the phone is unlocked, this reads a copy.
+            if (!appContext.isCredentialStorageAvailable) return Config(appContext)
             return instance ?: synchronized(this) {
                 instance ?: Config(appContext).also { instance = it }
             }
         }
     }
+
+    /** For alarms that ring after a restart, before the phone is unlocked. */
+    fun copyForLockedPhone() = context.copySettingsForLockedPhone(PREFS_KEY, APPEARANCE_PREFS)
 
     private val appearancePrefs by lazy {
         context.getSharedPreferences(APPEARANCE_PREFS, Context.MODE_PRIVATE)

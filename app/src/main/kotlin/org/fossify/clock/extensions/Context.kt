@@ -56,6 +56,7 @@ import org.fossify.commons.extensions.formatMinutesToTimeString
 import org.fossify.commons.extensions.formatSecondsToTimeString
 import org.fossify.commons.extensions.getDefaultAlarmSound
 import org.fossify.commons.extensions.isAutoTheme
+import org.fossify.commons.extensions.isCredentialStorageAvailable
 import org.fossify.commons.extensions.isSystemInDarkMode
 import org.fossify.commons.extensions.notificationManager
 import org.fossify.commons.extensions.rotateLeft
@@ -383,6 +384,8 @@ fun Context.hideTimerNotification(timerId: Int) = hideNotification(timerId)
 
 /** Shows the next alarm. Everything else in the widgets, like time and theme, follows the system by itself. */
 fun Context.updateWidgets() {
+    // Android has no widgets before the phone is unlocked. Then BOOT_COMPLETED leads here again.
+    if (!isCredentialStorageAvailable) return
     val component = ComponentName(applicationContext, MyDigitalTimeWidgetProvider::class.java)
     val widgetIds = AppWidgetManager.getInstance(applicationContext)
         ?.getAppWidgetIds(component) ?: return

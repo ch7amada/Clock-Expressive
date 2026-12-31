@@ -95,6 +95,7 @@
         <activity
             android:name=".activities.AlarmActivity"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|uiMode"
+            android:directBootAware="true"
             android:excludeFromRecents="true"
             android:exported="false"
             android:launchMode="singleTask"
@@ -157,11 +158,13 @@
         <activity
             android:name=".activities.SnoozeReminderActivity"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout"
+            android:directBootAware="true"
             android:exported="false"
             android:theme="@style/Theme.Transparent" />
 
         <service
             android:name=".services.AlarmService"
+            android:directBootAware="true"
             android:foregroundServiceType="specialUse">
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
@@ -184,24 +187,36 @@
                 android:value="Used to notify the user that stopwatch is running" />
         </service>
 
-        <receiver android:name=".receivers.AlarmReceiver" />
+        <receiver
+            android:name=".receivers.AlarmReceiver"
+            android:directBootAware="true" />
 
         <receiver android:name=".receivers.HideTimerReceiver" />
 
         <receiver android:name=".receivers.TimerReceiver" />
 
-        <receiver android:name=".receivers.StopAlarmReceiver" />
+        <receiver
+            android:name=".receivers.StopAlarmReceiver"
+            android:directBootAware="true" />
 
-        <receiver android:name=".receivers.SnoozeAlarmReceiver" />
+        <receiver
+            android:name=".receivers.SnoozeAlarmReceiver"
+            android:directBootAware="true" />
 
-        <receiver android:name=".receivers.SkipUpcomingAlarmReceiver" />
+        <receiver
+            android:name=".receivers.SkipUpcomingAlarmReceiver"
+            android:directBootAware="true" />
 
-        <receiver android:name=".receivers.UpcomingAlarmReceiver" />
+        <receiver
+            android:name=".receivers.UpcomingAlarmReceiver"
+            android:directBootAware="true" />
 
         <receiver
             android:name=".receivers.RescheduleAlarmsReceiver"
+            android:directBootAware="true"
             android:exported="true">
             <intent-filter>
+                <action android:name="android.intent.action.LOCKED_BOOT_COMPLETED" />
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
                 <action android:name="android.intent.action.QUICKBOOT_POWERON" />

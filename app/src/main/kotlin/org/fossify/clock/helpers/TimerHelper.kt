@@ -13,6 +13,7 @@ import org.fossify.clock.models.TimerEvent
 import org.fossify.clock.models.TimerState
 import org.fossify.clock.services.AlarmService
 import org.fossify.clock.services.updateRunningTimers
+import org.fossify.commons.extensions.isCredentialStorageAvailable
 import org.fossify.commons.extensions.showErrorToast
 import org.fossify.commons.helpers.isOnMainThread
 import org.greenrobot.eventbus.EventBus
@@ -106,6 +107,8 @@ class TimerHelper(val context: Context) {
 
     /** Finishes timers that are due and schedules the next wake-up. Safe to call at any time. */
     fun reconcile() = inBackground {
+        // After a restart they wait until the phone is unlocked.
+        if (!context.isCredentialStorageAvailable) return@inBackground
         val changed = write(false) { context.config.mayHaveRunningTimers && finishDueTimers() }
         if (changed) {
             EventBus.getDefault().post(TimerEvent.Refresh)
