@@ -72,6 +72,7 @@ private fun showReminderPrompt(
     dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
     dialog.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
     dialog.setCanceledOnTouchOutside(true)
+    dialog.setOnCancelListener { onCancel?.invoke() }
 
     var actionTaken = false
     fun runAction(action: () -> Unit) {
