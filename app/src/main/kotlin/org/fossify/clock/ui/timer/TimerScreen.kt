@@ -29,7 +29,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.hideFromAccessibility
@@ -53,10 +52,9 @@ import org.fossify.clock.ui.components.attentionPulse
 import org.fossify.clock.ui.components.connectedGroup
 import org.fossify.clock.ui.components.itemMotion
 import org.fossify.clock.ui.components.numerals
-import org.fossify.clock.ui.components.step
+import org.fossify.clock.ui.components.rememberRowReorderState
 import org.fossify.clock.ui.components.supportingContentColor
 import sh.calvin.reorderable.ReorderableItem
-import sh.calvin.reorderable.rememberReorderableLazyListState
 import org.fossify.commons.R as CommonsR
 
 private val HeroGap = 10.dp
@@ -99,11 +97,7 @@ internal fun TimerScreen(
     val items = timers.orEmpty()
     val selecting = selectedIds.isNotEmpty()
     val listState = rememberLazyListState()
-    val haptics = LocalHapticFeedback.current
-    val reorderState = rememberReorderableLazyListState(listState) { from, to ->
-        onMove(from.key as Int, to.key as Int)
-        haptics.step()
-    }
+    val reorderState = rememberRowReorderState(listState, selecting, onMove)
     val targetIndex = items.indexOfFirst { it.id == timerIdToScrollTo }
     LaunchedEffect(timerIdToScrollTo, targetIndex) {
         if (timerIdToScrollTo != null && targetIndex >= 0) {
@@ -115,7 +109,7 @@ internal fun TimerScreen(
     val heroIndex = if (items.count { it.active } != 1) -1 else items.indexOfFirst { it.active }
     val density = LocalDensity.current
     val addButtonCoversHero by remember(heroIndex, density) {
-        derivedStateOf { listState.layoutInfo.addButtonCovers(heroIndex, HeroControlsMaxWidth, density) }
+        derivedStateOf { listState.addButtonCovers(heroIndex, HeroControlsMaxWidth, density) }
     }
 
     ListScreen(

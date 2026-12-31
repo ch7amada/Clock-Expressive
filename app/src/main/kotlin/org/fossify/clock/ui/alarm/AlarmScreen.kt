@@ -23,7 +23,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -43,10 +42,9 @@ import org.fossify.clock.ui.components.SelectionControls
 import org.fossify.clock.ui.components.TimeText
 import org.fossify.clock.ui.components.itemMotion
 import org.fossify.clock.ui.components.numerals
-import org.fossify.clock.ui.components.step
+import org.fossify.clock.ui.components.rememberRowReorderState
 import org.fossify.clock.ui.components.supportingContentColor
 import sh.calvin.reorderable.ReorderableItem
-import sh.calvin.reorderable.rememberReorderableLazyListState
 import org.fossify.commons.R as CommonsR
 
 @Immutable
@@ -74,11 +72,7 @@ internal fun AlarmScreen(
     val items = alarms.orEmpty()
     val selecting = selectedIds.isNotEmpty()
     val listState = rememberLazyListState()
-    val haptics = LocalHapticFeedback.current
-    val reorderState = rememberReorderableLazyListState(listState) { from, to ->
-        onMove(from.key as Int, to.key as Int)
-        haptics.step()
-    }
+    val reorderState = rememberRowReorderState(listState, selecting, onMove)
     ListScreen(
         listState = listState,
         selectedCount = selectedIds.size,

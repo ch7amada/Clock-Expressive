@@ -5,8 +5,10 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -20,7 +22,9 @@ import androidx.compose.material3.contentColorFor
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -35,6 +39,7 @@ import org.fossify.clock.R
 
 private const val ICON_FRACTION = 0.45f
 private const val SIDE_WEIGHT = 0.6f
+private const val MIN_WEIGHT = 0.02f
 
 /** A pill that settles into a rounded square while running. */
 @Composable
@@ -122,7 +127,8 @@ internal data class SideAction(
 
 /**
  * The button group shared by the stopwatch and every timer. The play button gives up width as its neighbours appear,
- * and a pressed button takes some from the others.
+ * and a pressed button takes some from the others. Without neighbours it needs no group, which every idle timer in a
+ * list would pay for. The button keeps its state while it moves into the group or out of it.
  */
 @Composable
 internal fun PlaybackControls(
@@ -141,13 +147,30 @@ internal fun PlaybackControls(
     val startWeight = sideWeight(start)
     val endWeight = sideWeight(end)
     val interactions = remember { List(3) { MutableInteractionSource() } }
+    val currentPlayButton = rememberUpdatedState<@Composable (Modifier) -> Unit> {
+        PlayPauseButton(
+            running = running,
+            paused = paused,
+            height = height,
+            onClick = onToggle,
+            modifier = it.fillMaxHeight(),
+            enabled = enabled,
+            containerColor = toggleColor,
+            interactionSource = interactions[1],
+        )
+    }
+    val playButton = remember { movableContentOf<Modifier> { currentPlayButton.value(it) } }
+    if (startWeight < MIN_WEIGHT && endWeight < MIN_WEIGHT) {
+        Box(modifier.height(height), propagateMinConstraints = true) { playButton(Modifier.fillMaxWidth()) }
+        return
+    }
     ButtonGroup(
         overflowIndicator = {},
         modifier = modifier.height(height),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         fun side(action: SideAction?, weight: Float, interaction: MutableInteractionSource) {
-            if (action == null || weight < 0.02f) return
+            if (action == null || weight < MIN_WEIGHT) return
             customItem(
                 buttonGroupContent = {
                     SideActionButton(
@@ -172,16 +195,7 @@ internal fun PlaybackControls(
         side(start, startWeight, interactions[0])
         customItem(
             buttonGroupContent = {
-                PlayPauseButton(
-                    running = running,
-                    paused = paused,
-                    height = height,
-                    onClick = onToggle,
-                    modifier = Modifier.weight(1f).fillMaxHeight().animateWidth(interactions[1]),
-                    enabled = enabled,
-                    containerColor = toggleColor,
-                    interactionSource = interactions[1],
-                )
+                playButton(Modifier.weight(1f).animateWidth(interactions[1]))
             },
             menuContent = {},
         )
