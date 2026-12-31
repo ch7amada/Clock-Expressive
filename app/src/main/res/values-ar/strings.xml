@@ -56,4 +56,25 @@
     <string name="not_scheduled">غير مجدول</string>
     <string name="missed_alarm">تنبيه فائت</string>
     <string name="sort_by_timer_duration">مدة المؤقِّت</string>
+    <string name="stopwatch_start">بدء</string>
+    <string name="stopwatch_pause">إيقاف مؤقت</string>
+    <string name="stopwatch_resume">استئناف</string>
+    <string name="stopwatch_reset">إعادة ضبط</string>
+    <string name="stopwatch_lap_time">وقت اللفة</string>
+    <string name="stopwatch_total_time">الوقت الإجمالي</string>
+    <string name="alarm_repeat">التكرار</string>
+    <string name="alarm_once_on">مرة واحدة · %1$s</string>
+    <string name="save_and_enable_alarm">حفظ وتفعيل</string>
+    <string name="timer_finished">انتهى</string>
+    <string name="add_world_clock">إضافة ساعة عالمية</string>
+    <string name="search_city">البحث عن مدينة</string>
+    <string name="appearance_color_palette">لوحة الألوان</string>
+    <string name="appearance_palette_indigo">نيلي</string>
+    <string name="appearance_palette_teal">أزرق مخضر</string>
+    <string name="appearance_palette_violet">بنفسجي</string>
+    <string name="appearance_palette_plum">برقوقي</string>
+    <string name="about_description">إعادة تصميم لتطبيق Fossify Clock بأسلوب Material 3 Expressive من ch7amada.</string>
+    <string name="about_source">الشيفرة المصدرية على GitHub</string>
+    <string name="about_releases">الإصدارات على GitHub</string>
+    <string name="about_upstream">مشروع Fossify Clock الأصلي</string>
 </resources>

@@ -53,4 +53,25 @@
     <string name="alarm_timed_out">O tempo limite do alarme passou</string>
     <string name="not_scheduled">Não agendado</string>
     <string name="missed_alarm">Alarme perdido</string>
+    <string name="stopwatch_start">Iniciar</string>
+    <string name="stopwatch_pause">Pausar</string>
+    <string name="stopwatch_resume">Retomar</string>
+    <string name="stopwatch_reset">Redefinir</string>
+    <string name="stopwatch_lap_time">Tempo da volta</string>
+    <string name="stopwatch_total_time">Tempo total</string>
+    <string name="alarm_repeat">Repetir</string>
+    <string name="alarm_once_on">Uma vez · %1$s</string>
+    <string name="save_and_enable_alarm">Salvar e ativar</string>
+    <string name="timer_finished">Concluído</string>
+    <string name="add_world_clock">Adicionar relógio mundial</string>
+    <string name="search_city">Pesquisar cidade</string>
+    <string name="appearance_color_palette">Paleta de cores</string>
+    <string name="appearance_palette_indigo">Índigo</string>
+    <string name="appearance_palette_teal">Azul-petróleo</string>
+    <string name="appearance_palette_violet">Violeta</string>
+    <string name="appearance_palette_plum">Ameixa</string>
+    <string name="about_description">Uma renovação do Fossify Clock no estilo Material 3 Expressive, por ch7amada.</string>
+    <string name="about_source">Código-fonte no GitHub</string>
+    <string name="about_releases">Versões no GitHub</string>
+    <string name="about_upstream">Projeto original Fossify Clock</string>
 </resources>

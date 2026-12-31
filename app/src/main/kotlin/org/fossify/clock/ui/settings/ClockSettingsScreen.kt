@@ -91,14 +91,14 @@ private enum class ChoiceMenu { Theme, Palette, DefaultTab, FirstDayOfWeek }
 
 private val ClockThemeMode.label: Int
     get() = when (this) {
-        ClockThemeMode.System -> R.string.appearance_follow_system
+        ClockThemeMode.System -> CommonsR.string.system_default
         ClockThemeMode.Dark -> CommonsR.string.dark_theme
         ClockThemeMode.Light -> CommonsR.string.light_theme
     }
 
 private val ClockPalette.label: Int
     get() = when (this) {
-        ClockPalette.System -> R.string.appearance_follow_system
+        ClockPalette.System -> CommonsR.string.system_default
         ClockPalette.Indigo -> R.string.appearance_palette_indigo
         ClockPalette.Teal -> R.string.appearance_palette_teal
         ClockPalette.Violet -> R.string.appearance_palette_violet
@@ -183,7 +183,7 @@ internal fun ClockSettingsScreen(
                     rows = listOf(
                         {
                             SettingsAction(
-                                label = R.string.appearance_theme,
+                                label = CommonsR.string.theme,
                                 summary = stringResource(appearance.mode.label),
                                 onClick = { choiceMenu = ChoiceMenu.Theme },
                             )
@@ -307,7 +307,7 @@ internal fun ClockSettingsScreen(
 
     when (choiceMenu) {
         ChoiceMenu.Theme -> SettingsChoiceDialog(
-            title = stringResource(R.string.appearance_theme),
+            title = stringResource(CommonsR.string.theme),
             options = ThemeChoices,
             selectedValue = appearance.mode.ordinal,
             onDismiss = { choiceMenu = null },

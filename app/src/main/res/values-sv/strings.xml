@@ -52,4 +52,25 @@
     <string name="not_scheduled">Inte schemalagd</string>
     <string name="missed_alarm">Missat alarm</string>
     <string name="alarm_timed_out">Alarm gick ut</string>
+    <string name="stopwatch_start">Starta</string>
+    <string name="stopwatch_pause">Pausa</string>
+    <string name="stopwatch_resume">Återuppta</string>
+    <string name="stopwatch_reset">Återställ</string>
+    <string name="stopwatch_lap_time">Varvtid</string>
+    <string name="stopwatch_total_time">Total tid</string>
+    <string name="alarm_repeat">Upprepa</string>
+    <string name="alarm_once_on">En gång · %1$s</string>
+    <string name="save_and_enable_alarm">Spara och aktivera</string>
+    <string name="timer_finished">Avslutad</string>
+    <string name="add_world_clock">Lägg till världsklocka</string>
+    <string name="search_city">Sök stad</string>
+    <string name="appearance_color_palette">Färgpalett</string>
+    <string name="appearance_palette_indigo">Indigo</string>
+    <string name="appearance_palette_teal">Blågrön</string>
+    <string name="appearance_palette_violet">Violett</string>
+    <string name="appearance_palette_plum">Plommon</string>
+    <string name="about_description">En omarbetning av Fossify Clock i stilen Material 3 Expressive, av ch7amada.</string>
+    <string name="about_source">Källkod på GitHub</string>
+    <string name="about_releases">Versioner på GitHub</string>
+    <string name="about_upstream">Ursprungsprojektet Fossify Clock</string>
 </resources>

@@ -54,4 +54,25 @@
     <string name="not_scheduled">Не запланировано</string>
     <string name="missed_alarm">Пропущенный будильник</string>
     <string name="alarm_timed_out">Время действия будильника истекло</string>
+    <string name="stopwatch_start">Старт</string>
+    <string name="stopwatch_pause">Пауза</string>
+    <string name="stopwatch_resume">Продолжить</string>
+    <string name="stopwatch_reset">Сбросить</string>
+    <string name="stopwatch_lap_time">Время круга</string>
+    <string name="stopwatch_total_time">Общее время</string>
+    <string name="alarm_repeat">Повтор</string>
+    <string name="alarm_once_on">Один раз · %1$s</string>
+    <string name="save_and_enable_alarm">Сохранить и включить</string>
+    <string name="timer_finished">Завершён</string>
+    <string name="add_world_clock">Добавить мировые часы</string>
+    <string name="search_city">Поиск города</string>
+    <string name="appearance_color_palette">Цветовая палитра</string>
+    <string name="appearance_palette_indigo">Индиго</string>
+    <string name="appearance_palette_teal">Сине-зелёный</string>
+    <string name="appearance_palette_violet">Фиолетовый</string>
+    <string name="appearance_palette_plum">Сливовый</string>
+    <string name="about_description">Fossify Clock в новом дизайне Material 3 Expressive от ch7amada.</string>
+    <string name="about_source">Исходный код на GitHub</string>
+    <string name="about_releases">Выпуски на GitHub</string>
+    <string name="about_upstream">Оригинальный проект Fossify Clock</string>
 </resources>

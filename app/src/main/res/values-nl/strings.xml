@@ -52,4 +52,25 @@
     <string name="not_scheduled">Niet ingepland</string>
     <string name="missed_alarm">Wekker gemist</string>
     <string name="alarm_timed_out">Wekker afgelopen</string>
+    <string name="stopwatch_start">Starten</string>
+    <string name="stopwatch_pause">Pauzeren</string>
+    <string name="stopwatch_resume">Hervatten</string>
+    <string name="stopwatch_reset">Resetten</string>
+    <string name="stopwatch_lap_time">Rondetijd</string>
+    <string name="stopwatch_total_time">Totale tijd</string>
+    <string name="alarm_repeat">Herhalen</string>
+    <string name="alarm_once_on">Eenmalig · %1$s</string>
+    <string name="save_and_enable_alarm">Opslaan en inschakelen</string>
+    <string name="timer_finished">Afgelopen</string>
+    <string name="add_world_clock">Wereldklok toevoegen</string>
+    <string name="search_city">Stad zoeken</string>
+    <string name="appearance_color_palette">Kleurenpalet</string>
+    <string name="appearance_palette_indigo">Indigo</string>
+    <string name="appearance_palette_teal">Blauwgroen</string>
+    <string name="appearance_palette_violet">Violet</string>
+    <string name="appearance_palette_plum">Pruim</string>
+    <string name="about_description">Een herontwerp van Fossify Clock in de stijl van Material 3 Expressive, door ch7amada.</string>
+    <string name="about_source">Broncode op GitHub</string>
+    <string name="about_releases">Versies op GitHub</string>
+    <string name="about_upstream">Oorspronkelijk project Fossify Clock</string>
 </resources>
