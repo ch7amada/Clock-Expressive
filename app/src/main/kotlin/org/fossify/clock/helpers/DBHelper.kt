@@ -20,6 +20,7 @@ import org.fossify.commons.helpers.WEDNESDAY_BIT
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
+import java.time.temporal.ChronoUnit
 import java.util.concurrent.ConcurrentHashMap
 
 /** AlarmManager holds nothing for an alarm. */
@@ -68,7 +69,27 @@ internal fun readAlarmRow(
             snoozeEnd <= nowMillis -> snoozeEnd
             else -> UNKNOWN_SCHEDULE
         },
+        scheduledAt = row.scheduledFor,
     )
+}
+
+/**
+ * What could not be written, for example because the storage is full, by alarm. It counts until it is written or the
+ * process ends.
+ */
+internal class UnsavedChanges<T : Any>(private val merge: (older: T, newer: T) -> T) {
+    private val changes = ConcurrentHashMap<Int, T>()
+    val ids: Set<Int> get() = changes.keys
+
+    operator fun get(id: Int): T? = changes[id]
+
+    /** Counts from now on. @return everything that has to be written of this alarm */
+    fun keep(id: Int, change: T): T = (changes[id]?.let { merge(it, change) } ?: change).also { changes[id] = it }
+
+    /** Only once [write] has succeeded, the alarms it returns have nothing unsaved any more. */
+    fun forgetWritten(write: () -> List<Int>): List<Int> = write().onEach(changes::remove)
+
+    fun forgetAll() = changes.clear()
 }
 
 class DBHelper private constructor(
@@ -89,10 +110,14 @@ class DBHelper private constructor(
          * forget it.
          */
         val scheduledFor: Long = NOT_SCHEDULED,
+        /** When AlarmManager does that. It is the old end of a snooze if the clock was changed since. */
+        val scheduledAt: Long = scheduledFor,
     )
 
-    /** Rings and snoozes, also ended ones, that could not be written because the storage is full, by alarm. */
-    private val unsaved = ConcurrentHashMap<Int, ContentValues>()
+    /** Rings and snoozes, also ended ones. */
+    private val unsaved = UnsavedChanges<ContentValues> { older, newer ->
+        ContentValues(older).apply { putAll(newer) }
+    }
 
     init {
         setWriteAheadLoggingEnabled(true)
@@ -182,6 +207,14 @@ class DBHelper private constructor(
         }
         if (oldVersion < 6) {
             addScheduleColumns(db)
+            // The update may have come just before or during a ring. If it is due in this very minute, it rings again.
+            val dueSince = Instant.now().truncatedTo(ChronoUnit.MINUTES).toEpochMilli()
+            val weekDay = 1 shl (LocalDate.now().dayOfWeek.value - 1)
+            db.execSQL(
+                "UPDATE $ALARMS_TABLE_NAME SET $COL_SCHEDULED_FOR = ${-dueSince} WHERE " +
+                    "$COL_IS_ENABLED = 1 AND $COL_TIME_IN_MINUTES = ${getCurrentDayMinutes()} AND " +
+                    "$COL_DAYS > 0 AND $COL_DAYS & $weekDay != 0"
+            )
         }
     }
 
@@ -214,10 +247,10 @@ class DBHelper private constructor(
     }
 
     /** All or none. */
-    fun saveAlarms(alarms: List<Alarm>): List<Int> = writableDatabase.transaction(exclusive = false) {
+    fun saveAlarms(alarms: List<Alarm>): List<Int> = writeAll {
         alarms.map { alarm ->
             if (alarm.id > 0) {
-                updateAlarm(alarm)
+                updateRow(alarm.id, fillAlarmContentValues(alarm))
                 alarm.id
             } else {
                 insertOrThrow(ALARMS_TABLE_NAME, null, fillAlarmContentValues(alarm)).toInt()
@@ -226,12 +259,11 @@ class DBHelper private constructor(
     }
 
     /** Inserts deleted alarms with their old ids, or a new one if it is taken. All or none. */
-    fun restoreAlarms(alarms: List<Alarm>): List<Int> = writableDatabase.transaction(exclusive = false) {
+    fun restoreAlarms(alarms: List<Alarm>): List<Int> = writeAll {
         alarms.map { alarm ->
             val values = fillAlarmContentValues(alarm)
             val withId = ContentValues(values).apply { put(COL_ID, alarm.id) }
             if (insertWithOnConflict(ALARMS_TABLE_NAME, null, withId, SQLiteDatabase.CONFLICT_IGNORE) != -1L) {
-                unsaved.remove(alarm.id)
                 alarm.id
             } else {
                 insertOrThrow(ALARMS_TABLE_NAME, null, values).toInt()
@@ -239,16 +271,12 @@ class DBHelper private constructor(
         }
     }
 
-    fun updateAlarm(alarm: Alarm): Boolean {
-        val isUpdated = updateRow(alarm.id, fillAlarmContentValues(alarm))
-        unsaved.remove(alarm.id)
-        return isUpdated
-    }
+    fun updateAlarm(alarm: Alarm): Boolean = write(alarm.id, fillAlarmContentValues(alarm))
 
     /** All or none. */
     fun updateAlarms(alarms: List<Alarm>) {
-        alarms.filter { it.snoozedUntil == 0L }.forEach { keepUnsaved(it.id, snoozeValues(0)) }
-        writableDatabase.transaction(exclusive = false) { alarms.forEach(::updateAlarm) }
+        alarms.filter { it.snoozedUntil == 0L }.forEach { unsaved.keep(it.id, snoozeValues(0)) }
+        writeAll { alarms.map { alarm -> alarm.id.also { updateRow(it, fillAlarmContentValues(alarm)) } } }
     }
 
     /**
@@ -256,10 +284,10 @@ class DBHelper private constructor(
      * ringing past midnight.
      */
     fun setSnooze(id: Int, until: Long): Boolean {
-        val values = keepUnsaved(id, snoozeValues(until).apply { put(COL_SCHEDULED_FOR, UNKNOWN_SCHEDULE) })
-        val isUpdated = updateRow(id, ContentValues(values).apply { if (until > 0) put(COL_IS_ENABLED, true) })
-        unsaved.remove(id)
-        return isUpdated
+        val values = snoozeValues(until)
+        if (until > 0) values.put(COL_IS_ENABLED, true)
+        values.put(COL_SCHEDULED_FOR, UNKNOWN_SCHEDULE)
+        return write(id, unsaved.keep(id, values))
     }
 
     /** Notes that an alarm rang, which AlarmManager has forgotten with that. */
@@ -267,18 +295,15 @@ class DBHelper private constructor(
         val values = if (endsSnooze) snoozeValues(0) else ContentValues()
         values.put(COL_RANG_AT, at)
         values.put(COL_SCHEDULED_FOR, UNKNOWN_SCHEDULE)
-        val isUpdated = updateRow(id, keepUnsaved(id, values))
-        unsaved.remove(id)
-        return isUpdated
+        return write(id, unsaved.keep(id, values))
     }
 
     /** Notes what AlarmManager holds for alarms, see [RescheduleCandidate.scheduledFor]. */
     fun setScheduled(rings: Map<Int, Long>) {
         val values = rings.mapValues { (id, ring) ->
-            keepUnsaved(id, ContentValues().apply { put(COL_SCHEDULED_FOR, ring) })
+            unsaved.keep(id, ContentValues().apply { put(COL_SCHEDULED_FOR, ring) })
         }
-        writableDatabase.transaction(exclusive = false) { values.forEach { (id, row) -> updateRow(id, row) } }
-        rings.keys.forEach(unsaved::remove)
+        writeAll { values.map { (id, row) -> id.also { updateRow(it, row) } } }
     }
 
     fun setSkippedDay(id: Int, epochDay: Long): Boolean = updateRow(
@@ -297,12 +322,12 @@ class DBHelper private constructor(
         writableDatabase.update(ALARMS_TABLE_NAME, values, "$COL_SOUND_URI = ?", arrayOf(oldUri))
     }
 
-    /** Counts until it is written or the process ends. @return everything that has to be written of this alarm */
-    private fun keepUnsaved(id: Int, values: ContentValues): ContentValues {
-        val all = ContentValues(unsaved[id] ?: ContentValues()).apply { putAll(values) }
-        unsaved[id] = all
-        return all
-    }
+    /** @param block returns the alarms it has written */
+    private fun writeAll(block: SQLiteDatabase.() -> List<Int>): List<Int> =
+        unsaved.forgetWritten { writableDatabase.transaction(exclusive = false) { block() } }
+
+    private fun write(id: Int, values: ContentValues): Boolean =
+        unsaved.forgetWritten { if (updateRow(id, values)) listOf(id) else emptyList() }.isNotEmpty()
 
     private fun updateRow(id: Int, values: ContentValues): Boolean =
         writableDatabase.update(ALARMS_TABLE_NAME, values, "$COL_ID = ?", arrayOf(id.toString())) == 1
@@ -318,21 +343,27 @@ class DBHelper private constructor(
 
     /**
      * For rows of another phone, whose boots are counted independently. Only the wall clock makes sense here, and
-     * AlarmManager knows nothing of them.
+     * AlarmManager knows nothing of them. What is unsaved belongs to the rows they have replaced.
      */
-    fun forgetBoot() = writableDatabase.execSQL(
-        "UPDATE $ALARMS_TABLE_NAME SET $COL_SNOOZE_BOOT = 0, $COL_SCHEDULED_FOR = $UNKNOWN_SCHEDULE"
-    )
+    fun forgetBoot() {
+        unsaved.forgetAll()
+        writableDatabase.execSQL(
+            "UPDATE $ALARMS_TABLE_NAME SET $COL_SNOOZE_BOOT = 0, $COL_SCHEDULED_FOR = $UNKNOWN_SCHEDULE"
+        )
+    }
 
     /** Everyone else who wants to write waits until [block] is done. Reading goes on. */
     fun withoutWrites(block: () -> Unit) = writableDatabase.transaction(exclusive = false) { block() }
 
+    /** All or none. */
     fun deleteAlarms(alarms: List<Alarm>) {
-        alarms.forEach { unsaved.remove(it.id) }
-        alarms.chunked(SQL_IN_CHUNK_SIZE).forEach { chunk ->
-            val placeholders = chunk.joinToString(",") { "?" }
-            val args = Array(chunk.size) { chunk[it].id.toString() }
-            writableDatabase.delete(ALARMS_TABLE_NAME, "$COL_ID IN ($placeholders)", args)
+        writeAll {
+            alarms.chunked(SQL_IN_CHUNK_SIZE).forEach { chunk ->
+                val placeholders = chunk.joinToString(",") { "?" }
+                val args = Array(chunk.size) { chunk[it].id.toString() }
+                delete(ALARMS_TABLE_NAME, "$COL_ID IN ($placeholders)", args)
+            }
+            alarms.map { it.id }
         }
     }
 
@@ -369,7 +400,8 @@ class DBHelper private constructor(
 
     /** All alarms that are on, snoozed or known to AlarmManager. */
     fun getAlarmsForReschedule(): List<RescheduleCandidate> = queryRescheduleCandidates(
-        selection = "$COL_IS_ENABLED = 1 OR $COL_SNOOZED_UNTIL > 0 OR $COL_SCHEDULED_FOR != $NOT_SCHEDULED",
+        selection = "$COL_IS_ENABLED = 1 OR $COL_SNOOZED_UNTIL > 0 OR $COL_SCHEDULED_FOR != $NOT_SCHEDULED " +
+            "OR $COL_ID IN (${unsaved.ids.joinToString()})",
     )
 
     fun getAlarmForReschedule(id: Int): RescheduleCandidate? =
@@ -432,7 +464,7 @@ class DBHelper private constructor(
                             id = id,
                             timeInMinutes = cursor.getInt(timeIdx),
                             days = cursor.getInt(daysIdx),
-                            isEnabled = cursor.getInt(enabledIdx) == 1,
+                            isEnabled = newer?.getAsBoolean(COL_IS_ENABLED) ?: (cursor.getInt(enabledIdx) == 1),
                             vibrate = cursor.getInt(vibrateIdx) == 1,
                             soundTitle = cursor.getString(soundTitleIdx) ?: "",
                             soundUri = cursor.getString(soundUriIdx) ?: "",

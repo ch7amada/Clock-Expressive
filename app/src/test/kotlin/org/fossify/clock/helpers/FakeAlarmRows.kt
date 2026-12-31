@@ -17,45 +17,89 @@ internal class FakeAlarmRows(
     val rows = LinkedHashMap<Int, AlarmRow>()
     var isStorageFull = false
     var isUnreadable = false
-    private val unsaved = HashMap<Int, (AlarmRow) -> AlarmRow>()
+
+    /** If set, the storage is full after so many more rows. */
+    var rowsUntilFull = Int.MAX_VALUE
+    private var unsaved = newUnsaved()
     private var lastId = 0
 
-    fun killProcess() = unsaved.clear()
+    private class Failure : RuntimeException()
+
+    private fun newUnsaved() = UnsavedChanges<(AlarmRow) -> AlarmRow> { older, newer -> { newer(older(it)) } }
+
+    fun killProcess() {
+        unsaved = newUnsaved()
+    }
+
+    /** Whether something counts that would be lost with the process. */
+    fun isUnsaved(id: Int) = unsaved[id] != null
+
+    /** Those of another phone, which has scheduled them. */
+    fun replaceAll(newRows: List<AlarmRow>) {
+        rows.clear()
+        newRows.associateByTo(rows) { it.alarm.id }
+        lastId = rows.keys.maxOrNull() ?: 0
+    }
+
+    fun forgetBoot() {
+        unsaved.forgetAll()
+        rows.replaceAll { _, row -> row.copy(snoozeBoot = 0, scheduledFor = UNKNOWN_SCHEDULE) }
+    }
 
     private fun today() = Instant.ofEpochMilli(clock().wall).atZone(zone()).toLocalDate().toEpochDay()
 
-    private fun read(id: Int): DBHelper.RescheduleCandidate {
-        val row = rows.getValue(id).let { unsaved[id]?.invoke(it) ?: it }
-        return readAlarmRow(row, clock().wall, zone(), clock)
+    /** With what could not be written. */
+    fun getRow(id: Int): AlarmRow? = rows[id]?.let { unsaved[id]?.invoke(it) ?: it }
+
+    private fun read(id: Int) = readAlarmRow(getRow(id)!!, clock().wall, zone(), clock)
+
+    /** All or none, like a transaction. */
+    private fun <T> attempt(onFailure: T, block: () -> T): T {
+        beforeWrite()
+        val before = LinkedHashMap(rows)
+        return try {
+            block()
+        } catch (_: Failure) {
+            rows.clear()
+            rows.putAll(before)
+            onFailure
+        }
+    }
+
+    private fun failIfFull() {
+        if (rowsUntilFull != Int.MAX_VALUE && rowsUntilFull-- == 0) {
+            rowsUntilFull = Int.MAX_VALUE
+            isStorageFull = true
+        }
+        if (isStorageFull || isUnreadable) throw Failure()
     }
 
     /** A whole row, as after a change by the user. */
     private fun write(alarm: Alarm) {
-        rows[alarm.id] = AlarmRow(alarm.copy(), today(), 0, 0, UNKNOWN_SCHEDULE).withSnooze(alarm.snoozedUntil)
-        unsaved.remove(alarm.id)
+        failIfFull()
+        rows[alarm.id] = snoozing(alarm.snoozedUntil)(AlarmRow(alarm.copy(), today(), 0, 0, UNKNOWN_SCHEDULE))
     }
 
-    private fun AlarmRow.withSnooze(until: Long): AlarmRow {
+    private fun snoozing(until: Long): (AlarmRow) -> AlarmRow {
         val now = clock()
-        return copy(
-            alarm = alarm.copy(snoozedUntil = until),
-            snoozedUntilElapsed = if (until == 0L) 0 else now.elapsed + until - now.wall,
-            snoozeBoot = if (until == 0L) 0 else now.bootCount,
-        )
+        return { row ->
+            row.copy(
+                alarm = row.alarm.copy(snoozedUntil = until),
+                snoozedUntilElapsed = if (until == 0L) 0 else now.elapsed + until - now.wall,
+                snoozeBoot = if (until == 0L) 0 else now.bootCount,
+            )
+        }
     }
 
-    /** Like those of [DBHelper] that count for the process even if they cannot be written. */
-    private fun change(id: Int, isNested: Boolean = false, change: (AlarmRow) -> AlarmRow): Boolean {
-        if (!isNested) beforeWrite()
-        val before = unsaved[id]
-        val all: (AlarmRow) -> AlarmRow = { row -> change(before?.invoke(row) ?: row) }
-        if (isStorageFull || isUnreadable) {
-            unsaved[id] = all
-            return false
+    /** What counts for the process even if it cannot be written. */
+    private fun change(id: Int, change: (AlarmRow) -> AlarmRow): Boolean {
+        val all = unsaved.keep(id, change)
+        return attempt(onFailure = false) {
+            unsaved.forgetWritten {
+                failIfFull()
+                listOfNotNull(rows.computeIfPresent(id) { _, row -> all(row) }?.alarm?.id)
+            }.isNotEmpty()
         }
-        rows[id] = all(rows[id] ?: return false)
-        unsaved.remove(id)
-        return true
     }
 
     override fun getAlarms() = if (isUnreadable) emptyList() else rows.keys.map { read(it).alarm }
@@ -65,82 +109,90 @@ internal class FakeAlarmRows(
     override fun getAlarmForReschedule(id: Int) = if (isUnreadable || id !in rows) null else read(id)
 
     override fun getAlarmToRing(id: Int) =
-        if (isUnreadable) createUnreadableAlarm(id) else getAlarmForReschedule(id)?.alarm
+        if (isUnreadable) createUnreadableAlarm(id).copy(timeInMinutes = minuteNow()) else getAlarmForReschedule(id)?.alarm
+
+    private fun minuteNow() = Instant.ofEpochMilli(clock().wall).atZone(zone()).toLocalTime().toSecondOfDay() / 60
 
     override fun getAlarmsForReschedule() = if (isUnreadable) {
         emptyList()
     } else {
         rows.filterValues { it.alarm.isEnabled || it.alarm.snoozedUntil > 0 || it.scheduledFor != NOT_SCHEDULED }
-            .keys.map(::read)
+            .keys.union(unsaved.ids).filter { it in rows }.map(::read)
     }
 
     override fun setScheduled(rings: Map<Int, Long>) {
-        beforeWrite()
-        rings.forEach { (id, ring) -> change(id, isNested = true) { it.copy(scheduledFor = ring) } }
+        val changes = rings.mapValues { (id, ring) -> unsaved.keep(id) { it.copy(scheduledFor = ring) } }
+        attempt(onFailure = emptyList()) {
+            unsaved.forgetWritten {
+                changes.forEach { (id, all) ->
+                    failIfFull()
+                    rows.computeIfPresent(id) { _, row -> all(row) }
+                }
+                rings.keys.toList()
+            }
+        }
     }
 
     override fun setRang(id: Int, at: Long, endsSnooze: Boolean) = change(id) { row ->
         val rang = row.copy(alarm = row.alarm.copy(rangAt = at), scheduledFor = UNKNOWN_SCHEDULE)
-        if (endsSnooze) rang.withSnooze(0) else rang
+        if (endsSnooze) snoozing(0)(rang) else rang
     }
 
-    override fun setSnooze(id: Int, until: Long) = change(id) { row ->
-        row.copy(
-            alarm = row.alarm.copy(isEnabled = row.alarm.isEnabled || until > 0),
-            scheduledFor = UNKNOWN_SCHEDULE,
-        ).withSnooze(until)
+    override fun setSnooze(id: Int, until: Long): Boolean {
+        val snooze = snoozing(until)
+        return change(id) { row ->
+            val alarm = row.alarm.copy(isEnabled = row.alarm.isEnabled || until > 0)
+            snooze(row.copy(alarm = alarm, scheduledFor = UNKNOWN_SCHEDULE))
+        }
     }
 
-    override fun setSkippedDay(id: Int, epochDay: Long): Boolean {
-        beforeWrite()
-        val row = rows[id]
-        if (isStorageFull || isUnreadable || row == null) return false
-        rows[id] = row.copy(alarm = row.alarm.copy(skippedDay = epochDay), scheduledFor = UNKNOWN_SCHEDULE)
-        return true
+    override fun setSkippedDay(id: Int, epochDay: Long): Boolean = attempt(onFailure = false) {
+        failIfFull()
+        rows.computeIfPresent(id) { _, row ->
+            row.copy(alarm = row.alarm.copy(skippedDay = epochDay), scheduledFor = UNKNOWN_SCHEDULE)
+        } != null
     }
 
     override fun saveAlarm(alarm: Alarm) = saveAlarms(listOf(alarm)).single()
 
     private fun save(alarm: Alarm): Int {
-        if (isStorageFull) return -1
         if (reusesIds) lastId = rows.keys.maxOrNull() ?: 0
-        val id = alarm.id.takeIf { it > 0 } ?: ++lastId
-        lastId = maxOf(lastId, id)
+        val id = alarm.id.takeIf { it > 0 } ?: (lastId + 1)
         write(alarm.copy(id = id))
+        lastId = maxOf(lastId, id)
         return id
     }
 
-    override fun saveAlarms(alarms: List<Alarm>): List<Int> {
-        beforeWrite()
-        return alarms.map(::save)
+    override fun saveAlarms(alarms: List<Alarm>): List<Int> = attempt(onFailure = alarms.map { -1 }) {
+        unsaved.forgetWritten { alarms.map(::save) }
     }
 
     override fun restoreAlarms(alarms: List<Alarm>) =
         saveAlarms(alarms.map { if (it.id in rows) it.copy(id = 0) else it })
 
     override fun updateAlarms(alarms: List<Alarm>): Boolean {
-        beforeWrite()
-        if (isStorageFull) {
-            alarms.filter { it.snoozedUntil == 0L }
-                .forEach { alarm -> change(alarm.id, isNested = true) { it.withSnooze(0) } }
-            return false
+        alarms.filter { it.snoozedUntil == 0L }.forEach { alarm -> unsaved.keep(alarm.id, snoozing(0)) }
+        return attempt(onFailure = false) {
+            unsaved.forgetWritten { alarms.filter { it.id in rows }.onEach(::write).map { it.id } }
+            true
         }
-        alarms.filter { it.id in rows }.forEach(::write)
-        return true
     }
 
-    override fun deleteAlarms(alarms: List<Alarm>): Boolean {
-        beforeWrite()
-        if (isStorageFull) return false
-        alarms.forEach {
-            rows.remove(it.id)
-            unsaved.remove(it.id)
+    override fun deleteAlarms(alarms: List<Alarm>): Boolean = attempt(onFailure = false) {
+        unsaved.forgetWritten {
+            alarms.map { it.id }.onEach {
+                failIfFull()
+                rows.remove(it)
+            }
         }
-        return true
+        true
     }
 
     override fun replaceSoundUri(deletedUri: String, defaultTitle: String, defaultUri: String) =
-        rows.values.filter { it.alarm.soundUri == deletedUri }.forEach {
-            rows[it.alarm.id] = it.copy(alarm = it.alarm.copy(soundTitle = defaultTitle, soundUri = defaultUri))
+        attempt(onFailure = Unit) {
+            rows.values.filter { it.alarm.soundUri == deletedUri }.forEach {
+                failIfFull()
+                rows[it.alarm.id] = it.copy(alarm = it.alarm.copy(soundTitle = defaultTitle, soundUri = defaultUri))
+            }
         }
 }

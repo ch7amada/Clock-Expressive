@@ -157,9 +157,8 @@ class AlarmControllerOrderingTest {
         val events = CopyOnWriteArrayList<String>()
         var onSchedule: (() -> Unit)? = null
 
-        override fun mayBeScheduled(alarm: Alarm) = alarm.id in scheduledAlarms
-
-        override fun hasDeliveredAllDue() = false
+        override fun getHeld(rings: List<ScheduledAlarm>) =
+            rings.map { it.alarm.id }.filter { it in scheduledAlarms }.toSet()
 
         override fun scheduleAlarmClocks(alarms: List<ScheduledAlarm>): Set<Int> {
             onSchedule?.invoke()

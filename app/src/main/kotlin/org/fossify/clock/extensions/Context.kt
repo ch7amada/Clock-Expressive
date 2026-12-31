@@ -28,6 +28,7 @@ import org.fossify.clock.helpers.OPEN_ALARMS_TAB_INTENT_ID
 import org.fossify.clock.helpers.OPEN_STOPWATCH_TAB_INTENT_ID
 import org.fossify.clock.helpers.OPEN_TAB
 import org.fossify.clock.helpers.RING_AT
+import org.fossify.clock.helpers.ScheduledAlarm
 import org.fossify.clock.helpers.TAB_ALARM
 import org.fossify.clock.helpers.TAB_STOPWATCH
 import org.fossify.clock.helpers.TAB_TIMER
@@ -197,7 +198,7 @@ internal fun Context.createRemainingTimeToast(triggerInMillis: Long): Toast {
  */
 private fun Context.scheduleExactly(
     triggerTimeMillis: Long,
-    intent: PendingIntent,
+    getInexactIntent: () -> PendingIntent,
     setExact: () -> Unit,
 ): Exception? {
     try {
@@ -208,7 +209,7 @@ private fun Context.scheduleExactly(
                 alarmManager,
                 AlarmManager.RTC_WAKEUP,
                 triggerTimeMillis,
-                intent,
+                getInexactIntent(),
             )
         }
         return null
@@ -223,14 +224,22 @@ fun Context.setupAlarmClockOnly(
     triggerTimeMillis: Long,
     openAlarmTabIntent: PendingIntent = getOpenAlarmTabIntent(),
 ): Exception? {
-    val intent = getAlarmIntent(
+    fun getIntent(kind: Int) = getAlarmIntent(
         alarmId = alarm.id,
+        flags = kind or PendingIntent.FLAG_UPDATE_CURRENT,
         isSnooze = triggerTimeMillis == alarm.snoozedUntil,
         ringAt = triggerTimeMillis,
     )!!
-    return scheduleExactly(triggerTimeMillis, intent) {
+
+    var isExact = false
+    val failure = scheduleExactly(triggerTimeMillis, { getIntent(INEXACT_ALARM) }) {
+        val intent = getIntent(EXACT_ALARM)
         AlarmManagerCompat.setAlarmClock(alarmManager, triggerTimeMillis, openAlarmTabIntent, intent)
+        isExact = true
     }
+    // The other one is still there if the permission has changed.
+    if (failure == null) cancelAlarmIntent(alarm.id, if (isExact) INEXACT_ALARM else EXACT_ALARM)
+    return failure
 }
 
 /** Shows a notification to allow dismissing the alarm 10 minutes before it actually triggers. */
@@ -244,7 +253,7 @@ fun Context.setupUpcomingAlarm(alarm: Alarm, triggerTimeMillis: Long) {
     }
 
     val intent = getUpcomingAlarmPendingIntent(alarm)
-    scheduleExactly(dismissalTriggerTime, intent) {
+    scheduleExactly(dismissalTriggerTime, { intent }) {
         AlarmManagerCompat.setExactAndAllowWhileIdle(
             alarmManager,
             AlarmManager.RTC_WAKEUP,
@@ -316,29 +325,55 @@ fun Context.getOpenStopwatchTabIntent(): PendingIntent {
     )
 }
 
+/**
+ * The intent of an alarm clock. It outlives its alarm for a while, both after AlarmManager has sent it and after
+ * Android 12 has dropped the alarm together with the permission.
+ */
+private const val EXACT_ALARM = 0
+
+/** The intent of an alarm without that permission. It ends when it is sent, so AlarmManager holds what has one. */
+private const val INEXACT_ALARM = PendingIntent.FLAG_ONE_SHOT
+
 private fun Context.getAlarmIntent(
     alarmId: Int,
+    flags: Int,
     isSnooze: Boolean = false,
     ringAt: Long = 0,
-    flag: Int = PendingIntent.FLAG_UPDATE_CURRENT,
 ): PendingIntent? {
     val intent = Intent(this, AlarmReceiver::class.java)
         .putExtra(ALARM_ID, alarmId)
         .putExtra(IS_SNOOZE, isSnooze)
         .putExtra(RING_AT, ringAt)
-    return PendingIntent.getBroadcast(this, alarmId, intent, flag or PendingIntent.FLAG_IMMUTABLE)
+    return PendingIntent.getBroadcast(this, alarmId, intent, flags or PendingIntent.FLAG_IMMUTABLE)
 }
 
 /** AlarmManager keeps the intent of what it holds. Without one there is nothing to cancel, for example after a boot. */
 fun Context.cancelAlarmClockOnly(alarm: Alarm) {
-    getAlarmIntent(alarm.id, flag = PendingIntent.FLAG_NO_CREATE)?.let {
+    cancelAlarmIntent(alarm.id, EXACT_ALARM)
+    cancelAlarmIntent(alarm.id, INEXACT_ALARM)
+}
+
+private fun Context.cancelAlarmIntent(alarmId: Int, kind: Int) {
+    getAlarmIntent(alarmId, kind or PendingIntent.FLAG_NO_CREATE)?.let {
         alarmManager.cancel(it)
         it.cancel()
     }
 }
 
-/** If not, AlarmManager holds nothing for the alarm. An intent can outlive its alarm for a while. */
-fun Context.hasAlarmIntent(alarmId: Int) = getAlarmIntent(alarmId, flag = PendingIntent.FLAG_NO_CREATE) != null
+/**
+ * The ids of those [rings] that AlarmManager holds, also if it is late.
+ *
+ * It only tells about the next alarm clock of all apps. As long as it holds one of ours, that is not later than ours.
+ */
+internal fun Context.getHeldAlarms(rings: List<ScheduledAlarm>): Set<Int> {
+    if (rings.isEmpty()) return emptySet()
+    val canBeExact = AlarmManagerCompat.canScheduleExactAlarms(alarmManager)
+    val nextAlarmClock = if (canBeExact) alarmManager.nextAlarmClock?.triggerTime else null
+    fun has(alarm: Alarm, kind: Int) = getAlarmIntent(alarm.id, kind or PendingIntent.FLAG_NO_CREATE) != null
+    return rings.filter { (alarm, ring) ->
+        nextAlarmClock != null && nextAlarmClock <= ring && has(alarm, EXACT_ALARM) || has(alarm, INEXACT_ALARM)
+    }.mapTo(HashSet()) { it.alarm.id }
+}
 
 fun Context.hideNotification(id: Int) {
     notificationManager.cancel(id)

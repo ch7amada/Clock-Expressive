@@ -6,13 +6,12 @@ import android.content.Intent
 import android.os.Handler
 import android.os.Looper
 import android.widget.Toast
-import org.fossify.clock.extensions.alarmManager
 import org.fossify.clock.extensions.cancelAlarmClockOnly
 import org.fossify.clock.extensions.cancelUpcomingAlarm
 import org.fossify.clock.extensions.createRemainingTimeToast
 import org.fossify.clock.extensions.dbHelper
+import org.fossify.clock.extensions.getHeldAlarms
 import org.fossify.clock.extensions.getOpenAlarmTabIntent
-import org.fossify.clock.extensions.hasAlarmIntent
 import org.fossify.clock.extensions.setupAlarmClockOnly
 import org.fossify.clock.extensions.setupUpcomingAlarm
 import org.fossify.clock.extensions.updateWidgets
@@ -81,11 +80,8 @@ internal interface AlarmSchedulerGateway {
     fun scheduleAlarmClocks(alarms: List<ScheduledAlarm>): Set<Int>
     fun cancelAlarmClock(alarm: Alarm)
 
-    /** False if AlarmManager holds nothing for [alarm] for sure, for example after a reboot. */
-    fun mayBeScheduled(alarm: Alarm): Boolean
-
-    /** Whether AlarmManager has told us about all alarms whose time has come, false if that is not known. */
-    fun hasDeliveredAllDue(): Boolean
+    /** @return the ids of those [rings] that AlarmManager has neither delivered nor dropped */
+    fun getHeld(rings: List<ScheduledAlarm>): Set<Int>
     fun scheduleUpcomingAlarm(alarm: Alarm, triggerTimeMillis: Long)
     fun cancelUpcomingAlarm()
     fun notifyObservers(updateWidgets: Boolean, refreshUi: Boolean)
@@ -283,6 +279,13 @@ class AlarmController internal constructor(
     /** Waits for the changes that were asked for before. */
     fun awaitChanges() = runOrderedSync {}
 
+    /** Has to come before the database is replaced, as the new rows do not know what AlarmManager holds. */
+    fun cancelAllAlarms() = runOrderedSync {
+        cancel(store.getAlarmsForReschedule())
+        applyUpcomingAlarm(earliest = null, forceSchedule = false)
+        isVerified = false
+    }
+
     /**
      * Returns the earliest upcoming enabled alarm, honoring skips and snoozes.
      */
@@ -321,20 +324,12 @@ class AlarmController internal constructor(
     ): RescheduleSummary {
         val now = env.nowMillis()
         val candidates = store.getAlarmsForReschedule()
-        val plan = planAlarmReschedule(
-            candidates = candidates,
-            nowMillis = now,
-            zone = env.zone(),
-            clockChanged = clockChanged,
-            isHandled = {
-                scheduler.isRinging(it.id) || (it.id in heardAlarms && abs(now - it.rangAt) <= MAX_RING_DELAY)
-            },
-            isDue = { isDue(it, now, clockChanged) },
-        )
+        val late = getLate(candidates, now)
+        val plan = plan(candidates, now, late, clockChanged)
         if (plan.changed.isNotEmpty()) store.updateAlarms(plan.changed)
 
         val current = if (plan.changed.isEmpty()) candidates else store.getAlarmsForReschedule()
-        applyRings(current, plan.toSchedule, now, force = true)
+        applyRings(current, plan.toSchedule, now, late, force = true)
         isVerified = candidates.isNotEmpty()
         applyUpcomingAlarm(earliest = plan.earliestUpcoming, forceSchedule = forceUpcoming)
 
@@ -350,6 +345,25 @@ class AlarmController internal constructor(
         )
     }
 
+    private fun plan(
+        candidates: List<DBHelper.RescheduleCandidate>,
+        now: Long,
+        late: Map<Int, Long>,
+        clockChanged: Boolean = false,
+    ) = planAlarmReschedule(
+        candidates = candidates,
+        nowMillis = now,
+        zone = env.zone(),
+        clockChanged = clockChanged,
+        isHandled = {
+            scheduler.isRinging(it.id) || (it.id in heardAlarms && abs(now - it.rangAt) <= MAX_RING_DELAY)
+        },
+        isDue = { isDue(it, now, late) },
+    )
+
+    private fun ReschedulePlan.getOverdue(now: Long): Map<Int, Long> =
+        toSchedule.filter { it.triggerTimeMillis <= now }.associate { it.alarm.id to it.triggerTimeMillis }
+
     private fun reportMissed(plan: ReschedulePlan) {
         plan.missed.take(MAX_MISSED_NOTIFICATIONS).asReversed().forEach { scheduler.postMissedNotification(it.alarm) }
     }
@@ -359,24 +373,33 @@ class AlarmController internal constructor(
      *
      * @param now when the operation began. An alarm whose time comes while it runs has to be scheduled as well.
      * @param overdue rings that have to come at once, by alarm
+     * @param isRush whether rings that AlarmManager has just sent may not have arrived yet, although they are late
      * @return when the alarms ring, by alarm
      */
-    private fun sync(now: Long, overdue: Map<Int, Long> = emptyMap()): Map<Int, Long> {
+    private fun sync(now: Long, overdue: Map<Int, Long> = emptyMap(), isRush: Boolean = false): Map<Int, Long> {
         val zone = env.zone()
-        val candidates = readVerified(now)
+        val verified = readVerified(now)
+        val late = getLate(verified, now, isRush)
+        // The process ended before it could note these rings, or AlarmManager has dropped them. It is too late for them
+        // now, so they count as missed, and the alarms go on with their next ring.
+        val lost = plan(verified.filter { it.isOpen(now) && !isDue(it, now, late) }, now, late)
+        if (lost.changed.isNotEmpty()) store.updateAlarms(lost.changed)
+        val candidates = if (lost.changed.isEmpty()) verified else store.getAlarmsForReschedule()
+        val atOnce = overdue + lost.getOverdue(now)
         val next = ArrayList<ScheduledAlarm>(candidates.size)
         val rings = ArrayList<ScheduledAlarm>(candidates.size)
         for (candidate in candidates) {
             val alarm = candidate.alarm
             val ring = if (alarm.isEnabled) getNextRing(alarm, now, zone) else null
             ring?.let { next.add(ScheduledAlarm(alarm, it)) }
-            val due = overdue[alarm.id] ?: abs(candidate.scheduledFor).takeIf { isDue(candidate, now) }
+            val due = atOnce[alarm.id] ?: abs(candidate.scheduledFor).takeIf { isDue(candidate, now, late) }
             (due ?: ring)?.let { rings.add(ScheduledAlarm(alarm, it)) }
         }
         rings.sortWith(nextFirst)
 
-        val hasMore = applyRings(candidates, rings, now)
+        val hasMore = applyRings(candidates, rings, now, late)
         applyUpcomingAlarm(earliest = selectEarliestScheduledAlarm(next), forceSchedule = false)
+        reportMissed(lost)
         if (hasMore) executor.execute { sync(env.nowMillis()) }
         return rings.associate { it.alarm.id to it.triggerTimeMillis }
     }
@@ -386,30 +409,51 @@ class AlarmController internal constructor(
         val candidates = store.getAlarmsForReschedule()
         if (isVerified || candidates.isEmpty()) return candidates // empty also if they could not be read
         isVerified = true
-        val lost = candidates.filter { it.scheduledFor > now && !scheduler.mayBeScheduled(it.alarm) }
+        val ahead = candidates.filter { it.scheduledFor > now }
+        val held = scheduler.getHeld(ahead.map { ScheduledAlarm(it.alarm, it.scheduledFor) })
+        val lost = ahead.map { it.alarm.id }.filter { it !in held }
         if (lost.isEmpty()) return candidates
-        store.setScheduled(lost.associate { it.alarm.id to UNKNOWN_SCHEDULE })
+        noteUnknown(lost)
         return store.getAlarmsForReschedule()
     }
 
     /**
-     * Whether a ring whose time has come was not delivered yet. However late it is, nothing may move it but its
-     * delivery or a change of the alarm itself.
+     * Alarms whose time has come, but which AlarmManager still has to deliver, and when it does that.
+     *
+     * @param isRush see [sync]
      */
-    private fun isDue(candidate: DBHelper.RescheduleCandidate, now: Long, clockChanged: Boolean = false): Boolean {
-        val ring = abs(candidate.scheduledFor)
-        return ring in 1..now && (
-            now - ring <= MAX_RING_DELAY ||
-                candidate.scheduledFor > 0 && scheduler.mayBeScheduled(candidate.alarm) &&
-                (clockChanged || !scheduler.hasDeliveredAllDue())
-            )
+    private fun getLate(
+        candidates: List<DBHelper.RescheduleCandidate>,
+        now: Long,
+        isRush: Boolean = false,
+    ): Map<Int, Long> {
+        val overdue = candidates.filter { it.scheduledFor in 1..now }.map { ScheduledAlarm(it.alarm, it.scheduledAt) }
+        val held = if (isRush) null else scheduler.getHeld(overdue)
+        return overdue.filter { held == null || it.alarm.id in held }.associate { it.alarm.id to it.triggerTimeMillis }
     }
+
+    /** Whether the time of a ring has come, but nobody has noted yet that it rang. */
+    private fun DBHelper.RescheduleCandidate.isOpen(now: Long) =
+        scheduledFor != UNKNOWN_SCHEDULE && abs(scheduledFor) in 1..now
+
+    /**
+     * Whether a ring that [isOpen] is still to come. However late it is, nothing may move one that AlarmManager holds
+     * but its delivery or a change of the alarm itself. Any other one has to ring at once, unless it is too late.
+     */
+    private fun isDue(
+        candidate: DBHelper.RescheduleCandidate,
+        now: Long,
+        late: Map<Int, Long> = getLate(listOf(candidate), now),
+    ): Boolean = candidate.isOpen(now) &&
+        (candidate.alarm.id in late || now - abs(candidate.scheduledFor) <= MAX_RING_DELAY)
 
     /**
      * Gives AlarmManager the first of the [rings], as many as it accepts, and takes everything else away. That comes
      * first, so that there are never too many.
      *
      * @param rings of all alarms, next one first
+     * @param late see [getLate]. These stay as they are, even if their rows were written again, unless the clock was
+     * set back and AlarmManager waits for the old end of a snooze again.
      * @param force whether to do it all, also what AlarmManager should know already
      * @return whether there is more to do
      */
@@ -417,6 +461,7 @@ class AlarmController internal constructor(
         candidates: List<DBHelper.RescheduleCandidate>,
         rings: List<ScheduledAlarm>,
         now: Long,
+        late: Map<Int, Long>,
         force: Boolean = false,
     ): Boolean {
         val held = candidates.associate { it.alarm.id to it.scheduledFor }
@@ -424,9 +469,12 @@ class AlarmController internal constructor(
         val wantedIds = wanted.mapTo(HashSet()) { it.alarm.id }
         cancel(candidates.filter { it.alarm.id !in wantedIds && (force || it.scheduledFor != NOT_SCHEDULED) })
 
-        val missing = if (force) wanted else wanted.filter { (alarm, ring) ->
-            held[alarm.id] != ring || (ring <= now && !scheduler.mayBeScheduled(alarm))
-        }
+        val (untouched, others) = wanted.partition { (late[it.alarm.id] ?: Long.MAX_VALUE) <= now }
+        note(
+            untouched.filter { held[it.alarm.id] != it.triggerTimeMillis }
+                .associate { it.alarm.id to it.triggerTimeMillis },
+        )
+        val missing = others.filter { (alarm, ring) -> force || ring <= now || held[alarm.id] != ring }
         // What is overdue must not wait, as it would be forgotten.
         val overdue = missing.count { it.triggerTimeMillis <= now }
         val step = if (force) missing else missing.take(maxOf(SCHEDULE_STEP, overdue))
@@ -635,11 +683,7 @@ class AlarmController internal constructor(
                 zone = zone,
             )
             if (plan.changed.isNotEmpty()) store.updateAlarms(plan.changed)
-            sync(
-                now = now,
-                overdue = plan.toSchedule.filter { it.triggerTimeMillis <= now }
-                    .associate { it.alarm.id to it.triggerTimeMillis },
-            )
+            sync(now, overdue = plan.getOverdue(now))
             reportMissed(plan)
             scheduler.notifyObservers(updateWidgets = true, refreshUi = true)
             scheduler.postToMain { onResult(ids) }
@@ -709,22 +753,23 @@ class AlarmController internal constructor(
             if (lastScheduledUpcoming?.alarmId == alarmId) {
                 lastScheduledUpcoming = null
             }
-            if (rings) noteRang(alarmId, ringAt, now) else noteUnknown(listOf(alarmId))
-            sync(now)
+            if (rings) noteRang(alarmId, ringAt, now, isSnooze) else noteUnknown(listOf(alarmId))
+            // If this one is that late, for example after the clock was set forward, others may be as well.
+            sync(now, isRush = ringAt != 0L && now - ringAt > MAX_RING_DELAY)
             scheduler.notifyObservers(updateWidgets = true, refreshUi = true)
         }
     }
 
     private fun Alarm.isSnoozing() = snoozedUntil > env.nowMillis() + MAX_EARLY_RING
 
-    private fun noteRang(alarmId: Int, ringAt: Long, now: Long) {
+    private fun noteRang(alarmId: Int, ringAt: Long, now: Long, isSnooze: Boolean = false) {
         heardAlarms += alarmId
-        val alarm = store.getAlarmForReschedule(alarmId)?.alarm ?: return
+        val alarm = store.getAlarmForReschedule(alarmId)?.alarm // null also if it cannot be read
         store.setRang(
             id = alarmId,
             // It is still ahead if the clock was corrected a little on the way here.
             at = if (ringAt - now in 0..MAX_RING_DELAY) ringAt else now,
-            endsSnooze = alarm.snoozedUntil != 0L && !alarm.isSnoozing(),
+            endsSnooze = if (alarm == null) isSnooze else alarm.snoozedUntil != 0L && !alarm.isSnoozing(),
         )
     }
 
@@ -917,14 +962,7 @@ private class AndroidAlarmSchedulerGateway(
         return failures.keys
     }
 
-    override fun mayBeScheduled(alarm: Alarm) = context.hasAlarmIntent(alarm.id)
-
-    override fun hasDeliveredAllDue(): Boolean {
-        // AlarmManager tells about the next alarm clock only. If that is ours and lies ahead, none of ours is late.
-        // Without the permission for exact alarms ours are no alarm clocks.
-        val next = context.alarmManager.nextAlarmClock ?: return false
-        return next.triggerTime > System.currentTimeMillis() && next.showIntent?.creatorPackage == context.packageName
-    }
+    override fun getHeld(rings: List<ScheduledAlarm>) = context.getHeldAlarms(rings)
 
     override fun cancelAlarmClock(alarm: Alarm) {
         context.cancelAlarmClockOnly(alarm)

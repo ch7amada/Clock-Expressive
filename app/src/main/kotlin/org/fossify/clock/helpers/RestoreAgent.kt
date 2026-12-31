@@ -49,7 +49,7 @@ class RestoreAgent : BackupAgent() {
         mtime: Long,
     ) {
         if (startRestoring()) {
-            alarmController.awaitChanges()
+            alarmController.cancelAllAlarms()
             TimerHelper.awaitChanges()
             dbHelper.close()
             AppDatabase.closeInstance()
@@ -59,7 +59,7 @@ class RestoreAgent : BackupAgent() {
 
     override fun onRestoreFinished() {
         config.forgetStopwatchBoot()
-        dbHelper.forgetBoot()
+        runCatching { dbHelper.forgetBoot() } // the timers still count if this database is broken
         timerHelper.forgetBoot()
         endPostponing()
         reschedule(clockChanged = false)
