@@ -109,9 +109,7 @@ internal fun TimerScreen(
     val heroIndex = if (items.count { it.active } != 1) -1 else items.indexOfFirst { it.active }
     val density = LocalDensity.current
     val addButtonCoversHero by remember(heroIndex, density) {
-        derivedStateOf {
-            heroIndex >= 0 && listState.layoutInfo.addButtonCovers(heroIndex, HeroControlsMaxWidth, density)
-        }
+        derivedStateOf { listState.addButtonCovers(heroIndex, HeroControlsMaxWidth, density) }
     }
 
     ListScreen(
