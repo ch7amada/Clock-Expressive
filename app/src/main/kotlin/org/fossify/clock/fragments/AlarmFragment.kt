@@ -173,7 +173,7 @@ class AlarmFragment : Fragment() {
             } ?: return@launch
             this@AlarmFragment.alarms = sortedAlarms
             rows = builtRows
-            clearSelection()
+            if (selectedIds.isNotEmpty()) updateSelection(selectedIds.intersect(sortedAlarms.map { it.id }.toSet()))
         }
     }
 
