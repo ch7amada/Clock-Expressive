@@ -252,7 +252,8 @@ class IntentHandlerActivity : SimpleActivity() {
             val zone = ZoneId.systemDefault()
             val rings = active.filter { it.isEnabled }.associate { it.id to getNextRing(it, now, zone) }
             val next = rings.values.filterNotNull().minOrNull()
-            findAlarmsToDismiss(active, extras, ringing.active, rings.filterValues { it != null && it == next }.keys)
+            val nextIds = rings.filterValues { it != null && it == next }.keys
+            findAlarmsToDismiss(active, extras, ringing.alarms.firstOrNull(), nextIds)
         }
 
         fun dismiss(alarm: Alarm) {
@@ -286,7 +287,7 @@ class IntentHandlerActivity : SimpleActivity() {
     }
 
     private fun snoozeAlarm(request: Intent, extras: RequestExtras) {
-        AlarmService.ringing.value.active?.let { alarm ->
+        AlarmService.ringing.value.alarms.firstOrNull()?.let { alarm ->
             alarmController.snoozeAlarm(alarm.id, extras.snoozeMinutes ?: config.snoozeMinutes)
         }
         done(request)

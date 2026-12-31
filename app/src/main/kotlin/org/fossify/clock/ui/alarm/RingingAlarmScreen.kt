@@ -1,5 +1,6 @@
 package org.fossify.clock.ui.alarm
 
+import androidx.annotation.DrawableRes
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animate
@@ -102,13 +103,14 @@ private const val BREATH_DURATION_MILLIS = 1_600
 private const val DISMISS_SLIDE_THRESHOLD = 0.80f
 private val ActivationKeys = setOf(Key.Enter, Key.NumPadEnter, Key.Spacebar, Key.DirectionCenter)
 
+/** @param onSnooze null for a finished timer */
 @Composable
 fun RingingAlarmScreen(
-    alarmId: Int,
+    key: Any,
     label: String,
     time: String,
     actionsEnabled: Boolean,
-    onSnooze: () -> Unit,
+    onSnooze: (() -> Unit)?,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -136,13 +138,14 @@ fun RingingAlarmScreen(
                         time = time,
                         label = label,
                         breathing = actionsEnabled,
+                        isTimer = onSnooze == null,
                         modifier = Modifier
                             .weight(1.1f)
                             .verticalScroll(rememberScrollState())
                             .padding(vertical = 20.dp),
                     )
                     RingingAlarmActions(
-                        alarmId = alarmId,
+                        key = key,
                         enabled = actionsEnabled,
                         onSnooze = onSnooze,
                         onDismiss = onDismiss,
@@ -163,6 +166,7 @@ fun RingingAlarmScreen(
                             time = time,
                             label = label,
                             breathing = actionsEnabled,
+                            isTimer = onSnooze == null,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .verticalScroll(rememberScrollState())
@@ -170,7 +174,7 @@ fun RingingAlarmScreen(
                         )
                     }
                     RingingAlarmActions(
-                        alarmId = alarmId,
+                        key = key,
                         enabled = actionsEnabled,
                         onSnooze = onSnooze,
                         onDismiss = onDismiss,
@@ -198,6 +202,7 @@ private fun RingingAlarmHero(
     time: String,
     label: String,
     breathing: Boolean,
+    isTimer: Boolean,
     modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -232,7 +237,9 @@ private fun RingingAlarmHero(
             contentAlignment = Alignment.Center,
         ) {
             Icon(
-                painter = painterResource(R.drawable.ic_alarm_filled_vector),
+                painter = painterResource(
+                    if (isTimer) R.drawable.ic_hourglass_filled_vector else R.drawable.ic_alarm_filled_vector,
+                ),
                 contentDescription = null,
                 modifier = Modifier.size(32.dp),
                 tint = colors.onTertiaryContainer,
@@ -261,9 +268,9 @@ private fun RingingAlarmHero(
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun RingingAlarmActions(
-    alarmId: Int,
+    key: Any,
     enabled: Boolean,
-    onSnooze: () -> Unit,
+    onSnooze: (() -> Unit)?,
     onDismiss: () -> Unit,
     compact: Boolean,
     modifier: Modifier = Modifier,
@@ -274,45 +281,48 @@ private fun RingingAlarmActions(
         modifier = modifier,
         verticalArrangement = Arrangement.spacedBy(20.dp),
     ) {
-        Button(
-            onClick = {
-                haptics.confirm()
-                onSnooze()
-            },
-            enabled = enabled,
-            shapes = ButtonDefaults.shapes(
-                shape = CircleShape,
-                pressedShape = MaterialTheme.shapes.large,
-            ),
-            colors = ButtonDefaults.buttonColors(
-                containerColor = colors.primary,
-                contentColor = colors.onPrimary,
-            ),
-            contentPadding = PaddingValues(horizontal = 24.dp, vertical = 18.dp),
-            modifier = Modifier
-                .fillMaxWidth()
-                .defaultMinSize(minHeight = if (compact) 68.dp else 80.dp),
-        ) {
-            Icon(
-                painter = painterResource(CommonsR.drawable.ic_snooze_vector),
-                contentDescription = null,
+        if (onSnooze != null) {
+            Button(
+                onClick = {
+                    haptics.confirm()
+                    onSnooze()
+                },
+                enabled = enabled,
+                shapes = ButtonDefaults.shapes(
+                    shape = CircleShape,
+                    pressedShape = MaterialTheme.shapes.large,
+                ),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = colors.primary,
+                    contentColor = colors.onPrimary,
+                ),
+                contentPadding = PaddingValues(horizontal = 24.dp, vertical = 18.dp),
                 modifier = Modifier
-                    .padding(end = 12.dp)
-                    .size(26.dp),
-            )
-            Text(
-                text = stringResource(CommonsR.string.snooze),
-                style = MaterialTheme.typography.titleLarge,
-                textAlign = TextAlign.Center,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
+                    .fillMaxWidth()
+                    .defaultMinSize(minHeight = if (compact) 68.dp else 80.dp),
+            ) {
+                Icon(
+                    painter = painterResource(CommonsR.drawable.ic_snooze_vector),
+                    contentDescription = null,
+                    modifier = Modifier
+                        .padding(end = 12.dp)
+                        .size(26.dp),
+                )
+                Text(
+                    text = stringResource(CommonsR.string.snooze),
+                    style = MaterialTheme.typography.titleLarge,
+                    textAlign = TextAlign.Center,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
 
         SlideToDismissBar(
-            alarmId = alarmId,
+            key = key,
             enabled = enabled,
             compact = compact,
+            icon = if (onSnooze == null) CommonsR.drawable.ic_cross_vector else R.drawable.ic_alarm_off_vector,
             onDismiss = onDismiss,
             modifier = Modifier.fillMaxWidth(),
         )
@@ -325,9 +335,10 @@ private fun RingingAlarmActions(
  */
 @Composable
 private fun SlideToDismissBar(
-    alarmId: Int,
+    key: Any,
     enabled: Boolean,
     compact: Boolean,
+    @DrawableRes icon: Int,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -372,8 +383,8 @@ private fun SlideToDismissBar(
             val threshold = travel * DISMISS_SLIDE_THRESHOLD
             val fillColor = colors.tertiaryContainer
             val springSpec = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
-            var offset by remember(alarmId) { mutableFloatStateOf(0f) }
-            val sliding by remember(alarmId) { derivedStateOf { offset > 0f } }
+            var offset by remember(key) { mutableFloatStateOf(0f) }
+            val sliding by remember(key) { derivedStateOf { offset > 0f } }
             val dragState = rememberDraggableState { delta ->
                 val previous = offset
                 offset = (previous + delta).coerceIn(0f, travel)
@@ -442,7 +453,7 @@ private fun SlideToDismissBar(
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
-                            painter = painterResource(R.drawable.ic_alarm_off_vector),
+                            painter = painterResource(icon),
                             contentDescription = null,
                             modifier = Modifier.size(26.dp),
                         )

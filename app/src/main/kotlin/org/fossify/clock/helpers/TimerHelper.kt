@@ -9,7 +9,7 @@ import org.fossify.clock.models.Timer
 import org.fossify.clock.models.TimerClock
 import org.fossify.clock.models.TimerEvent
 import org.fossify.clock.models.TimerState
-import org.fossify.clock.services.mutableRinging
+import org.fossify.clock.services.AlarmService
 import org.fossify.clock.services.updateRunningTimers
 import org.fossify.commons.extensions.showErrorToast
 import org.fossify.commons.helpers.isOnMainThread
@@ -74,8 +74,10 @@ class TimerHelper(val context: Context) {
 
     fun deleteTimer(id: Int) = inBackground {
         write(Unit) {
+            if (timerDao.getTimer(id)?.state is TimerState.Finished) {
+                stopRinging(id)
+            }
             timerDao.deleteTimer(id)
-            remindedIds -= id
             finishDueTimers()
         }
         EventBus.getDefault().post(TimerEvent.Refresh)
@@ -87,18 +89,6 @@ class TimerHelper(val context: Context) {
         if (changed) {
             EventBus.getDefault().post(TimerEvent.Refresh)
             updateRunningTimers(context)
-        }
-    }
-
-    /** Makes finished timers quiet when an alarm starts to ring, and lets them be heard after it. */
-    fun updateFinishedAlerts() = inBackground {
-        synchronized(lock) {
-            val ids = remindedIds + notificationHelper.getShownTimerIds()
-            if (ids.isNotEmpty()) {
-                timerDao.getTimers()
-                    .filter { it.id in ids && it.state is TimerState.Finished }
-                    .forEach { showFinishedNotification(it, it.id!!) }
-            }
         }
     }
 
@@ -114,8 +104,7 @@ class TimerHelper(val context: Context) {
                     else -> return@write false
                 }
                 if (timer.state is TimerState.Finished) {
-                    remindedIds -= id
-                    context.hideNotification(id)
+                    stopRinging(id)
                 }
                 finishDueTimers()
                 true
@@ -130,17 +119,22 @@ class TimerHelper(val context: Context) {
         val clock = context.readTimerClock()
         var changed = false
         var nextEnd: Long? = null
-        val timers = timerDao.getTimers()
+        var timers = timerDao.getTimers()
+        if (timers.any { (it.state as? TimerState.Running)?.remaining(clock) == 0L }) {
+            timers = orElse(timers) { notificationHelper.replaceOldChannels(timers, timerDao::insertOrUpdateTimer) }
+        }
+        timers.filter { it.id in refusedIds }.forEach(::retryToRing)
         timers.forEach { timer ->
             val id = timer.id ?: return@forEach
             val state = timer.state as? TimerState.Running ?: return@forEach
             val running = state.anchored(clock)
             if (running.remaining(clock) == 0L) {
-                if (!changed) {
-                    notificationHelper.deleteUnusedChannels(timers)
-                }
                 // Ring before storing the result, so that a timer is rather repeated than lost if the process dies.
-                showFinishedNotification(timer, id)
+                if (!AlarmService.startTimer(context, timer)) {
+                    notificationHelper.showFallback(timer)
+                    refusedIds += id
+                    retryAt = SystemClock.elapsedRealtime() + RETRY_DELAY
+                }
                 orElse(Unit) { timerDao.updateState(id, TimerState.Finished) }
                 changed = true
             } else {
@@ -151,7 +145,10 @@ class TimerHelper(val context: Context) {
                 }
             }
         }
-        // The next one may have become due while a notification was built.
+        if (refusedIds.isNotEmpty() && retryAt > clock.elapsed) {
+            nextEnd = minOf(nextEnd ?: Long.MAX_VALUE, retryAt)
+        }
+        // The next one may have become due while the service was started.
         if (nextEnd?.let { it <= SystemClock.elapsedRealtime() } == true) return finishDueTimers()
         TimerWakeUp.schedule(context, nextEnd)
         return changed
@@ -167,20 +164,32 @@ class TimerHelper(val context: Context) {
         fallback
     }
 
-    private fun showFinishedNotification(timer: Timer, id: Int) {
-        try {
-            notificationHelper.showFinishedTimer(timer, id, quiet = mutableRinging.value.active != null)
-            remindedIds += id
-        } catch (e: Exception) {
-            context.showErrorToast(e)
+    /** The service takes over from the notification as soon as it is allowed, which it is after an exact alarm. */
+    private fun retryToRing(timer: Timer) {
+        val id = timer.id!!
+        if (timer.state !is TimerState.Finished) {
+            refusedIds -= id
+        } else if (AlarmService.startTimer(context, timer)) {
+            refusedIds -= id
+            context.hideNotification(id)
         }
+    }
+
+    /** Does not ask whether it rings, as the command to ring may still be on its way. */
+    private fun stopRinging(id: Int) {
+        AlarmService.stopTimer(context, id)
+        context.hideNotification(id)
     }
 
     companion object {
         private val lock = Any()
 
-        /** Finished timers this process still reminds of. */
-        private val remindedIds = mutableSetOf<Int>()
+        /** As close as an exact alarm can be. */
+        private const val RETRY_DELAY = 5_000L
+
+        /** Finished timers that Android did not let the service ring for. */
+        private val refusedIds = mutableSetOf<Int>()
+        private var retryAt = 0L
 
         // One thread keeps the actions of the user in order.
         private val executor = Executors.newSingleThreadExecutor()

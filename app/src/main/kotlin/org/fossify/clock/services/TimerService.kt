@@ -114,7 +114,7 @@ class TimerService : Service() {
     }
 }
 
-private fun isAppOnScreen() = ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+internal fun isAppOnScreen() = ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
 
 private fun Context.buildRunningTimersNotification(runningTimers: List<Timer>): Notification {
     val now = SystemClock.elapsedRealtime()
@@ -170,7 +170,7 @@ fun startTimerService(context: Context) {
     }
 }
 
-private fun Context.isBackgroundRestricted() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P &&
+internal fun Context.isBackgroundRestricted() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P &&
     getSystemService(ActivityManager::class.java).isBackgroundRestricted
 
 private fun showRunningTimersWithoutService(context: Context) = context.timerHelper.getTimers { timers ->

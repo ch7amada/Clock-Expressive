@@ -8,17 +8,18 @@ import androidx.room.PrimaryKey
 @Keep
 @kotlinx.serialization.Serializable
 data class Timer(
-    @PrimaryKey(autoGenerate = true) var id: Int?,
+    @PrimaryKey(autoGenerate = true) override var id: Int?,
     var seconds: Int,
     val state: TimerState,
-    var vibrate: Boolean,
-    var soundUri: String,
+    override var vibrate: Boolean,
+    override var soundUri: String,
     var soundTitle: String,
-    var label: String,
+    override var label: String,
     var createdAt: Long,
+    /** Only set by versions up to 1.6, see [org.fossify.clock.helpers.TimerNotificationHelper]. */
     var channelId: String? = null,
     var oneShot: Boolean = false,
-)
+) : Reminder
 
 @Keep
 data class ObfuscatedTimer(

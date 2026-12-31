@@ -139,7 +139,7 @@ class MainActivity : SimpleActivity() {
 
         alarmController.rescheduleEnabledAlarmsAsync(notifyUiIfUnchanged = false) { summary ->
             // The question would cover the ringing screen. It can wait for the next start.
-            if (AlarmService.ringing.value.active != null) return@rescheduleEnabledAlarmsAsync
+            if (AlarmService.ringing.value.alarms.isNotEmpty()) return@rescheduleEnabledAlarmsAsync
             if (!isFinishing && !isDestroyed && summary.hasEnabledAlarms) {
                 handleFullScreenNotificationsPermission { granted ->
                     if (!granted) {

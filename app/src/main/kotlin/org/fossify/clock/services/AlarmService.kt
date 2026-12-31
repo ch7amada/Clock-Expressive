@@ -2,6 +2,8 @@ package org.fossify.clock.services
 
 import android.app.Notification
 import android.app.Service
+import android.content.ComponentName
+import android.content.Context
 import android.content.Intent
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
@@ -18,8 +20,11 @@ import android.os.SystemClock
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.provider.Settings
+import android.util.Log
 import androidx.core.net.toUri
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 import org.fossify.clock.BuildConfig
 import org.fossify.clock.activities.openRingingAlarm
 import org.fossify.clock.extensions.alarmController
@@ -29,14 +34,19 @@ import org.fossify.clock.extensions.timerHelper
 import org.fossify.clock.helpers.ALARM_ID
 import org.fossify.clock.helpers.ALARM_NOTIFICATION_ID
 import org.fossify.clock.helpers.AlarmNotificationHelper
+import org.fossify.clock.helpers.INVALID_TIMER_ID
+import org.fossify.clock.helpers.TIMER_ID
+import org.fossify.clock.helpers.TimerNotificationHelper
 import org.fossify.clock.models.Alarm
+import org.fossify.clock.models.Reminder
+import org.fossify.clock.models.Timer
 import org.fossify.commons.extensions.notificationManager
 import org.fossify.commons.helpers.SILENT
 import kotlin.time.Duration.Companion.seconds
 
 /**
- * Sounds and vibrates for the first of the [ringing] alarms and shows its notification, which can dismiss or
- * snooze it and opens the ringing screen.
+ * Sounds and vibrates for the first of the [ringing] alarms and finished timers and shows its notification, which can
+ * dismiss or snooze it and opens the ringing screen.
  */
 class AlarmService : Service() {
 
@@ -57,6 +67,9 @@ class AlarmService : Service() {
         const val ACTION_STOP_ALARM = "${BuildConfig.APPLICATION_ID}.STOP_ALARM"
         const val ACTION_SILENCE_ALARM = "${BuildConfig.APPLICATION_ID}.SILENCE_ALARM"
         const val ACTION_RESUME_ALARM = "${BuildConfig.APPLICATION_ID}.RESUME_ALARM"
+        private const val ACTION_START_TIMER = "${BuildConfig.APPLICATION_ID}.START_TIMER"
+        private const val ACTION_STOP_TIMER = "${BuildConfig.APPLICATION_ID}.STOP_TIMER"
+        private const val TIMER = "timer"
 
         /** Lets sound and vibration through where the system mutes everything but alarms. */
         private val ALARM_AUDIO = AudioAttributes.Builder()
@@ -74,6 +87,36 @@ class AlarmService : Service() {
             .build()
 
         internal val ringing = mutableRinging.asStateFlow()
+
+        /**
+         * The timer is part of the command, which the system repeats if the process dies.
+         *
+         * @return false if Android refuses the service, as it may do in the background
+         */
+        internal fun startTimer(context: Context, timer: Timer): Boolean {
+            val intent = Intent(context, AlarmService::class.java)
+                .setAction(ACTION_START_TIMER)
+                .putExtra(TIMER, Json.encodeToString(timer))
+            return tryToStart(context, intent) {
+                // While it rings for another one, it is there already and needs no permission.
+                if (ringing.value.active != null) startService(it) else startForegroundService(it)
+            }
+        }
+
+        internal fun stopTimer(context: Context, timerId: Int) {
+            val intent = Intent(context, AlarmService::class.java)
+                .setAction(ACTION_STOP_TIMER)
+                .putExtra(TIMER_ID, timerId)
+            tryToStart(context, intent) { startService(it) }
+        }
+
+        private fun tryToStart(context: Context, intent: Intent, start: Context.(Intent) -> ComponentName?) = try {
+            // It is another or none if the user restricted the app in the background.
+            context.start(intent)?.packageName == context.packageName
+        } catch (e: IllegalStateException) {
+            Log.w("AlarmService", "Start refused", e)
+            false
+        }
     }
 
     private var lastStartId = 0
@@ -88,9 +131,10 @@ class AlarmService : Service() {
 
     private lateinit var audioManager: AudioManager
     private lateinit var notificationHelper: AlarmNotificationHelper
+    private lateinit var timerNotificationHelper: TimerNotificationHelper
     private lateinit var wakeLock: PowerManager.WakeLock
 
-    /** For everything that has to happen later while the current alarm is heard or silenced. */
+    /** For everything that has to happen later while something is heard or silenced. */
     private val handler = Handler(Looper.getMainLooper())
     private val timeout = Runnable(::onTimeout)
     private val raiseVolume = Runnable(::updateVolume)
@@ -103,6 +147,7 @@ class AlarmService : Service() {
         super.onCreate()
         audioManager = getSystemService(AUDIO_SERVICE) as AudioManager
         notificationHelper = AlarmNotificationHelper(this)
+        timerNotificationHelper = TimerNotificationHelper(this)
         wakeLock = (getSystemService(POWER_SERVICE) as PowerManager)
             .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "$packageName:alarm")
             .apply { setReferenceCounted(false) }
@@ -117,27 +162,28 @@ class AlarmService : Service() {
         val alarmId = intent?.getIntExtra(ALARM_ID, -1) ?: -1
         val state = ringing.value
         when (intent?.action) {
-            ACTION_START_ALARM -> startAlarm(alarmId)
+            ACTION_START_ALARM -> start(applicationContext.dbHelper.getAlarmWithId(alarmId)?.let(state::start))
+            ACTION_START_TIMER -> start(state.start(Json.decodeFromString<Timer>(intent.getStringExtra(TIMER)!!)))
+            ACTION_STOP_TIMER -> update(state.stopTimer(intent.getIntExtra(TIMER_ID, INVALID_TIMER_ID)))
             ACTION_STOP_ALARM -> update(state.stop(alarmId))
             ACTION_SILENCE_ALARM -> update(state.silence(alarmId, replayed = flags != 0))
             ACTION_RESUME_ALARM -> update(state.resume(alarmId))
             else -> update(state)
         }
 
-        // If the process dies while an alarm rings, the system replays the commands and it rings again.
+        // If the process dies while something rings, the system replays the commands and it rings again.
         return if (ringing.value.active != null) START_REDELIVER_INTENT else START_NOT_STICKY
     }
 
-    private fun startAlarm(alarmId: Int) {
+    /** @param started null if the alarm no longer exists */
+    private fun start(started: RingingState?) {
         val state = ringing.value
-        val alarm = applicationContext.dbHelper.getAlarmWithId(alarmId)
-        val new = if (alarm == null) state else state.start(alarm)
-        if (!isForeground && new.active?.id == state.active?.id) {
+        val new = started ?: state
+        if (!isForeground && new.active?.key == state.active?.key) {
             // Android crashes the app if startForegroundService() is not followed by startForeground(), even when
             // there is nothing new to show because the alarm was deleted just before it was due.
             showNotification(
-                state.active?.let(notificationHelper::buildActiveAlarmNotification)
-                    ?: notificationHelper.buildPlaceholderNotification(),
+                state.active?.let(::buildNotification) ?: notificationHelper.buildPlaceholderNotification(),
             )
         }
         update(new)
@@ -148,14 +194,16 @@ class AlarmService : Service() {
         val old = ringing.value
         mutableRinging.value = new
 
+        (old.waitingTimers - new.waitingTimers).forEach { notificationManager.cancel(it.id!!) }
+        (new.waitingTimers - old.waitingTimers).forEach {
+            notificationManager.notify(it.id!!, timerNotificationHelper.buildFinishedTimer(it, isRinging = false))
+        }
+
         val active = new.active
         if (active == null) {
             stopAlarmEffects()
             audioManager.abandonAudioFocusRequest(PAUSE_OTHER_SOUND)
             wakeLock.release()
-            if (old.active != null) {
-                timerHelper.updateFinishedAlerts()
-            }
             // If another START is on its way, the service has to stay in the foreground for it. After a restart
             // Android may not let it come back.
             if (stopSelfResult(lastStartId)) {
@@ -164,21 +212,18 @@ class AlarmService : Service() {
             return
         }
 
-        if (active.id != old.active?.id) {
-            // The next alarm needs an id of its own to alert, an update of the current notification stays silent.
+        if (active.key != old.active?.key) {
+            // The next one needs an id of its own to alert, an update of the current notification stays silent.
             val previousId = notificationId
             notificationId = if (previousId == ALARM_NOTIFICATION_ID) previousId + 1 else ALARM_NOTIFICATION_ID
-            showNotification(notificationHelper.buildActiveAlarmNotification(active))
+            showNotification(buildNotification(active))
             notificationManager.cancel(previousId)
-            if (!notificationHelper.canShowActiveAlarm()) {
+            if (active is Alarm && !notificationHelper.canShowActiveAlarm()) {
                 // The system only allows this while the app is open. Otherwise the alarm waits for that.
                 openRingingAlarm()
             }
         }
-        if (old.active == null) {
-            timerHelper.updateFinishedAlerts()
-        }
-        if (new.audible?.id != old.audible?.id) {
+        if (new.audible?.key != old.audible?.key) {
             stopAlarmEffects()
             inCall = audioManager.mode in CALL_MODES
             startTimeout()
@@ -190,7 +235,9 @@ class AlarmService : Service() {
     }
 
     private fun startTimeout() {
-        val duration = ringing.value.timeout(ringingLimit = config.alarmMaxReminderSecs.seconds, inCall = inCall)
+        val state = ringing.value
+        val limit = if (state.active is Timer) config.timerMaxReminderSecs else config.alarmMaxReminderSecs
+        val duration = state.timeout(ringingLimit = limit.seconds, inCall = inCall)
         // Handlers stand still while the CPU sleeps, and silence would not keep it awake.
         wakeLock.acquire((duration + WAKE_LOCK_MARGIN).inWholeMilliseconds)
         handler.removeCallbacks(timeout)
@@ -199,15 +246,26 @@ class AlarmService : Service() {
 
     private fun onTimeout() {
         val state = ringing.value
-        val alarm = state.active ?: return
-        if (state.audible == null) {
-            update(state.resume(alarm.id))
-        } else {
-            notificationHelper.postMissedAlarmNotification(alarm)
-            alarmController.stopAlarm(alarm.id)
-            // Ends the sound even if the STOP sent above could not be delivered.
-            update(ringing.value.stop(alarm.id))
+        // Both ways of dismissing also send a STOP, but the sound has to end even if it could not be delivered.
+        when (val active = state.active) {
+            is Alarm -> if (state.audible == null) {
+                update(state.resume(active.id))
+            } else {
+                notificationHelper.postMissedAlarmNotification(active)
+                alarmController.stopAlarm(active.id)
+                update(ringing.value.stop(active.id))
+            }
+            is Timer -> {
+                timerHelper.dismissTimer(active.id!!)
+                update(state.stopTimer(active.id!!))
+            }
+            null -> Unit
         }
+    }
+
+    private fun buildNotification(reminder: Reminder) = when (reminder) {
+        is Alarm -> notificationHelper.buildActiveAlarmNotification(reminder)
+        is Timer -> timerNotificationHelper.buildFinishedTimer(reminder, isRinging = true)
     }
 
     private fun showNotification(notification: Notification) {
@@ -226,17 +284,20 @@ class AlarmService : Service() {
         notificationManager.cancel(notificationId)
     }
 
-    /** Kept until the alarm ends, so that music does not start again while a snooze time is chosen. */
-    private fun pauseOtherSound(alarm: Alarm) {
-        if (alarm.soundUri == SILENT) {
+    /** Kept until everything ends, so that music does not start again while a snooze time is chosen. */
+    private fun pauseOtherSound(reminder: Reminder) {
+        if (reminder.soundUri == SILENT) {
             audioManager.abandonAudioFocusRequest(PAUSE_OTHER_SOUND)
         } else if (!inCall) {
             // Apps for calls over the internet may hang up when they lose the focus.
-            audioManager.requestAudioFocus(PAUSE_OTHER_SOUND)
+            val result = audioManager.requestAudioFocus(PAUSE_OTHER_SOUND)
+            if (result == AudioManager.AUDIOFOCUS_REQUEST_FAILED && audioManager.isMusicActive) {
+                showNotification(notificationHelper.withSilentSound(buildNotification(reminder)))
+            }
         }
     }
 
-    /** During a call the alarm is quiet. Its limit starts again afterwards, so that no call can use it up. */
+    /** During a call the sound is quiet. Its limit starts again afterwards, so that no call can use it up. */
     private fun updateCall() {
         val state = ringing.value
         val wasInCall = inCall
@@ -255,15 +316,15 @@ class AlarmService : Service() {
         handler.postDelayed(checkCall, CALL_CHECK_DELAY)
     }
 
-    private fun startAlarmEffects(alarm: Alarm) {
-        if (alarm.soundUri != SILENT) {
+    private fun startAlarmEffects(reminder: Reminder) {
+        if (reminder.soundUri != SILENT) {
             startVolume()
             if (callListener == null) {
                 watchCall()
             }
             playFirstWorking(
                 listOf(
-                    { alarm.soundUri.toUri() },
+                    { reminder.soundUri.toUri() },
                     { Settings.System.DEFAULT_ALARM_ALERT_URI },
                     { Settings.System.DEFAULT_RINGTONE_URI },
                     { RingtoneManager.getValidRingtoneUri(this) },
@@ -272,7 +333,7 @@ class AlarmService : Service() {
         }
 
         // With the alarm volume at 0 a sound was wanted but is not heard.
-        if (alarm.vibrate || alarm.soundUri != SILENT && audioManager.getStreamVolume(STREAM_ALARM) == 0) {
+        if (reminder.vibrate || reminder.soundUri != SILENT && audioManager.getStreamVolume(STREAM_ALARM) == 0) {
             vibrate()
         }
     }
@@ -290,7 +351,7 @@ class AlarmService : Service() {
         )
     }
 
-    /** A sound may be deleted, unreadable or broken. The alarm then rings with the next one, also if it fails later. */
+    /** A sound may be deleted, unreadable or broken. The next one is played then, also if it fails later. */
     private fun playFirstWorking(sounds: Iterator<() -> Uri?>) {
         mediaPlayer?.release()
         mediaPlayer = null
@@ -329,7 +390,8 @@ class AlarmService : Service() {
         handler.removeCallbacks(raiseVolume)
         gain = when {
             inCall -> IN_CALL_GAIN
-            config.increaseVolumeGradually -> gradualGain(
+            // The setting belongs to alarms.
+            config.increaseVolumeGradually && ringing.value.active is Alarm -> gradualGain(
                 volume = volumeToReach,
                 maxVolume = audioManager.getStreamMaxVolume(STREAM_ALARM),
                 elapsedMillis = SystemClock.elapsedRealtime() - risingSince,

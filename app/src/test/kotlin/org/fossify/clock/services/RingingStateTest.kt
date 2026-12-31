@@ -1,7 +1,10 @@
 package org.fossify.clock.services
 
 import org.fossify.clock.models.Alarm
+import org.fossify.clock.models.Timer
+import org.fossify.clock.models.TimerState
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 import kotlin.time.Duration.Companion.hours
@@ -133,6 +136,50 @@ class RingingStateTest {
         assertEquals(2.hours, ringing.timeout(2.hours, inCall = true))
         assertEquals(RingingState.MAX_SILENCE, ringing.silence(first.id).timeout(10.seconds, inCall = true))
     }
+
+    @Test
+    fun `timers finished together ring one after the other`() {
+        val state = RingingState().start(timer(1)).start(timer(2)).start(timer(3))
+        assertEquals(timer(1), state.audible)
+        assertEquals(listOf(timer(2), timer(3)), state.waitingTimers)
+
+        val afterFirst = state.stopTimer(1)
+        assertEquals(timer(2), afterFirst.audible)
+        assertEquals(listOf(timer(3)), afterFirst.waitingTimers)
+        assertEquals(RingingState(), afterFirst.stopTimer(3).stopTimer(2))
+    }
+
+    @Test
+    fun `an alarm goes before timers and none of them is lost`() {
+        val state = RingingState().start(timer(1)).start(timer(2)).start(first).start(timer(3)).start(second)
+        assertEquals(first, state.audible)
+        assertEquals(listOf(timer(1), timer(2), timer(3)), state.waitingTimers)
+
+        val afterAlarms = state.stop(first.id).stop(second.id)
+        assertEquals(timer(1), afterAlarms.audible)
+        assertEquals(listOf(timer(2), timer(3)), afterAlarms.waitingTimers)
+    }
+
+    @Test
+    fun `an alarm and a timer with the same id are told apart`() {
+        val state = RingingState().start(first).start(timer(first.id))
+
+        assertNotEquals(first.key, timer(first.id).key)
+        assertEquals(timer(first.id), state.stop(first.id).audible)
+        assertEquals(first, state.stopTimer(first.id).audible)
+        assertEquals(timer(first.id), state.silence(first.id).stop(first.id).audible)
+        assertNull(state.silence(first.id).audible)
+    }
+
+    @Test
+    fun `a timer cannot be silenced`() {
+        val state = RingingState().start(timer(1))
+
+        assertEquals(state, state.silence(1))
+        assertEquals(10.seconds, state.timeout(10.seconds))
+    }
+
+    private fun timer(id: Int) = Timer(id, 60, TimerState.Finished, true, "", "", "Timer $id", 0)
 
     private fun alarm(id: Int) = Alarm(
         id = id,

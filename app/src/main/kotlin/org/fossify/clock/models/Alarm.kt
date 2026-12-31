@@ -8,20 +8,20 @@ import org.fossify.clock.helpers.TOMORROW_BIT
 @Keep
 @kotlinx.serialization.Serializable
 data class Alarm(
-    var id: Int,
+    override var id: Int,
     var timeInMinutes: Int,
     var days: Int,
     var isEnabled: Boolean,
-    var vibrate: Boolean,
+    override var vibrate: Boolean,
     var soundTitle: String,
-    var soundUri: String,
-    var label: String,
+    override var soundUri: String,
+    override var label: String,
     var oneShot: Boolean = false,
     @Transient // device state, not part of backups
     var snoozedUntil: Long = 0,
     @Transient // epoch day whose ring is skipped
     var skippedDay: Long = 0,
-) {
+) : Reminder {
     fun isRecurring() = days > 0
 
     fun isToday() = days == TODAY_BIT

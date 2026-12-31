@@ -1,5 +1,7 @@
 package org.fossify.clock
 
+import android.os.Handler
+import android.os.Looper
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleObserver
 import androidx.lifecycle.OnLifecycleEvent
@@ -20,6 +22,8 @@ import org.greenrobot.eventbus.EventBus
 import org.greenrobot.eventbus.Subscribe
 import org.greenrobot.eventbus.ThreadMode
 
+private const val RECONCILE_DELAY = 1_000L
+
 class App : FossifyApp(), LifecycleObserver {
 
     override fun onCreate() {
@@ -27,8 +31,9 @@ class App : FossifyApp(), LifecycleObserver {
         ProcessLifecycleOwner.get().lifecycle.addObserver(this)
         EventBus.getDefault().register(this)
         Stopwatch.init(this)
-        // Every process start, for example after a reboot, picks up the timers that were left running.
-        timerHelper.reconcile()
+        // Every process start, for example after a reboot, picks up the timers that were left running. If one is due,
+        // the broadcast that starts the process goes first, as only that may start the service that rings.
+        Handler(Looper.getMainLooper()).postDelayed({ timerHelper.reconcile() }, RECONCILE_DELAY)
     }
 
     override fun onTerminate() {
