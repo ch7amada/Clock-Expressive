@@ -132,8 +132,9 @@ class MainActivity : SimpleActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        val incoming = takeIntent()
         super.onCreate(savedInstanceState)
-        setupPager(savedInstanceState)
+        setupPager(savedInstanceState, incoming)
         setContent { ClockTheme(window = window) { MainScreen() } }
         // Commons pads the host horizontally for side navigation bars and cutouts.
         setupEdgeToEdge()
@@ -471,13 +472,10 @@ class MainActivity : SimpleActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        if (intent.hasExtra(OPEN_TAB)) {
-            val request = readTabRequest(intent)
-            intent.removeExtra(OPEN_TAB)
-            pendingTab = request
-            pagerState.requestScrollToPage(request.page)
-            deliverTabRequest()
-        }
+        val request = readTabRequest(intent) ?: return
+        pendingTab = request
+        pagerState.requestScrollToPage(request.page)
+        deliverTabRequest()
     }
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, resultData: Intent?) {
@@ -503,7 +501,7 @@ class MainActivity : SimpleActivity() {
     private inline fun <reified T : Fragment> mountedTab(): T? =
         supportFragmentManager.fragments.filterIsInstance<T>().firstOrNull { it.view?.parent != null }
 
-    private fun setupPager(savedInstanceState: Bundle?) {
+    private fun setupPager(savedInstanceState: Bundle?, incoming: Intent) {
         // The XML pager added its tab fragments without the Compose hosts' tags.
         val legacyTabs = supportFragmentManager.fragments.filter { fragment ->
             when (fragment) {
@@ -515,10 +513,9 @@ class MainActivity : SimpleActivity() {
             supportFragmentManager.commitNow { legacyTabs.forEach { remove(it) } }
         }
 
-        val hasTabIntent = savedInstanceState == null && intent.hasExtra(OPEN_TAB)
         val request = when {
-            hasTabIntent -> readTabRequest(intent)
-            savedInstanceState?.containsKey(PENDING_TAB_STATE) == true -> TabRequest(
+            savedInstanceState == null -> readTabRequest(incoming)
+            savedInstanceState.containsKey(PENDING_TAB_STATE) -> TabRequest(
                 page = savedInstanceState.getInt(PENDING_TAB_STATE),
                 timerId = savedInstanceState.getInt(TIMER_ID, INVALID_TIMER_ID),
                 startStopwatch = savedInstanceState.getBoolean(TOGGLE_STOPWATCH),
@@ -533,11 +530,16 @@ class MainActivity : SimpleActivity() {
             else -> getTabIndex(config.defaultTab)
         }
         pagerState = PagerState(currentPage = initialPage.coerceIn(0, TABS_COUNT - 1)) { TABS_COUNT }
-        intent.removeExtra(OPEN_TAB)
         supportFragmentManager.registerFragmentLifecycleCallbacks(tabLifecycleCallbacks, false)
     }
 
-    private fun readTabRequest(intent: Intent): TabRequest {
+    /**
+     * Only this app may ask for a tab. Other apps can open the launcher aliases, with extras that cannot be read or
+     * that start the stopwatch.
+     */
+    private fun readTabRequest(intent: Intent): TabRequest? {
+        val isOwn = intent.component?.className == MainActivity::class.java.name
+        if (!isOwn || intent.isFromHistory || !intent.hasExtra(OPEN_TAB)) return null
         val page = getTabIndex(intent.getIntExtra(OPEN_TAB, TAB_CLOCK)).coerceIn(0, TABS_COUNT - 1)
         return TabRequest(
             page = page,

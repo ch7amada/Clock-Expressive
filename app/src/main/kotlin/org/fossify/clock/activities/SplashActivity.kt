@@ -17,6 +17,9 @@ import org.fossify.clock.helpers.TOGGLE_STOPWATCH
 /** Android reads the extras of [Activity.getIntent] when it finishes, which fails if another app sent unknown ones. */
 internal fun Activity.takeIntent(): Intent = intent.also { intent = Intent(it.action) }
 
+/** Whether it was opened from the recent apps, which repeat an intent that was dealt with long ago. */
+internal val Intent.isFromHistory get() = flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
+
 class SplashActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         val incoming = takeIntent()
@@ -43,6 +46,8 @@ class SplashActivity : Activity() {
     }
 
     private fun resolveLaunchIntent(incoming: Intent): Intent = when {
+        incoming.isFromHistory -> Intent(this, MainActivity::class.java)
+
         incoming.action == "android.intent.action.SHOW_ALARMS" -> {
             Intent(this, MainActivity::class.java).apply {
                 putExtra(OPEN_TAB, TAB_ALARM)

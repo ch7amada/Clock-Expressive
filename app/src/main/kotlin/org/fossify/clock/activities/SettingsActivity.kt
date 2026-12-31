@@ -65,6 +65,7 @@ class SettingsActivity : SimpleActivity() {
         }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        takeIntent()
         super.onCreate(savedInstanceState)
         WindowCompat.setDecorFitsSystemWindows(window, false)
         refreshSettings()
