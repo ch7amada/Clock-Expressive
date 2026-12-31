@@ -154,6 +154,20 @@ class DBHelper private constructor(
         }
     }
 
+    /** Inserts deleted alarms with their old ids, or a new one if it is taken. All or none. */
+    fun restoreAlarms(alarms: List<Alarm>): List<Int> = writableDatabase.transaction(exclusive = false) {
+        alarms.map { alarm ->
+            val values = fillAlarmContentValues(alarm)
+            val withId = ContentValues(values).apply { put(COL_ID, alarm.id) }
+            if (insertWithOnConflict(ALARMS_TABLE_NAME, null, withId, SQLiteDatabase.CONFLICT_IGNORE) != -1L) {
+                unsavedSnoozes.remove(alarm.id)
+                alarm.id
+            } else {
+                insertOrThrow(ALARMS_TABLE_NAME, null, values).toInt()
+            }
+        }
+    }
+
     fun updateAlarm(alarm: Alarm): Boolean {
         val isUpdated = updateRow(alarm.id, fillAlarmContentValues(alarm))
         unsavedSnoozes.remove(alarm.id)

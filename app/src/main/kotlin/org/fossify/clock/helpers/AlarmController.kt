@@ -57,6 +57,8 @@ internal interface AlarmStore {
     fun saveAlarm(alarm: Alarm): Int
     /** Saves all or none and returns their ids. */
     fun saveAlarms(alarms: List<Alarm>): List<Int>
+    /** Inserts all or none with the ids they had, or new ones if those are taken, and returns their ids. */
+    fun restoreAlarms(alarms: List<Alarm>): List<Int>
     fun updateAlarms(alarms: List<Alarm>): Boolean
     /** Ends the snooze if [until] is 0. */
     fun setSnooze(id: Int, until: Long): Boolean
@@ -313,12 +315,16 @@ class AlarmController internal constructor(
         )
     }
 
-    private fun planLocked(candidates: List<DBHelper.RescheduleCandidate>, clockChanged: Boolean) = planAlarmReschedule(
+    private fun planLocked(
+        candidates: List<DBHelper.RescheduleCandidate>,
+        clockChanged: Boolean,
+        isHandled: (alarmId: Int) -> Boolean = ::isHandled,
+    ) = planAlarmReschedule(
         candidates = candidates,
         nowMillis = now(),
         zone = env.zone(),
         clockChanged = clockChanged,
-        isHandled = ::isHandled,
+        isHandled = isHandled,
     )
 
     private fun saveChangesLocked(plan: ReschedulePlan) {
@@ -523,8 +529,8 @@ class AlarmController internal constructor(
     }
 
     /**
-     * Undoes [deleteAlarms]. The alarms get new ids. Other than with [saveAlarm], snoozes and skips go on, and an alarm
-     * whose time came since [deletedAt] rings at once. The lists are refreshed after [onResult].
+     * Undoes [deleteAlarms]. The alarms keep their ids, and with them their place in the list. Other than with
+     * [saveAlarm], snoozes and skips go on, and an alarm whose time came since [deletedAt] rings at once.
      */
     fun restoreAlarms(alarms: List<Alarm>, deletedAt: Long, onResult: (ids: List<Int>) -> Unit) {
         executor.execute {
@@ -534,7 +540,7 @@ class AlarmController internal constructor(
                 Instant.ofEpochMilli(it).atZone(zone).toLocalDate().toEpochDay()
             }
             val copies = alarms.map { alarm ->
-                val copy = alarm.copy(id = 0)
+                val copy = alarm.copy()
                 refreshNonRecurringAlarm(copy, today - deletedOn, now, zone)
                 if (alarm.isEnabled && alarm.isRecurring()) {
                     // Only the end of a snooze can be overdue, see getOverdueSince.
@@ -543,11 +549,12 @@ class AlarmController internal constructor(
                 copy
             }
             val (ids, plan) = synchronized(scheduleLock) {
-                val ids = store.saveAlarms(copies)
+                val ids = store.restoreAlarms(copies)
                 val restored = ids.toSet()
                 val plan = planLocked(
                     candidates = store.getAlarmsForReschedule().filter { it.alarm.id in restored },
                     clockChanged = false,
+                    isHandled = { false }, // whatever is due came while it was deleted, even if it rang shortly before
                 )
                 scheduleLocked(plan.toSchedule.filter { it.triggerTimeMillis <= now() })
                 saveChangesLocked(plan)
@@ -555,11 +562,8 @@ class AlarmController internal constructor(
                 ids to plan
             }
             reportMissed(plan)
-            scheduler.notifyObservers(updateWidgets = true, refreshUi = false)
-            scheduler.postToMain {
-                onResult(ids)
-                scheduler.notifyObservers(updateWidgets = false, refreshUi = true)
-            }
+            scheduler.notifyObservers(updateWidgets = true, refreshUi = true)
+            scheduler.postToMain { onResult(ids) }
         }
     }
 
@@ -847,6 +851,8 @@ private class DbAlarmStore(private val db: DBHelper) : AlarmStore {
     }
 
     override fun saveAlarms(alarms: List<Alarm>) = attempt(onFailure = alarms.map { -1 }) { db.saveAlarms(alarms) }
+    override fun restoreAlarms(alarms: List<Alarm>) =
+        attempt(onFailure = alarms.map { -1 }) { db.restoreAlarms(alarms) }
 
     override fun updateAlarms(alarms: List<Alarm>) = attempt(onFailure = false) {
         db.updateAlarms(alarms)

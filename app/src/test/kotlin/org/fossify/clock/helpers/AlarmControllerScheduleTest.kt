@@ -368,6 +368,7 @@ class AlarmControllerScheduleTest {
         var restored = 0
         controller.restoreAlarms(listOf(alarm), deletedAt) { restored = it.single() }
         assertEquals(alarm.isEnabled, scheduled[restored] != null)
+        assertEquals(id, restored)
         return restored
     }
 
@@ -415,6 +416,56 @@ class AlarmControllerScheduleTest {
         val skipped = add("07:00", EVERY_DAY_BIT)
         controller.skipNextOccurrence(skipped)
         assertRings(deleteAndRestore(skipped, restoredAt = "2026-06-01T07:01"), "2026-06-02T07:00")
+    }
+
+    @Test
+    fun `a snooze that ends right after the last ring still rings if it was undone`() {
+        listOf(EVERY_DAY_BIT, TODAY_BIT).forEach { days ->
+            now = at("2026-06-01T06:00")
+            val id = add("06:55", days)
+            now = at("2026-06-01T06:55")
+            ring(id)
+            controller.snoozeAlarm(id, 1)
+            now += MINUTE - 1
+            deleteAndRestore(id, restoredAt = "2026-06-01T06:56")
+            assertEquals("due now", now, scheduled[id])
+            ring(id)
+            controller.stopAlarm(id)
+            if (days == EVERY_DAY_BIT) assertRings(id, "2026-06-02T06:55") else assertOff(id)
+        }
+        assertTrue(missed.isEmpty())
+    }
+
+    @Test
+    fun `an alarm that is due when undone rings although AlarmManager delivered it while it was deleted`() {
+        val id = add("07:00", EVERY_DAY_BIT)
+        val deleted = alarm(id)
+        now = at("2026-06-01T06:59:59")
+        val deletedAt = now
+        controller.deleteAlarms(listOf(deleted))
+        now = at("2026-06-01T07:00")
+        controller.onAlarmTriggered(id)
+        ringing.clear() // the service finds no row
+        now += 3_000
+        controller.restoreAlarms(listOf(deleted), deletedAt) { assertEquals(listOf(id), it) }
+        assertRings(id, "2026-06-01T07:00")
+        ring(id)
+        controller.stopAlarm(id)
+        assertRings(id, "2026-06-02T07:00")
+    }
+
+    @Test
+    fun `an undone alarm leaves another one alone that has its id`() {
+        val id = add("07:00", EVERY_DAY_BIT)
+        val deleted = alarm(id)
+        controller.deleteAlarms(listOf(deleted))
+        val other = add("08:00", EVERY_DAY_BIT)
+        assertEquals(id, other)
+        var restored = 0
+        controller.restoreAlarms(listOf(deleted), now) { restored = it.single() }
+        assertTrue(restored != id)
+        assertRings(restored, "2026-06-01T07:00")
+        assertRings(other, "2026-06-01T08:00")
     }
 
     @Test
@@ -788,6 +839,9 @@ class AlarmControllerScheduleTest {
         }
 
         override fun saveAlarms(alarms: List<Alarm>) = alarms.map(::saveAlarm)
+
+        override fun restoreAlarms(alarms: List<Alarm>) =
+            alarms.map { saveAlarm(if (it.id in rows) it.copy(id = 0) else it) }
 
         override fun updateAlarms(alarms: List<Alarm>) = alarms.all { saveAlarm(it) != -1 }
 

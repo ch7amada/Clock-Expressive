@@ -274,9 +274,6 @@ class AlarmFragment : Fragment() {
         val context = context?.applicationContext ?: return
         context.alarmController.restoreAlarms(deleted, deletedAt) { ids ->
             if (-1 in ids) context.toast(CommonsR.string.unknown_error_occurred)
-            val newIds = deleted.map { it.id.toString() }.zip(ids.map(Int::toString)).toMap()
-            context.config.alarmsCustomSorting =
-                context.config.alarmsCustomSorting.split(", ").joinToString { newIds[it] ?: it }
         }
     }
 

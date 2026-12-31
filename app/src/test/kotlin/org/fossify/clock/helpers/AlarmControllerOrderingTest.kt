@@ -94,6 +94,12 @@ class AlarmControllerOrderingTest {
             return alarms.map(::saveAlarm)
         }
 
+        override fun restoreAlarms(alarms: List<Alarm>): List<Int> = alarms.map {
+            if (it.id in this.alarms) return@map saveAlarm(it.copy(id = 0))
+            this.alarms[it.id] = it.copy()
+            it.id
+        }
+
         override fun updateAlarms(alarms: List<Alarm>): Boolean {
             alarms.forEach(::saveAlarm)
             return true
@@ -372,10 +378,10 @@ class AlarmControllerOrderingTest {
         awaitIdle(executor)
         assertEquals(
             listOf(
-                "schedule:21:${MIDNIGHT + 419 * 60_000L}",
-                "schedule:22:${MIDNIGHT + 420 * 60_000L}",
-                "result:[21, 22]",
+                "schedule:19:${MIDNIGHT + 419 * 60_000L}",
+                "schedule:20:${MIDNIGHT + 420 * 60_000L}",
                 "refreshUi",
+                "result:[19, 20]",
             ),
             scheduler.events,
         )
