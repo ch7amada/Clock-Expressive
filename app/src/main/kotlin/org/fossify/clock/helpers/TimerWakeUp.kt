@@ -33,9 +33,9 @@ private const val ALARM_HEAD_START = 1_000L
 private const val OLD_DOZE_INTERVAL = 9 * 60_000L
 
 /**
- * Whether only an alarm clock is on time in Doze. It shows an icon in the status bar and counts as the next alarm of the
- * device, so it is limited to a wake-up that may be too close to the previous one in Doze. The device neither is in
- * Doze nor gets there within that time as long as it is unlocked and turned on ([inUse]).
+ * Whether only an alarm clock is on time in Doze. It shows an icon in the status bar and counts as the next alarm of
+ * the device, so it is limited to a wake-up that may be too close to the previous one in Doze. The device neither is
+ * in Doze nor gets there within that time as long as it is unlocked and turned on ([inUse]).
  */
 internal fun needsAlarmClock(sdk: Int, inUse: Boolean, delay: Long) =
     sdk < Build.VERSION_CODES.S && !inUse && delay < OLD_DOZE_INTERVAL
