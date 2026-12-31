@@ -23,6 +23,8 @@ import org.fossify.clock.extensions.config
 import org.fossify.clock.extensions.timerHelper
 import org.fossify.clock.models.Timer
 import org.fossify.clock.ui.dialogs.TimerEditorContent
+import org.fossify.clock.ui.dialogs.clearOldStatusBar
+import org.fossify.clock.ui.dialogs.keepOldKeyboardClosed
 import org.fossify.clock.ui.dialogs.showReminderSoundDialog
 import org.fossify.clock.ui.theme.ClockTheme
 import org.fossify.commons.extensions.getDefaultAlarmSound
@@ -71,6 +73,7 @@ class EditTimerDialog(
             WindowCompat.setDecorFitsSystemWindows(this, false)
             addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
             setDimAmount(0.32f)
+            clearOldStatusBar()
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 attributes = attributes.apply { setFitInsetsTypes(0) }
             }
@@ -106,6 +109,7 @@ class EditTimerDialog(
                 }
             }
         })
+        dialog.keepOldKeyboardClosed()
         dialog.show()
         dialog.window?.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
     }

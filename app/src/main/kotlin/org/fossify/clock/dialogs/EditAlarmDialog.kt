@@ -32,6 +32,8 @@ import org.fossify.clock.extensions.rotateWeekdays
 import org.fossify.clock.helpers.getCurrentDayMinutes
 import org.fossify.clock.models.Alarm
 import org.fossify.clock.ui.dialogs.AlarmEditorContent
+import org.fossify.clock.ui.dialogs.clearOldStatusBar
+import org.fossify.clock.ui.dialogs.keepOldKeyboardClosed
 import org.fossify.clock.ui.dialogs.showAlarmTimePicker
 import org.fossify.clock.ui.dialogs.showFirstAlarmWarning
 import org.fossify.clock.ui.dialogs.showReminderSoundDialog
@@ -78,6 +80,7 @@ class EditAlarmDialog(
             WindowCompat.setDecorFitsSystemWindows(this, false)
             addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
             setDimAmount(0.32f)
+            clearOldStatusBar()
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 attributes = attributes.apply { setFitInsetsTypes(0) }
             }
@@ -134,6 +137,7 @@ class EditAlarmDialog(
                 }
             }
         })
+        dialog.keepOldKeyboardClosed()
         dialog.show()
         dialog.window?.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
     }

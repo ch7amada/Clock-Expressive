@@ -81,6 +81,7 @@ internal fun showTimeZonePicker(
             }
         }
     })
+    dialog.keepOldKeyboardClosed()
     dialog.showAs(DIALOG)
 }
 

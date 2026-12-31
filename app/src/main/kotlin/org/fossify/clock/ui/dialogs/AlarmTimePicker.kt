@@ -91,6 +91,7 @@ internal fun showAlarmTimePicker(
         WindowCompat.setDecorFitsSystemWindows(this, false)
         addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
         setDimAmount(0.32f)
+        clearOldStatusBar()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             attributes = attributes.apply { setFitInsetsTypes(0) }
         }
