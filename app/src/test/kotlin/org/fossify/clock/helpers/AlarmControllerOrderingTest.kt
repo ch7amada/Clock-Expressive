@@ -53,6 +53,7 @@ class AlarmControllerOrderingTest {
 
     private class FakeAlarmStore(initial: List<Alarm> = emptyList()) : AlarmStore {
         private val alarms = LinkedHashMap<Int, Alarm>()
+        private val scheduled = HashMap<Int, Long>()
         private var nextId = (initial.maxOfOrNull { it.id } ?: 0) + 1
         var onGetForReschedule: (() -> Unit)? = null
         val ops = CopyOnWriteArrayList<String>()
@@ -63,7 +64,23 @@ class AlarmControllerOrderingTest {
 
         override fun getAlarms(): List<Alarm> = alarms.values.map { it.copy() }
 
-        override fun getAlarmWithId(id: Int): Alarm? = alarms[id]?.copy()
+        fun getAlarmWithId(id: Int): Alarm? = alarms[id]?.copy()
+
+        override fun getAlarmToRing(id: Int) = getAlarmWithId(id)
+
+        override fun getAlarmForReschedule(id: Int) = alarms[id]?.let(::candidate)
+
+        private fun candidate(alarm: Alarm) = DBHelper.RescheduleCandidate(
+            alarm = alarm.copy(),
+            wasEnabledInDb = alarm.isEnabled,
+            scheduledFor = scheduled[alarm.id] ?: UNKNOWN_SCHEDULE,
+        )
+
+        override fun setScheduled(rings: Map<Int, Long>) = scheduled.putAll(rings)
+
+        override fun setRang(id: Int, at: Long, endsSnooze: Boolean) = update(id) {
+            it.copy(rangAt = at, snoozedUntil = if (endsSnooze) 0 else it.snoozedUntil)
+        }
 
         override fun getEnabledAlarms(): List<Alarm> =
             alarms.values.filter { it.isEnabled }.map { it.copy() }
@@ -71,8 +88,8 @@ class AlarmControllerOrderingTest {
         override fun getAlarmsForReschedule(): List<DBHelper.RescheduleCandidate> {
             onGetForReschedule?.invoke()
             return alarms.values
-                .filter { it.isEnabled || it.snoozedUntil > 0L }
-                .map { DBHelper.RescheduleCandidate(it.copy(), it.isEnabled) }
+                .map(::candidate)
+                .filter { it.alarm.isEnabled || it.alarm.snoozedUntil > 0L || it.scheduledFor != NOT_SCHEDULED }
         }
 
         override fun saveAlarm(alarm: Alarm): Int {
@@ -85,6 +102,7 @@ class AlarmControllerOrderingTest {
             }
             if (!alarms.containsKey(alarm.id)) return -1
             alarms[alarm.id] = alarm.copy()
+            scheduled.remove(alarm.id)
             ops.add("update:${alarm.id}:${alarm.isEnabled}")
             return alarm.id
         }
@@ -97,6 +115,7 @@ class AlarmControllerOrderingTest {
         override fun restoreAlarms(alarms: List<Alarm>): List<Int> = alarms.map {
             if (it.id in this.alarms) return@map saveAlarm(it.copy(id = 0))
             this.alarms[it.id] = it.copy()
+            scheduled.remove(it.id)
             it.id
         }
 
@@ -112,6 +131,7 @@ class AlarmControllerOrderingTest {
 
         private fun update(id: Int, change: (Alarm) -> Alarm): Boolean {
             alarms[id] = change(alarms[id] ?: return false)
+            scheduled.remove(id)
             return true
         }
 
@@ -137,12 +157,17 @@ class AlarmControllerOrderingTest {
         val events = CopyOnWriteArrayList<String>()
         var onSchedule: (() -> Unit)? = null
 
-        override fun scheduleAlarmClocks(alarms: List<ScheduledAlarm>) {
+        override fun mayBeScheduled(alarm: Alarm) = alarm.id in scheduledAlarms
+
+        override fun hasDeliveredAllDue() = false
+
+        override fun scheduleAlarmClocks(alarms: List<ScheduledAlarm>): Set<Int> {
             onSchedule?.invoke()
             alarms.forEach { scheduled ->
                 scheduledAlarms[scheduled.alarm.id] = scheduled.triggerTimeMillis
                 events.add("schedule:${scheduled.alarm.id}:${scheduled.triggerTimeMillis}")
             }
+            return emptySet()
         }
 
         override fun cancelAlarmClock(alarm: Alarm) {
@@ -352,15 +377,16 @@ class AlarmControllerOrderingTest {
             controller.onAlarmTriggered(1)
         }
         val count = controller.importAlarms((2..401).map { sampleAlarm(id = it, timeInMinutes = it) })
-        awaitIdle(executor)
+        repeat(400 / SCHEDULE_STEP + 1) { awaitIdle(executor) } // each step asks for the next one
 
         assertEquals(400, count)
         assertEquals("transaction", store.ops.first())
         assertEquals(1, store.ops.count { it == "transaction" })
         assertEquals((1..401).toSet(), scheduler.scheduledAlarms.keys)
-        val scheduledBefore = scheduler.events.takeWhile { !it.startsWith("schedule:1:") }
-            .count { it.startsWith("schedule:") }
-        assertEquals("only what had begun", SCHEDULE_STEP, scheduledBefore)
+        // The import tells about its end first, then the ring.
+        val end = scheduler.events.withIndex().filter { it.value == "refreshUi" }[1].index
+        val scheduledBefore = scheduler.events.take(end).count { it.startsWith("schedule:") }
+        assertEquals("only what had begun and a step of its own", 2 * SCHEDULE_STEP, scheduledBefore)
     }
 
     @Test

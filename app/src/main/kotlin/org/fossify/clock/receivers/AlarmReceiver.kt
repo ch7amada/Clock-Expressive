@@ -7,6 +7,7 @@ import org.fossify.clock.extensions.alarmController
 import org.fossify.clock.extensions.goAsync
 import org.fossify.clock.helpers.ALARM_ID
 import org.fossify.clock.helpers.IS_SNOOZE
+import org.fossify.clock.helpers.RING_AT
 
 /**
  * Receiver responsible for sounding alarms. It is also responsible for hiding the
@@ -19,7 +20,11 @@ class AlarmReceiver : BroadcastReceiver() {
         if (id == -1) return
 
         goAsync {
-            context.alarmController.onAlarmTriggered(id, isSnooze = intent.getBooleanExtra(IS_SNOOZE, false))
+            context.alarmController.onAlarmTriggered(
+                alarmId = id,
+                isSnooze = intent.getBooleanExtra(IS_SNOOZE, false),
+                ringAt = intent.getLongExtra(RING_AT, 0),
+            )
         }
     }
 }
