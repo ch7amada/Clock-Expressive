@@ -25,7 +25,8 @@ class RescheduleAlarmsReceiver : BroadcastReceiver() {
                 context.alarmController.rescheduleEnabledAlarms(clockChanged)
                 context.timerHelper.reconcile()
                 updateRunningTimers(context)
-                if (clockChanged) Stopwatch.reanchor()
+                // Also after a boot, before the clock may be changed.
+                Stopwatch.reanchor()
             }
         }
     }
