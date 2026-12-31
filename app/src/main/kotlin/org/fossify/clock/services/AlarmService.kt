@@ -26,6 +26,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import org.fossify.clock.BuildConfig
+import org.fossify.clock.activities.AlarmActivity
 import org.fossify.clock.activities.openRingingAlarm
 import org.fossify.clock.extensions.alarmController
 import org.fossify.clock.extensions.config
@@ -222,9 +223,9 @@ class AlarmService : Service() {
 
         if (active.key != old.active?.key) {
             // The next one needs an id of its own to alert, an update of the current notification stays silent. But if
-            // that pauses other sound, only an update goes on without a gap.
+            // that pauses other sound, only an update goes on without a gap. The ringing screen shows it by itself.
             val previousId = notificationId
-            if (!isNotificationPausing) {
+            if (!isNotificationPausing && !AlarmActivity.isShown) {
                 notificationId = if (previousId == ALARM_NOTIFICATION_ID) previousId + 1 else ALARM_NOTIFICATION_ID
             }
             showNotification(buildNotification(active))

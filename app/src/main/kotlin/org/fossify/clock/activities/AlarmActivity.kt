@@ -52,6 +52,12 @@ internal fun Context.openRingingAlarm() {
 /** Shows the alarm or timer [AlarmService] is ringing for, then the next one, and closes when none is left. */
 @Suppress("TooManyFunctions")
 class AlarmActivity : SimpleActivity() {
+    companion object {
+        /** Whether the user sees it, so that a notification of what it shows would only cover it. */
+        internal var isShown = false
+            private set
+    }
+
     private var reminder by mutableStateOf<Reminder?>(null)
     private val alarm get() = reminder as? Alarm
     private var time by mutableStateOf("")
@@ -99,6 +105,16 @@ class AlarmActivity : SimpleActivity() {
                 }
             }
         }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        isShown = true
+    }
+
+    override fun onStop() {
+        isShown = false
+        super.onStop()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -211,6 +227,7 @@ class AlarmActivity : SimpleActivity() {
     }
 
     private fun finishActivity() {
+        isShown = false // What rings from now on needs a notification that opens this again.
         finish()
         @Suppress("DEPRECATION")
         overridePendingTransition(0, 0)
