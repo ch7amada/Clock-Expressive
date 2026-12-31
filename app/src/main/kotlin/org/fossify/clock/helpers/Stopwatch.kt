@@ -1,68 +1,62 @@
 package org.fossify.clock.helpers
 
+import android.content.Context
 import android.os.SystemClock
+import org.fossify.clock.extensions.config
 import org.fossify.clock.models.Lap
+import org.fossify.clock.models.StopwatchData
+import org.fossify.clock.models.TimerClock
 import java.util.concurrent.CopyOnWriteArraySet
 
 /**
  * The stopwatch only keeps the moments it was started at. Whoever shows a time reads [totalTime] and [lapTime] as
- * often as needed, so a running stopwatch does no work by itself.
+ * often as needed, so a running stopwatch does no work by itself. It is stored with every action of the user and read
+ * once per process.
  */
 object Stopwatch {
     internal var now: () -> Long = SystemClock::elapsedRealtime // replaced in tests
-    private var startTime = 0L
-    private var accumulatedTime = 0L
-    private var lapStartTime = 0L
-    private var accumulatedLapTime = 0L
-    private var currentLap = 1
+    private var storage: Storage? = null
+    private var loaded: StopwatchData? = null
 
     private val stateListeners = CopyOnWriteArraySet<StateListener>()
 
-    val laps = ArrayList<Lap>()
-    var state = State.STOPPED
-        private set(value) {
-            field = value
-            stateListeners.forEach {
-                it.onStateChanged(value)
-            }
+    private var data: StopwatchData
+        get() = loaded ?: (storage?.run { load()?.continued(clock()) } ?: StopwatchData()).also { loaded = it }
+        set(value) {
+            loaded = value
+            storage?.save(value)
         }
 
-    val totalTime get() = accumulatedTime + if (state == State.RUNNING) now() - startTime else 0
+    /** All laps, the latest one first. */
+    val laps: List<Lap> get() = data.laps
 
-    val lapTime get() = accumulatedLapTime + if (state == State.RUNNING) now() - lapStartTime else 0
+    val state get() = data.state
 
-    fun reset() {
-        accumulatedTime = 0L
-        accumulatedLapTime = 0L
-        currentLap = 1
-        laps.clear()
-        state = State.STOPPED
+    val totalTime get() = data.totalTime(now())
+
+    val lapTime get() = data.lapTime(now())
+
+    fun init(context: Context) = use(ConfigStorage(context))
+
+    /** Whatever is in [storage] replaces the current state as soon as somebody asks for it. */
+    internal fun use(storage: Storage?) {
+        this.storage = storage
+        loaded = null
     }
 
-    fun toggle() {
-        val now = now()
-        if (state != State.RUNNING) {
-            startTime = now
-            lapStartTime = now
-            state = State.RUNNING
-        } else {
-            accumulatedTime += now - startTime
-            accumulatedLapTime += now - lapStartTime
-            state = State.PAUSED
-        }
-    }
+    fun reset() = changeState(StopwatchData())
+
+    fun toggle() = changeState(data.toggled(storage?.clock() ?: TimerClock(now(), 0, 0)))
 
     fun lap() {
-        if (state != State.RUNNING) return
+        if (state == State.RUNNING) {
+            data = data.withLap(now())
+        }
+    }
 
-        val now = now()
-        val lapDuration = accumulatedLapTime + (now - lapStartTime)
-        val totalDuration = accumulatedTime + (now - startTime)
-
-        val lap = Lap(id = currentLap++, lapTime = lapDuration, totalTime = totalDuration)
-        laps.add(0, lap)
-        lapStartTime = now
-        accumulatedLapTime = 0L
+    private fun changeState(changed: StopwatchData) {
+        data = changed
+        stateListeners.forEach { it.onStateChanged(changed.state) }
     }
 
     /**
@@ -86,5 +80,20 @@ object Stopwatch {
 
     fun interface StateListener {
         fun onStateChanged(state: State)
+    }
+
+    internal interface Storage {
+        fun load(): StopwatchData?
+        fun save(data: StopwatchData)
+        fun clock(): TimerClock
+    }
+
+    private class ConfigStorage(private val context: Context) : Storage {
+        override fun load() = context.config.stopwatch
+        override fun save(data: StopwatchData) {
+            context.config.stopwatch = data.takeIf { it.state != State.STOPPED }
+        }
+
+        override fun clock() = context.readTimerClock()
     }
 }

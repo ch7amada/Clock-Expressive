@@ -55,6 +55,7 @@ import org.fossify.commons.helpers.HOUR_SECONDS
 import org.fossify.commons.helpers.MINUTE_SECONDS
 import org.fossify.commons.R as CommonsR
 
+private const val DIALOG = "reminder_duration"
 /** Taps this soon after the screen changed were meant for what was there before. */
 internal const val REPEATED_TAP_MILLIS = 500L
 
@@ -65,6 +66,7 @@ internal fun ComponentActivity.showReminderDurationDialog(
     cancelCallback: (() -> Unit)? = null,
     callback: (Int) -> Unit,
 ): ComponentDialog {
+    openDialog(DIALOG)?.let { return it }
     hideKeyboard()
     val presets = sortedSetOf(
         MINUTE_SECONDS,
@@ -158,7 +160,7 @@ internal fun ComponentActivity.showReminderDurationDialog(
             }
         }
     })
-    dialog.show()
+    dialog.showAs(DIALOG)
     return dialog
 }
 

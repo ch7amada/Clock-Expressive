@@ -40,12 +40,15 @@ import org.fossify.clock.R
 import org.fossify.clock.ui.theme.ClockTheme
 import org.fossify.commons.R as CommonsR
 
+private const val DIALOG = "time_zone"
+
 internal fun showTimeZoneEditor(
     activity: ComponentActivity,
     initialTitle: String,
     defaultTitle: String,
     onConfirm: (String) -> Unit,
 ) {
+    if (activity.openDialog(DIALOG) != null) return
     val dialog = ComponentDialog(activity, android.R.style.Theme_DeviceDefault_Dialog)
     val dismissOnDestroy = object : DefaultLifecycleObserver {
         override fun onDestroy(owner: LifecycleOwner) {
@@ -79,7 +82,7 @@ internal fun showTimeZoneEditor(
             }
         }
     })
-    dialog.show()
+    dialog.showAs(DIALOG)
 }
 
 @Composable

@@ -22,6 +22,7 @@ import org.fossify.clock.services.AlarmService
 import org.fossify.clock.services.mutableRinging
 import org.fossify.commons.extensions.showErrorToast
 import org.greenrobot.eventbus.EventBus
+import java.time.Instant
 import java.time.ZoneId
 import java.util.concurrent.Callable
 import java.util.concurrent.ExecutorService
@@ -418,7 +419,8 @@ class AlarmController internal constructor(
                 }
 
                 if (toSchedule.isNotEmpty()) {
-                    scheduler.scheduleAlarmClocks(toSchedule)
+                    // The next ones first, in case there are more than Android allows.
+                    scheduler.scheduleAlarmClocks(toSchedule.sortedBy { it.triggerTimeMillis })
                 }
                 if (count > 0) {
                     refreshUpcomingAlarmLocked()
@@ -503,6 +505,33 @@ class AlarmController internal constructor(
             }
             stopRinging(toDelete.map { it.id })
             scheduler.notifyObservers(updateWidgets = true, refreshUi = notifyUi)
+        }
+    }
+
+    /**
+     * Undoes [deleteAlarms]. The alarms get new ids. Other than with [saveAlarm], snoozes and skips go on, and an alarm
+     * whose time came since [deletedAt] rings at once.
+     */
+    fun restoreAlarms(alarms: List<Alarm>, deletedAt: Long, onResult: (ids: List<Int>) -> Unit) {
+        executor.execute {
+            val now = env.nowMillis()
+            val zone = env.zone()
+            val (deletedOn, today) = listOf(deletedAt, now).map {
+                Instant.ofEpochMilli(it).atZone(zone).toLocalDate().toEpochDay()
+            }
+            val ids = synchronized(scheduleLock) {
+                alarms.map { alarm ->
+                    val copy = alarm.copy(id = 0)
+                    refreshNonRecurringAlarm(copy, today - deletedOn, now, zone)
+                    if (alarm.isEnabled && alarm.isRecurring()) {
+                        // Only the end of a snooze can be overdue, see getOverdueSince.
+                        getNextRing(alarm, deletedAt, zone)?.takeIf { it <= now }?.let { copy.snoozedUntil = it }
+                    }
+                    store.saveAlarm(copy)
+                }
+            }
+            performReschedule(notifyUiIfUnchanged = true, forceUpcoming = false, clockChanged = false)
+            scheduler.postToMain { onResult(ids) }
         }
     }
 

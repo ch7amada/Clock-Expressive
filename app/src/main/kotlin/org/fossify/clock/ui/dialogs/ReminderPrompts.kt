@@ -59,7 +59,8 @@ private fun showReminderPrompt(
     onCancel: (() -> Unit)? = null,
     onConfirm: (ComponentDialog) -> Unit,
 ) {
-    if (activity.isFinishing || activity.isDestroyed) return
+    val kind = "prompt_$body"
+    if (activity.isFinishing || activity.isDestroyed || activity.openDialog(kind) != null) return
 
     val dialog = ComponentDialog(activity, android.R.style.Theme_DeviceDefault_Dialog)
     val dismissOnDestroy = object : DefaultLifecycleObserver {
@@ -72,6 +73,7 @@ private fun showReminderPrompt(
     dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
     dialog.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
     dialog.setCanceledOnTouchOutside(true)
+    dialog.setOnCancelListener { onCancel?.invoke() }
 
     var actionTaken = false
     fun runAction(action: () -> Unit) {
@@ -119,5 +121,5 @@ private fun showReminderPrompt(
             }
         }
     })
-    dialog.show()
+    dialog.showAs(kind)
 }

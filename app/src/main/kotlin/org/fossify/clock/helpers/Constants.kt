@@ -37,6 +37,7 @@ const val ALARMS_SORT_BY = "alarms_sort_by"
 const val ALARMS_CUSTOM_SORTING = "alarms_custom_sorting"
 const val TIMERS_SORT_BY = "timers_sort_by"
 const val TIMERS_CUSTOM_SORTING = "timers_custom_sorting"
+const val STOPWATCH = "stopwatch"
 const val STOPWATCH_LAPS_SORT_BY = "stopwatch_laps_sort_by"
 const val WAS_INITIAL_WIDGET_SET_UP = "was_initial_widget_set_up"
 const val DATA_EXPORT_EXTENSION = ".json"
@@ -83,6 +84,9 @@ const val TAB_TIMER_INDEX = 3
 
 const val TIMER_ID = "timer_id"
 const val INVALID_TIMER_ID = -1
+const val MAX_TIMER_SECONDS = 99 * 3600 + 59 * 60 + 59
+const val DAY_MINUTES = 24 * 60
+const val MAX_TEXT_LENGTH = 1000 // for labels and links from other apps and files
 
 // stopwatch sorting
 const val SORT_BY_LAP = 1

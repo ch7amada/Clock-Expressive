@@ -8,6 +8,7 @@ import android.content.Context
 import android.os.ParcelFileDescriptor
 import org.fossify.clock.App
 import org.fossify.clock.extensions.alarmController
+import org.fossify.clock.extensions.config
 import org.fossify.clock.extensions.timerHelper
 
 /**
@@ -30,6 +31,7 @@ class RestoreAgent : BackupAgent() {
     }
 
     override fun onRestoreFinished() {
+        config.forgetStopwatchBoot()
         synchronized(lock) { areFilesComplete = true }
         reschedule(clockChanged = false)
     }

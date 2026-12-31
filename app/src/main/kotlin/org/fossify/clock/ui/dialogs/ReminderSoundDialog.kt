@@ -57,12 +57,15 @@ import org.fossify.commons.helpers.SILENT
 import org.fossify.commons.models.AlarmSound
 import org.fossify.commons.R as CommonsR
 
+private const val DIALOG = "sound"
+
 internal fun showReminderSoundDialog(
     activity: BaseSimpleActivity,
     currentUri: String,
     onAlarmPicked: (AlarmSound) -> Unit,
     onAlarmSoundDeleted: (AlarmSound) -> Unit,
 ) {
+    if (activity.openDialog(DIALOG) != null) return
     val dialog = ComponentDialog(activity, android.R.style.Theme_DeviceDefault_Dialog)
     val preview = SoundPreview(activity)
     val config = activity.baseConfig
@@ -146,7 +149,7 @@ internal fun showReminderSoundDialog(
             }
         }
     })
-    dialog.show()
+    dialog.showAs(DIALOG)
     activity.getAlarmSounds(RingtoneManager.TYPE_ALARM) { sounds ->
         if (dialog.isShowing) {
             systemSounds = sounds.map { SoundOption(it, custom = false) }

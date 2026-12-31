@@ -46,6 +46,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -91,7 +92,6 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
-import org.fossify.clock.R
 import org.fossify.clock.ui.components.reject
 import org.fossify.clock.ui.components.step
 import org.fossify.clock.ui.theme.ClockTheme
@@ -99,11 +99,14 @@ import org.fossify.clock.ui.theme.tabular
 import com.google.android.material.R as MaterialR
 import org.fossify.commons.R as CommonsR
 
+private const val DIALOG = "timer_duration"
+
 internal fun showTimerDurationPicker(
     activity: ComponentActivity,
     initialSeconds: Int,
     onConfirm: (Int) -> Unit,
 ) {
+    if (activity.openDialog(DIALOG) != null) return
     val dialog = ComponentDialog(activity, android.R.style.Theme_DeviceDefault_Dialog)
     val dismissOnDestroy = object : DefaultLifecycleObserver {
         override fun onDestroy(owner: LifecycleOwner) {
@@ -136,11 +139,11 @@ internal fun showTimerDurationPicker(
             }
         }
     })
-    dialog.show()
+    dialog.showAs(DIALOG)
 }
 
 private enum class DurationUnit(val label: Int, val seconds: Int, val maximum: Int) {
-    Hours(CommonsR.string.hours_raw, 3600, 23),
+    Hours(CommonsR.string.hours_raw, 3600, 99),
     Minutes(CommonsR.string.minutes_raw, 60, 59),
     Seconds(CommonsR.string.seconds_raw, 1, 59);
 
@@ -169,6 +172,7 @@ private fun TimerDurationPicker(initialSeconds: Int, onCancel: () -> Unit, onCon
     val fields = units.map { rememberTextFieldState() }
     val fieldValues = fields.map { it.text.toString().toIntOrNull() }
     val fieldsValid = fieldValues.zip(units).all { (value, unit) -> value != null && value in 0..unit.maximum }
+    val wheelsMoved by remember(wheels) { derivedStateOf { wheels.any { it.currentPage > 0 } } }
     var useKeyboard by rememberSaveable { mutableStateOf(false) }
 
     DialogSurface(
@@ -190,7 +194,7 @@ private fun TimerDurationPicker(initialSeconds: Int, onCancel: () -> Unit, onCon
                             state = fields[index],
                             modifier = Modifier.fillMaxWidth(),
                             label = { Text(stringResource(unit.label)) },
-                            supportingText = { Text(stringResource(R.string.timer_duration_range, unit.maximum)) },
+                            supportingText = { Text("${formatter.format(0)}–${formatter.format(unit.maximum)}") },
                             isError = fieldValues[index]?.let { it !in 0..unit.maximum } == true,
                             shape = MaterialTheme.shapes.medium,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
@@ -243,7 +247,8 @@ private fun TimerDurationPicker(initialSeconds: Int, onCancel: () -> Unit, onCon
                     )
                 },
                 onCancel = onCancel,
-                confirmEnabled = !useKeyboard || fieldsValid,
+                // A timer without a duration would end at once.
+                confirmEnabled = if (useKeyboard) fieldsValid && fieldValues.any { it != 0 } else wheelsMoved,
                 modifier = Modifier.padding(top = 12.dp),
                 leadingContent = {
                     DurationInputModeButton(

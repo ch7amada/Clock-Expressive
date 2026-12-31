@@ -27,9 +27,16 @@ import org.fossify.clock.ui.dialogs.showReminderSoundDialog
 import org.fossify.clock.ui.theme.ClockTheme
 import org.fossify.commons.extensions.getDefaultAlarmSound
 import org.fossify.commons.extensions.getFormattedDuration
+import org.fossify.commons.extensions.toast
 import org.fossify.commons.models.AlarmSound
+import org.fossify.commons.R as CommonsR
 
-class EditTimerDialog(val activity: SimpleActivity, val timer: Timer, val callback: (id: Long) -> Unit) {
+class EditTimerDialog(
+    val activity: SimpleActivity,
+    val timer: Timer,
+    val onDismiss: () -> Unit = {},
+    val callback: (id: Long) -> Unit = {},
+) {
     private val dialog by lazy { ComponentDialog(activity, android.R.style.Theme_DeviceDefault_NoActionBar) }
     private val lastConfig = if (timer.id == null) activity.config.timerLastConfig else null
     private val label = TextFieldState(initialText = lastConfig?.label ?: timer.label)
@@ -55,7 +62,10 @@ class EditTimerDialog(val activity: SimpleActivity, val timer: Timer, val callba
             }
         }
         activity.lifecycle.addObserver(dismissOnDestroy)
-        dialog.setOnDismissListener { activity.lifecycle.removeObserver(dismissOnDestroy) }
+        dialog.setOnDismissListener {
+            activity.lifecycle.removeObserver(dismissOnDestroy)
+            onDismiss()
+        }
         dialog.window?.apply {
             setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
             WindowCompat.setDecorFitsSystemWindows(this, false)
@@ -102,7 +112,7 @@ class EditTimerDialog(val activity: SimpleActivity, val timer: Timer, val callba
 
     private fun openDurationPicker() {
         MyTimePickerDialogDialog(activity, seconds) { selectedSeconds ->
-            seconds = if (selectedSeconds <= 0) 10 else selectedSeconds
+            if (selectedSeconds > 0) seconds = selectedSeconds
         }
     }
 
@@ -141,6 +151,12 @@ class EditTimerDialog(val activity: SimpleActivity, val timer: Timer, val callba
         timer.channelId = channelId
         activity.timerHelper.insertOrUpdateTimer(timer) { id ->
             activity.runOnUiThread {
+                if (id == -1L) {
+                    saving = false
+                    dialog.setCancelable(true)
+                    activity.toast(CommonsR.string.unknown_error_occurred)
+                    return@runOnUiThread
+                }
                 activity.config.timerLastConfig = timer
                 callback(id)
                 dialog.dismiss()

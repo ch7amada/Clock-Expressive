@@ -26,6 +26,7 @@ class App : FossifyApp(), LifecycleObserver {
         super.onCreate()
         ProcessLifecycleOwner.get().lifecycle.addObserver(this)
         EventBus.getDefault().register(this)
+        Stopwatch.init(this)
         // Every process start, for example after a reboot, picks up the timers that were left running.
         timerHelper.reconcile()
     }

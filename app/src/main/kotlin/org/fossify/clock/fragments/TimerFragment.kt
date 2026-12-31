@@ -45,6 +45,8 @@ import org.fossify.clock.models.Timer
 import org.fossify.clock.models.TimerEvent
 import org.fossify.clock.models.TimerState
 import org.fossify.clock.models.millisToNextSecond
+import org.fossify.clock.ui.components.Deletion
+import org.fossify.clock.ui.components.UndoBar
 import org.fossify.clock.ui.dialogs.showPermissionExplanation
 import org.fossify.clock.ui.theme.ClockTheme
 import org.fossify.clock.ui.timer.TimerListItem
@@ -65,6 +67,7 @@ class TimerFragment : Fragment() {
     private var now by mutableLongStateOf(SystemClock.elapsedRealtime())
     private var rows by mutableStateOf<List<TimerListItem>?>(null)
     private var selectedIds by mutableStateOf(emptySet<Int>())
+    private var deletion by mutableStateOf<Deletion?>(null)
     private var timerIdToScrollTo by mutableStateOf<Int?>(null)
     private var refreshRequest = 0L
     private val pendingDeletes = mutableSetOf<Int>()
@@ -117,6 +120,7 @@ class TimerFragment : Fragment() {
                         if (timerIdToScrollTo == id) timerIdToScrollTo = null
                     },
                 )
+                UndoBar(deletion, onDone = { deletion = null })
             }
         }
     }
@@ -144,6 +148,7 @@ class TimerFragment : Fragment() {
 
     override fun onDestroyView() {
         clearSelection()
+        deletion = null
         pendingResets.clear()
         timers = emptyList()
         rows = null
@@ -359,6 +364,7 @@ class TimerFragment : Fragment() {
         val activity = activity as? SimpleActivity ?: return
         val ids = selectedIds
         if (ids.isEmpty()) return
+        val toDelete = timers.filter { it.id in ids }
         pendingDeletes.addAll(ids)
         publishTimers(timers.filterNot { it.id in ids })
         clearSelection()
@@ -366,6 +372,19 @@ class TimerFragment : Fragment() {
             EventBus.getDefault().post(TimerEvent.Delete(id))
             activity.hideTimerNotification(id)
         }
+        val text = toDelete.joinToString { it.label.ifEmpty { it.seconds.getFormattedDuration() } }
+        deletion = Deletion(text) { restoreTimers(toDelete) }
+    }
+
+    /** Running timers go on as if nothing had happened. */
+    private fun restoreTimers(deleted: List<Timer>) {
+        val timerHelper = context?.timerHelper ?: return
+        pendingDeletes.removeAll(deleted.mapNotNull { it.id }.toSet())
+        deleted.forEach { timer ->
+            val state = timer.state.takeUnless { it is TimerState.Finished } ?: TimerState.Idle
+            timerHelper.insertOrUpdateTimer(timer.copy(state = state))
+        }
+        refreshTimers()
     }
 
     @Subscribe(threadMode = ThreadMode.MAIN)
@@ -384,8 +403,8 @@ class TimerFragment : Fragment() {
 
     private fun openEditTimer(timer: Timer) {
         val activity = activity as? SimpleActivity ?: return
-        currentEditTimerDialog = EditTimerDialog(activity, timer) {
-            currentEditTimerDialog = null
+        if (currentEditTimerDialog != null) return
+        currentEditTimerDialog = EditTimerDialog(activity, timer, onDismiss = { currentEditTimerDialog = null }) {
             refreshTimers()
         }
     }
