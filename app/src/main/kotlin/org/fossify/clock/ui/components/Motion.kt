@@ -114,16 +114,16 @@ internal class PressSource : MutableInteractionSource {
         source.emit(interaction)
     }
 
+    override fun tryEmit(interaction: Interaction): Boolean {
+        track(interaction)
+        return source.tryEmit(interaction)
+    }
+
     /**
      * For a clickable that gets no interaction source, so that it creates its own one and the [indication] only when it
      * is touched for the first time.
      */
     fun withIndication(indication: IndicationNodeFactory): IndicationNodeFactory = Reporting(indication, this)
-
-    override fun tryEmit(interaction: Interaction): Boolean {
-        track(interaction)
-        return source.tryEmit(interaction)
-    }
 
     private fun track(interaction: Interaction) {
         when (interaction) {
