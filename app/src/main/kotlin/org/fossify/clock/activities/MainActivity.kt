@@ -204,12 +204,14 @@ class MainActivity : SimpleActivity() {
     @SuppressLint("NewApi")
     private fun checkShortcuts() {
         val appIconColor = config.appIconColor
-        if (config.lastHandledShortcutColor != appIconColor) {
+        val label = getString(R.string.start_stopwatch)
+        if (config.lastHandledShortcutColor != appIconColor || config.lastShortcutLabel != label) {
             lifecycleScope.launch(Dispatchers.IO) {
-                val stopWatchShortcutInfo = getLaunchStopwatchShortcut(appIconColor)
+                val stopWatchShortcutInfo = getLaunchStopwatchShortcut(label, appIconColor)
                 try {
                     shortcutManager.dynamicShortcuts = listOf(stopWatchShortcutInfo)
                     config.lastHandledShortcutColor = appIconColor
+                    config.lastShortcutLabel = label
                 } catch (_: Exception) {
                 }
             }
@@ -217,8 +219,7 @@ class MainActivity : SimpleActivity() {
     }
 
     @SuppressLint("NewApi")
-    private fun getLaunchStopwatchShortcut(appIconColor: Int): ShortcutInfo {
-        val newEvent = getString(R.string.start_stopwatch)
+    private fun getLaunchStopwatchShortcut(label: String, appIconColor: Int): ShortcutInfo {
         val drawable = resources.getDrawable(R.drawable.shortcut_stopwatch)
         (drawable as LayerDrawable)
             .findDrawableByLayerId(R.id.shortcut_stopwatch_background)
@@ -232,8 +233,8 @@ class MainActivity : SimpleActivity() {
         }
 
         return ShortcutInfo.Builder(this, STOPWATCH_SHORTCUT_ID)
-            .setShortLabel(newEvent)
-            .setLongLabel(newEvent)
+            .setShortLabel(label)
+            .setLongLabel(label)
             .setIcon(Icon.createWithBitmap(bmp))
             .setIntent(intent)
             .build()

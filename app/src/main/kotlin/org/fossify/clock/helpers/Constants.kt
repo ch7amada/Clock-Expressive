@@ -43,6 +43,7 @@ const val STOPWATCH = "stopwatch"
 const val STOPWATCH_LAPS_SORT_BY = "stopwatch_laps_sort_by"
 const val DATA_EXPORT_EXTENSION = ".json"
 const val LAST_DATA_EXPORT_PATH = "last_alarms_export_path"
+const val LAST_SHORTCUT_LABEL = "last_shortcut_label"
 const val MIGRATE_FIRST_DAY_OF_WEEK = "migrate_first_day_of_week"
 
 const val TABS_COUNT = 4

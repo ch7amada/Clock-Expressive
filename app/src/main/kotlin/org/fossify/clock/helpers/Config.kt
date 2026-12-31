@@ -213,6 +213,10 @@ class Config(context: Context) : BaseConfig(context) {
         }
 
     @Deprecated("Remove this method in future releases")
+    var lastShortcutLabel: String?
+        get() = prefs.getString(LAST_SHORTCUT_LABEL, null)
+        set(label) = prefs.edit { putString(LAST_SHORTCUT_LABEL, label) }
+
     var migrateFirstDayOfWeek: Boolean
         get() = prefs.getBoolean(MIGRATE_FIRST_DAY_OF_WEEK, true)
         set(migrateFirstDayOfWeek) = prefs.edit {
