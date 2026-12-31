@@ -20,7 +20,6 @@ import org.fossify.clock.models.Timer
 import org.fossify.commons.extensions.notificationManager
 import org.fossify.commons.helpers.SILENT
 
-private const val CHANNEL_ID = "finished_timers"
 private const val FALLBACK_CHANNEL_PREFIX = "timer_fallback_"
 
 /** Until version 1.6 the system rang, with a channel for every timer. Later test versions had shared ones. */
@@ -46,8 +45,8 @@ internal class TimerNotificationHelper(private val context: Context) {
 
     /** Only the timer that [isRinging] pops up, or opens the ringing screen if the phone is locked. */
     fun buildFinishedTimer(timer: Timer, isRinging: Boolean): Notification {
-        createChannel(CHANNEL_ID)
-        val builder = notificationBuilder(timer, CHANNEL_ID).setSilent(!isRinging)
+        createChannel(FINISHED_TIMERS_CHANNEL_ID)
+        val builder = notificationBuilder(timer, FINISHED_TIMERS_CHANNEL_ID).setSilent(!isRinging)
         if (isRinging) {
             val intent = Intent(context, AlarmActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             builder.setFullScreenIntent(

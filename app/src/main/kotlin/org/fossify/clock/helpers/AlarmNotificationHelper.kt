@@ -17,7 +17,15 @@ import org.fossify.clock.extensions.getOpenAlarmTabIntent
 import org.fossify.clock.extensions.getSnoozePendingIntent
 import org.fossify.clock.extensions.getStopAlarmPendingIntent
 import org.fossify.clock.models.Alarm
+import org.fossify.clock.models.Reminder
 import org.fossify.commons.extensions.notificationManager
+
+/** Whether the user sees the notification of [reminder] while it rings. */
+internal fun Context.canShowNotification(reminder: Reminder): Boolean {
+    val channelId = if (reminder is Alarm) ALARM_NOTIFICATION_CHANNEL_ID else FINISHED_TIMERS_CHANNEL_ID
+    val importance = notificationManager.getNotificationChannel(channelId)?.importance
+    return notificationManager.areNotificationsEnabled() && importance != NotificationManager.IMPORTANCE_NONE
+}
 
 /**
  * Helper class to handle alarm notifications in the app.
@@ -25,13 +33,6 @@ import org.fossify.commons.extensions.notificationManager
  * and posting notifications for missed alarms.
  */
 class AlarmNotificationHelper(private val context: Context) {
-
-    /** False if the user blocked the notification of ringing alarms, and with it the ringing screen. */
-    fun canShowActiveAlarm(): Boolean {
-        val manager = context.notificationManager
-        val importance = manager.getNotificationChannel(ALARM_NOTIFICATION_CHANNEL_ID)?.importance
-        return manager.areNotificationsEnabled() && importance != NotificationManager.IMPORTANCE_NONE
-    }
 
     /**
      * Builds and returns the active alarm notification to be shown in the foreground service.

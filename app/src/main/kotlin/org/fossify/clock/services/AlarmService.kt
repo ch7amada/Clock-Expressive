@@ -37,6 +37,7 @@ import org.fossify.clock.helpers.AlarmNotificationHelper
 import org.fossify.clock.helpers.INVALID_TIMER_ID
 import org.fossify.clock.helpers.TIMER_ID
 import org.fossify.clock.helpers.TimerNotificationHelper
+import org.fossify.clock.helpers.canShowNotification
 import org.fossify.clock.models.Alarm
 import org.fossify.clock.models.Reminder
 import org.fossify.clock.models.Timer
@@ -123,6 +124,9 @@ class AlarmService : Service() {
     private var isForeground = false
     private var notificationId = ALARM_NOTIFICATION_ID
     private var mediaPlayer: MediaPlayer? = null
+
+    /** Whether other sound is paused by the notification, see [pauseOtherSound]. */
+    private var isNotificationPausing = false
     private var gain = 1f
     private var volumeToReach = 0
     private var risingSince = 0L
@@ -203,6 +207,7 @@ class AlarmService : Service() {
         if (active == null) {
             stopAlarmEffects()
             audioManager.abandonAudioFocusRequest(PAUSE_OTHER_SOUND)
+            isNotificationPausing = false
             wakeLock.release()
             // If another START is on its way, the service has to stay in the foreground for it. After a restart
             // Android may not let it come back.
@@ -218,8 +223,8 @@ class AlarmService : Service() {
             notificationId = if (previousId == ALARM_NOTIFICATION_ID) previousId + 1 else ALARM_NOTIFICATION_ID
             showNotification(buildNotification(active))
             notificationManager.cancel(previousId)
-            if (active is Alarm && !notificationHelper.canShowActiveAlarm()) {
-                // The system only allows this while the app is open. Otherwise the alarm waits for that.
+            if (!canShowNotification(active)) {
+                // The system only allows this while the app is open. Otherwise the reminder waits for that.
                 openRingingAlarm()
             }
         }
@@ -263,9 +268,14 @@ class AlarmService : Service() {
         }
     }
 
-    private fun buildNotification(reminder: Reminder) = when (reminder) {
-        is Alarm -> notificationHelper.buildActiveAlarmNotification(reminder)
-        is Timer -> timerNotificationHelper.buildFinishedTimer(reminder, isRinging = true)
+    private fun buildNotification(reminder: Reminder): Notification {
+        val notification = when (reminder) {
+            is Alarm -> notificationHelper.buildActiveAlarmNotification(reminder)
+            is Timer -> timerNotificationHelper.buildFinishedTimer(reminder, isRinging = true)
+        }
+        // The next one has to go on with the silence, or music starts again when the previous one is gone.
+        val pauses = isNotificationPausing && reminder.soundUri != SILENT
+        return if (pauses) notificationHelper.withSilentSound(notification) else notification
     }
 
     private fun showNotification(notification: Notification) {
@@ -288,11 +298,12 @@ class AlarmService : Service() {
     private fun pauseOtherSound(reminder: Reminder) {
         if (reminder.soundUri == SILENT) {
             audioManager.abandonAudioFocusRequest(PAUSE_OTHER_SOUND)
-        } else if (!inCall) {
+        } else if (!inCall && !isNotificationPausing) {
             // Apps for calls over the internet may hang up when they lose the focus.
             val result = audioManager.requestAudioFocus(PAUSE_OTHER_SOUND)
             if (result == AudioManager.AUDIOFOCUS_REQUEST_FAILED && audioManager.isMusicActive) {
-                showNotification(notificationHelper.withSilentSound(buildNotification(reminder)))
+                isNotificationPausing = true
+                showNotification(buildNotification(reminder))
             }
         }
     }

@@ -23,6 +23,7 @@ import org.fossify.clock.extensions.getFormattedTime
 import org.fossify.clock.extensions.timerHelper
 import org.fossify.clock.helpers.ALARM_ID
 import org.fossify.clock.helpers.MAX_SNOOZE_MINUTES
+import org.fossify.clock.helpers.canShowNotification
 import org.fossify.clock.helpers.getPassedSeconds
 import org.fossify.clock.models.Alarm
 import org.fossify.clock.models.Reminder
@@ -39,10 +40,11 @@ import org.fossify.commons.helpers.isOreoMr1Plus
 
 /**
  * Shows the alarm that rings, if there is one. For the app this is the only way to stop it when notifications are
- * blocked. A finished timer can also be stopped in the list of timers.
+ * blocked. A finished timer can also be stopped in the list of timers, so it is shown only if they are.
  */
 internal fun Context.openRingingAlarm() {
-    if (AlarmService.ringing.value.alarms.isNotEmpty()) {
+    val active = AlarmService.ringing.value.active ?: return
+    if (active is Alarm || !canShowNotification(active)) {
         startActivity(Intent(this, AlarmActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 }
