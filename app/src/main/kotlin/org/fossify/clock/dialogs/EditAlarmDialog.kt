@@ -26,11 +26,10 @@ import org.fossify.clock.activities.SimpleActivity
 import org.fossify.clock.extensions.alarmController
 import org.fossify.clock.extensions.checkAlarmsWithDeletedSoundUri
 import org.fossify.clock.extensions.config
+import org.fossify.clock.extensions.explainAlarmPermissions
 import org.fossify.clock.extensions.getFormattedTime
-import org.fossify.clock.extensions.handleFullScreenNotificationsPermission
 import org.fossify.clock.extensions.rotateWeekdays
 import org.fossify.clock.helpers.getCurrentDayMinutes
-import org.fossify.clock.helpers.updateNonRecurringAlarmDay
 import org.fossify.clock.models.Alarm
 import org.fossify.clock.ui.dialogs.AlarmEditorContent
 import org.fossify.clock.ui.dialogs.showAlarmTimePicker
@@ -52,6 +51,7 @@ class EditAlarmDialog(
         restoreLastAlarm()
     }
 
+    private val stored = alarm.copy()
     private val dialog = ComponentDialog(activity, android.R.style.Theme_DeviceDefault_NoActionBar)
     private val label = TextFieldState(initialText = alarm.label)
     private var timeInMinutes by mutableIntStateOf(alarm.timeInMinutes)
@@ -94,7 +94,8 @@ class EditAlarmDialog(
         dialog.setContentView(ComposeView(dialog.context).apply {
             setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
             setContent {
-                LaunchedEffect(Unit) {
+                LaunchedEffect(days <= 0) {
+                    if (days > 0) return@LaunchedEffect
                     activity.repeatOnLifecycle(Lifecycle.State.STARTED) {
                         while (true) {
                             currentDayMinutes = getCurrentDayMinutes()
@@ -109,10 +110,10 @@ class EditAlarmDialog(
                             showSeconds = false,
                             makeAmPmSmaller = false,
                         ).toString(),
-                        daylessLabel = if (days <= 0) {
-                            if (timeInMinutes > currentDayMinutes) CommonsR.string.today else CommonsR.string.tomorrow
-                        } else {
-                            null
+                        daylessLabel = when {
+                            days > 0 -> null
+                            isToday(currentDayMinutes) -> CommonsR.string.today
+                            else -> CommonsR.string.tomorrow
                         },
                         dayIndexes = dayIndexes,
                         days = days,
@@ -135,6 +136,16 @@ class EditAlarmDialog(
         })
         dialog.show()
         dialog.window?.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+    }
+
+    /** An alarm that is snoozed and keeps its time does not get a new day. */
+    private fun isToday(currentDayMinutes: Int): Boolean {
+        val edited = stored.copy(timeInMinutes = timeInMinutes, days = days)
+        return if (stored.keepsSnooze(edited, System.currentTimeMillis())) {
+            stored.isToday()
+        } else {
+            timeInMinutes > currentDayMinutes
+        }
     }
 
     private fun restoreLastAlarm() {
@@ -193,18 +204,9 @@ class EditAlarmDialog(
             return
         }
 
-        updateNonRecurringAlarmDay(alarm)
-        days = alarm.days
         alarm.label = label.text.toString().trim()
         alarm.oneShot = false
-
-        if (alarm.isEnabled) {
-            activity.handleFullScreenNotificationsPermission { granted ->
-                if (granted && dialog.isShowing) persistAlarm()
-            }
-        } else {
-            persistAlarm()
-        }
+        persistAlarm()
     }
 
     private fun persistAlarm() {
@@ -225,10 +227,14 @@ class EditAlarmDialog(
             }
             alarm.id = alarmId
             appContext.config.alarmLastConfig = alarm
-            callback(alarmId)
-            if (dialog.isShowing) {
-                dialog.dismiss()
-            }
+            if (alarm.isEnabled) activity.explainAlarmPermissions(::finish) else finish()
+        }
+    }
+
+    private fun finish() {
+        callback(alarm.id)
+        if (dialog.isShowing) {
+            dialog.dismiss()
         }
     }
 

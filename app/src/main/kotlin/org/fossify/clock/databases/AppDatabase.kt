@@ -41,6 +41,12 @@ abstract class AppDatabase : RoomDatabase() {
             return db!!
         }
 
+        /** The next use opens it again. */
+        fun closeInstance() = synchronized(AppDatabase::class) {
+            db?.close()
+            db = null
+        }
+
         private fun insertDefaultTimer(context: Context, db: SupportSQLiteDatabase) {
             val timer = context.createNewTimer()
             db.execSQL(

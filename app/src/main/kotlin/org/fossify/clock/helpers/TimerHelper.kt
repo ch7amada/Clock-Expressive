@@ -3,6 +3,7 @@ package org.fossify.clock.helpers
 import android.content.Context
 import android.database.sqlite.SQLiteException
 import android.os.SystemClock
+import android.util.Log
 import org.fossify.clock.extensions.config
 import org.fossify.clock.extensions.hideNotification
 import org.fossify.clock.extensions.timerDb
@@ -90,6 +91,17 @@ class TimerHelper(val context: Context) {
             finishDueTimers()
         }
         EventBus.getDefault().post(TimerEvent.Refresh)
+    }
+
+    /** For timers restored from another phone, whose boots are counted independently. */
+    fun forgetBoot() = inBackground {
+        synchronized(lock) {
+            // The settings may still be those from before the restore.
+            context.config.mayHaveRunningTimers = true
+            timerDao.getTimers().forEach { timer ->
+                (timer.state as? TimerState.Running)?.let { timerDao.updateState(timer.id!!, it.withoutBoot()) }
+            }
+        }
     }
 
     /** Finishes timers that are due and schedules the next wake-up. Safe to call at any time. */
@@ -212,6 +224,21 @@ class TimerHelper(val context: Context) {
         // One thread keeps the actions of the user in order.
         private val executor = newSerialExecutor("TimerHelper")
 
-        private fun inBackground(block: () -> Unit) = if (isOnMainThread()) executor.execute(block) else block()
+        /** Waits for the changes that were asked for before. */
+        fun awaitChanges() {
+            executor.submit {}.get()
+        }
+
+        private fun inBackground(block: () -> Unit) =
+            if (isOnMainThread()) executor.execute { attempt(block) } else attempt(block)
+
+        /** Every process start gets here, also one for an alarm, which has to ring when the storage is full. */
+        private fun attempt(block: () -> Unit) {
+            try {
+                block()
+            } catch (e: SQLiteException) {
+                Log.e("TimerHelper", "Timers are not available", e)
+            }
+        }
     }
 }

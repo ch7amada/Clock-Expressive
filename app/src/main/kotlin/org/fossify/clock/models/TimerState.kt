@@ -5,6 +5,7 @@ import kotlinx.serialization.Transient
 import kotlin.math.abs
 
 private const val NOT_ANCHORED = 0
+private const val UNKNOWN_BOOT = Int.MIN_VALUE
 internal const val MAX_WALL_DRIFT = 1000L // small enough to ignore, so that it causes no writes
 
 /**
@@ -43,6 +44,9 @@ sealed class TimerState {
         /** Remaining time of a timer that was anchored during the current boot. */
         fun remaining(elapsed: Long): Long =
             (if (bootCount == NOT_ANCHORED) tick else endsAtElapsed - elapsed).coerceAtMost(tick).coerceAtLeast(0)
+
+        /** Leaves only the wall clock to tell the end of a timer that was anchored on another device. */
+        fun withoutBoot(): Running = if (bootCount == NOT_ANCHORED) this else copy(bootCount = UNKNOWN_BOOT)
 
         /** Fixes the end of rows from older versions, backups and previous boots, or after a wall clock change. */
         fun anchored(clock: TimerClock): Running {

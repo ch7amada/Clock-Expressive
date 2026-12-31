@@ -49,6 +49,16 @@ class TimerStateTest {
     }
 
     @Test
+    fun `a timer restored on another phone only trusts the wall clock`() {
+        val otherPhone = TimerClock(elapsed = 900_000_000, wall = start.wall + 4_000, bootCount = start.bootCount)
+        val restored = started.withoutBoot()
+        assertEquals(6_000, restored.remaining(otherPhone))
+        assertEquals(Running(10_000, 6_000, 900_006_000, start.wall + 10_000, 7), restored.anchored(otherPhone))
+        val old = Running(duration = 10_000, tick = 3_000)
+        assertSame("rows of old versions have no end", old, old.withoutBoot())
+    }
+
+    @Test
     fun `a clock change before a reboot does not change the remaining time`() {
         listOf(-3_600_000L, 3_600_000L).forEach { change ->
             val changed = after(2_000).let { it.copy(wall = it.wall + change) }

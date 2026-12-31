@@ -166,7 +166,7 @@ class AlarmService : Service() {
         val alarmId = intent?.getIntExtra(ALARM_ID, -1) ?: -1
         val state = ringing.value
         when (intent?.action) {
-            ACTION_START_ALARM -> start(applicationContext.dbHelper.getAlarmWithId(alarmId)?.let(state::start))
+            ACTION_START_ALARM -> start(applicationContext.dbHelper.getAlarmToRing(alarmId)?.let(state::start))
             ACTION_START_TIMER -> start(state.start(Json.decodeFromString<Timer>(intent.getStringExtra(TIMER)!!)))
             ACTION_STOP_TIMER -> update(state.stopTimer(intent.getIntExtra(TIMER_ID, INVALID_TIMER_ID)))
             ACTION_STOP_ALARM -> update(state.stop(alarmId))

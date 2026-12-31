@@ -50,6 +50,7 @@ const val EDITED_TIME_ZONE_SEPARATOR = ":"
 const val ALARM_ID = "alarm_id"
 const val NOTIFICATION_ID = "notification_id"
 const val RING_AT = "ring_at"
+const val IS_SNOOZE = "is_snooze"
 const val DEFAULT_ALARM_MINUTES = 480
 const val DEFAULT_MAX_ALARM_REMINDER_SECS = 300
 const val DEFAULT_MAX_TIMER_REMINDER_SECS = 60

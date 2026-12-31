@@ -5,9 +5,8 @@ import android.content.Context
 import android.content.Intent
 import org.fossify.clock.extensions.alarmController
 import org.fossify.clock.extensions.goAsync
-import org.fossify.clock.extensions.hideNotification
 import org.fossify.clock.helpers.ALARM_ID
-import org.fossify.clock.helpers.UPCOMING_ALARM_NOTIFICATION_ID
+import org.fossify.clock.helpers.IS_SNOOZE
 
 /**
  * Receiver responsible for sounding alarms. It is also responsible for hiding the
@@ -19,13 +18,8 @@ class AlarmReceiver : BroadcastReceiver() {
         val id = intent.getIntExtra(ALARM_ID, -1)
         if (id == -1) return
 
-        cancelUpcomingAlarmNotification(context)
         goAsync {
-            context.alarmController.onAlarmTriggered(id)
+            context.alarmController.onAlarmTriggered(id, isSnooze = intent.getBooleanExtra(IS_SNOOZE, false))
         }
-    }
-
-    private fun cancelUpcomingAlarmNotification(context: Context) {
-        context.hideNotification(UPCOMING_ALARM_NOTIFICATION_ID)
     }
 }

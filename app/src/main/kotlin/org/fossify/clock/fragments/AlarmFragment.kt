@@ -4,6 +4,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.database.sqlite.SQLiteException
 import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
@@ -29,9 +30,9 @@ import org.fossify.clock.extensions.alarmController
 import org.fossify.clock.extensions.config
 import org.fossify.clock.extensions.createNewAlarm
 import org.fossify.clock.extensions.dbHelper
+import org.fossify.clock.extensions.explainAlarmPermissions
 import org.fossify.clock.extensions.firstDayOrder
 import org.fossify.clock.extensions.getFormattedTime
-import org.fossify.clock.extensions.handleFullScreenNotificationsPermission
 import org.fossify.clock.helpers.DEFAULT_ALARM_MINUTES
 import org.fossify.clock.helpers.SORT_BY_ALARM_TIME
 import org.fossify.clock.helpers.SORT_BY_DATE_AND_TIME
@@ -48,6 +49,7 @@ import org.fossify.clock.ui.components.UndoBar
 import org.fossify.clock.ui.dialogs.showFirstAlarmWarning
 import org.fossify.clock.ui.theme.ClockTheme
 import org.fossify.commons.extensions.getSelectedDaysString
+import org.fossify.commons.extensions.showErrorToast
 import org.fossify.commons.extensions.toast
 import org.fossify.commons.helpers.EVERY_DAY_BIT
 import org.fossify.commons.helpers.SORT_BY_CUSTOM
@@ -139,7 +141,12 @@ class AlarmFragment : Fragment() {
         alarmLoad?.cancel()
         alarmLoad = owner.lifecycleScope.launch {
             val (sortedAlarms, builtRows) = withContext(Dispatchers.IO) {
-                val loadedAlarms = context.dbHelper.getAlarms()
+                val loadedAlarms = try {
+                    context.dbHelper.getAlarms()
+                } catch (e: SQLiteException) {
+                    context.showErrorToast(e)
+                    return@withContext null
+                }
                 val config = context.config
                 val sorted = when (config.alarmSort) {
                     SORT_BY_ALARM_TIME -> loadedAlarms.sortedBy { it.timeInMinutes }
@@ -163,7 +170,7 @@ class AlarmFragment : Fragment() {
                     else -> loadedAlarms
                 }
                 sorted to buildAlarmRows(context, sorted)
-            }
+            } ?: return@launch
             this@AlarmFragment.alarms = sortedAlarms
             rows = builtRows
             clearSelection()
@@ -305,9 +312,8 @@ class AlarmFragment : Fragment() {
 
     private fun enableAlarm(id: Int) {
         val activity = activity as? SimpleActivity ?: return
-        activity.handleFullScreenNotificationsPermission { granted ->
-            if (granted) updateAlarmEnabledState(id, true) else setupAlarms()
-        }
+        updateAlarmEnabledState(id, true)
+        activity.explainAlarmPermissions()
     }
 
     private fun updateAlarmEnabledState(id: Int, enabled: Boolean) {

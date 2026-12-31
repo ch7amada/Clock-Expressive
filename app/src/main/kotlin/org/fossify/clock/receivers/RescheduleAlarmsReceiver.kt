@@ -19,16 +19,13 @@ class RescheduleAlarmsReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         // Other apps can send anything here.
         if (intent.action !in ACTIONS) return
-        val clockChanged = intent.action == Intent.ACTION_TIME_CHANGED ||
-            intent.action == Intent.ACTION_TIMEZONE_CHANGED
-        if (RestoreAgent.postponeReschedule(context, clockChanged)) return
-
+        val clockChanged = intent.action == Intent.ACTION_TIME_CHANGED
         goAsync {
-            context.alarmController.rescheduleEnabledAlarms(clockChanged)
-            context.timerHelper.reconcile()
-            updateRunningTimers(context)
-            if (intent.action == Intent.ACTION_TIME_CHANGED) {
-                Stopwatch.reanchor()
+            RestoreAgent.rescheduleWhenComplete(context, clockChanged) {
+                context.alarmController.rescheduleEnabledAlarms(clockChanged)
+                context.timerHelper.reconcile()
+                updateRunningTimers(context)
+                if (clockChanged) Stopwatch.reanchor()
             }
         }
     }

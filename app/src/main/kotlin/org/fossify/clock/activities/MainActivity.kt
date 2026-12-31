@@ -75,7 +75,7 @@ import org.fossify.clock.BuildConfig
 import org.fossify.clock.R
 import org.fossify.clock.extensions.alarmController
 import org.fossify.clock.extensions.config
-import org.fossify.clock.extensions.handleFullScreenNotificationsPermission
+import org.fossify.clock.extensions.explainAlarmPermissions
 import org.fossify.clock.extensions.syncCommonsAutoThemeColors
 import org.fossify.clock.fragments.AlarmFragment
 import org.fossify.clock.fragments.ClockFragment
@@ -111,7 +111,6 @@ import org.fossify.commons.extensions.convertToBitmap
 import org.fossify.commons.extensions.launchMoreAppsFromUsIntent
 import org.fossify.commons.extensions.shortcutManager
 import org.fossify.commons.extensions.storeNewYourAlarmSound
-import org.fossify.commons.extensions.toast
 
 class MainActivity : SimpleActivity() {
     private lateinit var pagerState: PagerState
@@ -143,11 +142,7 @@ class MainActivity : SimpleActivity() {
             // The question would cover the ringing screen. It can wait for the next start.
             if (AlarmService.ringing.value.alarms.isNotEmpty()) return@rescheduleEnabledAlarmsAsync
             if (!isFinishing && !isDestroyed && summary.hasEnabledAlarms) {
-                handleFullScreenNotificationsPermission { granted ->
-                    if (!granted) {
-                        toast(org.fossify.commons.R.string.notifications_disabled)
-                    }
-                }
+                explainAlarmPermissions()
             }
         }
         schedulePostFirstFrameWork()

@@ -20,6 +20,7 @@ import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.ZonedDateTime
+import java.time.zone.ZoneOffsetTransition
 import java.util.TimeZone
 import kotlin.random.Random
 
@@ -223,35 +224,33 @@ class AlarmTimeTest {
             "Pacific/Auckland", "Pacific/Chatham", "Pacific/Kiritimati", "Pacific/Pago_Pago", "Antarctica/Troll",
         )
         zones.forEach { name ->
-            repeat(3) {
-                val zone = ZoneId.of(name)
-                val start = LocalDate.of(random.nextInt(2024, 2032), random.nextInt(1, 13), 1).atStartOfDay(zone)
-                val startMillis = start.toInstant().toEpochMilli()
-                // Every other alarm is at night, where the clocks are changed.
-                val time = if (random.nextBoolean()) random.nextInt(4 * 60) else random.nextInt(24 * 60)
-                val alarm = alarm("0:$time", random.nextInt(1, EVERY_DAY_BIT + 1))
-                val all = walkThroughYear(TimeZone.getTimeZone(name), startMillis, time, alarm.days)
+            val zone = ZoneId.of(name)
+            val start = LocalDate.of(random.nextInt(2024, 2032), random.nextInt(1, 13), 1).atStartOfDay(zone)
+            val startMillis = start.toInstant().toEpochMilli()
+            // Every other alarm is at night, where the clocks are changed.
+            val time = if (random.nextBoolean()) random.nextInt(4 * 60) else random.nextInt(24 * 60)
+            val alarm = alarm("0:$time", random.nextInt(1, EVERY_DAY_BIT + 1))
+            val all = walkThroughYear(TimeZone.getTimeZone(name), startMillis, time, alarm.days)
 
-                var now = startMillis - 1
-                val expected = all.toMutableList()
-                while (expected.isNotEmpty()) {
-                    if (random.nextInt(8) == 0 && expected.size > 1) {
-                        alarm.skippedDay = getNextRingDay(alarm.copy(skippedDay = 0), now, zone)!!.toEpochDay()
-                        expected.removeAt(0)
-                    }
-                    val next = expected.removeAt(0)
-                    // At any moment before the ring the answer has to be the same.
-                    listOf(now, random.nextLong(now, next), next - 1).forEach { moment ->
-                        assertEquals("$name $start $time ${alarm.days}", next, getNextRing(alarm, moment, zone))
-                    }
-                    now = next
+            var now = startMillis - 1
+            val expected = all.keys.toMutableList()
+            while (expected.isNotEmpty()) {
+                if (random.nextInt(8) == 0 && expected.size > 1) {
+                    alarm.skippedDay = all.getValue(expected.removeAt(0))
                 }
+                val next = expected.removeAt(0)
+                // At any moment before the ring the answer has to be the same.
+                listOf(now, random.nextLong(now, next), next - 1).forEach { moment ->
+                    assertEquals("$name $start $time ${alarm.days}", next, getNextRing(alarm, moment, zone))
+                }
+                now = next
             }
         }
     }
 
-    private fun walkThroughYear(zone: TimeZone, start: Long, time: Int, days: Int): List<Long> {
-        val rings = ArrayList<Long>()
+    /** @return the rings and the epoch day each of them belongs to */
+    private fun walkThroughYear(zone: TimeZone, start: Long, time: Int, days: Int): Map<Long, Long> {
+        val rings = LinkedHashMap<Long, Long>()
         var lastDayRung = -1L
         var before = start / MINUTE - 1 + zone.getOffset(start - MINUTE) / MINUTE
         var skipped = LongRange.EMPTY
@@ -268,11 +267,67 @@ class AlarmTimeTest {
                 val weekday = (day + 3) % 7 // 1 January 1970 was a Thursday
                 if (shown % (24 * 60) == time.toLong() && days shr weekday.toInt() and 1 == 1 && day > lastDayRung) {
                     lastDayRung = day
-                    rings.add(now)
+                    rings[now] = day
                 }
             }
         }
         return rings
+    }
+
+    /** Compares every kind of alarm around every clock change of every zone with [ringMoment]. */
+    @Test
+    fun `alarms are right at every clock change on earth`() {
+        ZoneId.getAvailableZoneIds().map(ZoneId::of).distinctBy { it.rules }.forEach { zone ->
+            clockChanges(zone).forEach { change ->
+                val millis = change.instant.toEpochMilli()
+                val moments = listOf(-60 * MINUTE, -1, 0, 30 * MINUTE).map { millis + it }
+                val alarms = alarmsAround(change)
+                val expected = alarms.associateWith { alarm -> moments.map { nextRing(alarm, it, zone) } }
+                val actual = alarms.associateWith { alarm -> moments.map { getNextRing(alarm, it, zone) } }
+                assertEquals("$zone $change", expected, actual)
+            }
+        }
+    }
+
+    private fun clockChanges(zone: ZoneId): Sequence<ZoneOffsetTransition> {
+        val end = Instant.parse("2030-01-01T00:00:00Z")
+        return generateSequence(zone.rules.nextTransition(Instant.parse("2025-01-01T00:00:00Z"))) {
+            zone.rules.nextTransition(it.instant)
+        }.takeWhile { it.instant < end }
+    }
+
+    private fun alarmsAround(change: ZoneOffsetTransition): List<Alarm> {
+        val day = change.dateTimeBefore.toLocalDate()
+        val before = change.dateTimeBefore.toLocalTime().toSecondOfDay() / 60
+        val after = change.dateTimeAfter.toLocalTime().toSecondOfDay() / 60
+        val times = listOf(0, before - 1, before, before + 30, after).map { it.mod(24 * 60) }
+        val days = listOf(EVERY_DAY_BIT, 1 shl day.dayOfWeek.value - 1, TODAY_BIT, TOMORROW_BIT)
+        return times.flatMap { time -> days.map { alarm("0:$time", it) } }
+            .flatMap { listOf(it, it.copy(skippedDay = day.toEpochDay())) }
+    }
+
+    private fun nextRing(alarm: Alarm, now: Long, zone: ZoneId): Long? {
+        val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
+        return (-1L..14).map(today::plusDays).filter {
+            when (alarm.days) {
+                TODAY_BIT -> it == today
+                TOMORROW_BIT -> it == today.plusDays(1)
+                else -> alarm.days shr it.dayOfWeek.value - 1 and 1 == 1
+            } && it.toEpochDay() != alarm.skippedDay
+        }.map { ringMoment(it.atTime(alarm.timeInMinutes / 60, alarm.timeInMinutes % 60), zone) }
+            .filter { it > now }
+            .minOrNull()
+    }
+
+    /** Local times that a change skips or repeats have the offset before it. */
+    private fun ringMoment(local: LocalDateTime, zone: ZoneId): Long {
+        val change = zone.rules.getTransition(local)
+        return local.toInstant(change?.offsetBefore ?: zone.rules.getOffset(local)).toEpochMilli()
+    }
+
+    @Test
+    fun `an alarm rings on 1 January 1970, where a phone with an empty battery may start`() {
+        assertNext("1970-01-01T07:00Z", alarm("07:00", EVERY_DAY_BIT), "1970-01-01T06:00Z", ZoneId.of("UTC"))
     }
 
     @Test
