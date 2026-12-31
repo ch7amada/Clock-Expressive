@@ -13,7 +13,9 @@ import androidx.compose.animation.core.snap
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
+import androidx.compose.foundation.IndicationNodeFactory
 import androidx.compose.foundation.interaction.Interaction
+import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.lazy.LazyItemScope
@@ -32,6 +34,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.node.DelegatableNode
+import androidx.compose.ui.node.DelegatingNode
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.channels.Channel
@@ -110,6 +114,12 @@ internal class PressSource : MutableInteractionSource {
         source.emit(interaction)
     }
 
+    /**
+     * For a clickable that gets no interaction source, so that it creates its own one and the [indication] only when it
+     * is touched for the first time.
+     */
+    fun withIndication(indication: IndicationNodeFactory): IndicationNodeFactory = Reporting(indication, this)
+
     override fun tryEmit(interaction: Interaction): Boolean {
         track(interaction)
         return source.tryEmit(interaction)
@@ -122,6 +132,21 @@ internal class PressSource : MutableInteractionSource {
             is PressInteraction.Cancel -> presses -= interaction.press
         }
         pressed = presses.isNotEmpty()
+    }
+
+    private data class Reporting(
+        private val indication: IndicationNodeFactory,
+        private val target: PressSource,
+    ) : IndicationNodeFactory {
+        override fun create(interactionSource: InteractionSource): DelegatableNode = object : DelegatingNode() {
+            init {
+                delegate(indication.create(interactionSource))
+            }
+
+            override fun onAttach() {
+                coroutineScope.launch { interactionSource.interactions.collect(target::track) }
+            }
+        }
     }
 }
 

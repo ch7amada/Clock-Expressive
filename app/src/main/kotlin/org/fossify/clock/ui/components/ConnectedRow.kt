@@ -4,6 +4,7 @@ import android.animation.ValueAnimator
 import androidx.compose.animation.VectorConverter
 import androidx.compose.animation.core.VectorConverter
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.IndicationNodeFactory
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.focusable
@@ -95,7 +96,7 @@ internal fun ConnectedRowSurface(
     modifier: Modifier = Modifier,
     dragging: Boolean = false,
     contentColor: Color = contentColorFor(color),
-    content: @Composable (interactionSource: MutableInteractionSource) -> Unit,
+    content: @Composable (interactionSource: PressSource) -> Unit,
 ) {
     val motion = MaterialTheme.motionScheme
     val interactionSource = remember { PressSource() }
@@ -161,12 +162,13 @@ internal fun ConnectedRow(
         modifier = if (selecting) modifier.lift(dragging) else modifier,
         dragging = dragging,
     ) { interactionSource ->
+        val ripple = LocalIndication.current as IndicationNodeFactory
         Row(
             modifier = contentModifier
                 .then(if (selecting) Modifier.semantics { this.selected = selected } else Modifier)
                 .combinedClickable(
-                    interactionSource = interactionSource,
-                    indication = LocalIndication.current,
+                    interactionSource = null,
+                    indication = remember(ripple, interactionSource) { interactionSource.withIndication(ripple) },
                     onClick = onClick,
                     onLongClick = onLongClick,
                 )
