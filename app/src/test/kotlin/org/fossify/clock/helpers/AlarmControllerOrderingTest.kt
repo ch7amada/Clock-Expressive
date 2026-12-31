@@ -413,7 +413,7 @@ class AlarmControllerOrderingTest {
     }
 
     @Test
-    fun `an imported alarm is on if the backup has it on and never comes twice`() {
+    fun `a new imported alarm is on if the backup has it on, but an existing one stays off`() {
         val on = sampleAlarm(id = 0, label = "Same")
         val off = on.copy(isEnabled = false)
         listOf(listOf(on, off), listOf(off, on)).forEach { backup ->
@@ -427,10 +427,9 @@ class AlarmControllerOrderingTest {
 
             controller.setAlarmEnabled(1, enabled = false)
             awaitIdle(executor)
-            assertEquals(0, controller.importAlarms(listOf(off)))
-            assertEquals(1, controller.importAlarms(backup))
-            assertEquals(listOf(on.copy(id = 1)), store.getAlarms())
-            assertEquals(setOf(1), scheduler.scheduledAlarms.keys)
+            assertEquals(0, controller.importAlarms(backup))
+            assertEquals(listOf(off.copy(id = 1)), store.getAlarms())
+            assertEquals(emptySet<Int>(), scheduler.scheduledAlarms.keys)
         }
     }
 

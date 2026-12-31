@@ -201,28 +201,22 @@ private fun matchesImportedAlarm(alarm: Alarm, existingAlarm: Alarm): Boolean {
     return alarm.timeInMinutes == existingAlarm.timeInMinutes && daysMatch && soundMatches && metaMatches
 }
 
-/** The [alarms] of a backup that have to be saved: new ones without an id, and [existing] ones that get turned on. */
+/** The [alarms] of a backup that do not exist yet, without an id. What the user has turned off since stays off. */
 internal fun mergeImportedAlarms(
     alarms: List<Alarm>,
     existing: List<Alarm>,
     nowMillis: Long,
     zone: ZoneId,
 ): List<Alarm> {
-    val known = existing.toMutableList()
-    val toSave = ArrayList<Alarm>()
+    val new = ArrayList<Alarm>()
     for (alarm in alarms) {
-        val same = known.filter { matchesImportedAlarm(alarm, it) }
-        val target = when {
-            same.isEmpty() -> alarm.copy(id = 0).also(known::add)
-            alarm.isEnabled && same.none { it.isEnabled } -> same.first()
-            else -> continue
-        }
-        target.isEnabled = alarm.isEnabled
-        // The day of a one-time alarm is not part of the backup, and its time may have passed.
-        updateNonRecurringAlarmDay(target, nowMillis, zone)
-        if (same.isEmpty() || target.id > 0) toSave.add(target) // else it is a new one that is in there already
+        if (existing.any { matchesImportedAlarm(alarm, it) }) continue
+        val same = new.firstOrNull { matchesImportedAlarm(alarm, it) }
+        if (same == null) new.add(alarm.copy(id = 0)) else if (alarm.isEnabled) same.isEnabled = true
     }
-    return toSave
+    // The day of a one-time alarm is not part of the backup, and its time may have passed.
+    new.forEach { updateNonRecurringAlarmDay(it, nowMillis, zone) }
+    return new
 }
 
 /**
@@ -604,10 +598,9 @@ class AlarmController internal constructor(
 
     /**
      * Imports the alarms of a backup, all or none, and schedules them. Alarms that differ only in being on or off are
-     * the same one, both within the backup and compared to the existing ones. It is on if the backup has it on, as it
-     * is worse to miss an alarm than to turn one off again.
+     * the same one. Existing ones are left as they are. A new one is on if it is on anywhere in the backup.
      *
-     * @return how many alarms were added or turned on
+     * @return how many alarms were added
      */
     fun importAlarms(alarms: List<Alarm>): Int {
         if (alarms.isEmpty()) return 0
