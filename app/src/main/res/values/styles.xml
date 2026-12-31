@@ -4,6 +4,7 @@
     <!-- The starting window of every screen: light or dark like the app itself, not always dark like commons. -->
     <style name="AppTheme" parent="AppTheme.Base">
         <item name="android:windowBackground">@color/clock_window_background</item>
+        <item name="android:statusBarColor">@color/clock_window_background</item>
         <item name="android:windowLightStatusBar">@bool/light_system_bars</item>
     </style>
 
