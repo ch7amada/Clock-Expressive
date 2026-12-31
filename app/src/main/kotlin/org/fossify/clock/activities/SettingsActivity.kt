@@ -15,6 +15,7 @@ import org.fossify.clock.dialogs.ExportDataDialog
 import org.fossify.clock.extensions.alarmController
 import org.fossify.clock.extensions.config
 import org.fossify.clock.extensions.dbHelper
+import org.fossify.clock.extensions.explainAlarmPermissions
 import org.fossify.clock.extensions.timerDb
 import org.fossify.clock.extensions.updateWidgets
 import org.fossify.clock.helpers.DEFAULT_MAX_ALARM_REMINDER_SECS
@@ -240,5 +241,8 @@ class SettingsActivity : SimpleActivity() {
                 ImportHelper.ImportResult.IMPORT_FAIL -> org.fossify.commons.R.string.no_items_found
             }
         )
+        if (result == ImportHelper.ImportResult.IMPORT_OK && dbHelper.getEnabledAlarms().isNotEmpty()) {
+            runOnUiThread { if (!isFinishing && !isDestroyed) explainAlarmPermissions() }
+        }
     }
 }
