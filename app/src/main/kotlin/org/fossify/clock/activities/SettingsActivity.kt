@@ -78,12 +78,8 @@ class SettingsActivity : SimpleActivity() {
                             config.themeMode = it
                             syncApplicationNightMode(it)
                             applyResolvedWindowSurface()
-                            updateWidgets()
                         },
-                        onSelectPalette = {
-                            config.colorPalette = it
-                            updateWidgets()
-                        },
+                        onSelectPalette = { config.colorPalette = it },
                         onPurchaseThankYou = { launchPurchaseThankYouIntent() },
                         onChangeLanguage = {
                             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {

@@ -203,11 +203,12 @@ androidComponents {
     }
 }
 
-// Commons treats every non-Fossify package as a fake. Keep its activity
-// initialization and omit that branding dialog for this independent fork.
+// Keeps the activities of Commons, but omits two of their calls: the dialog that treats every non-Fossify package as a
+// fake, and the app lock, which cannot be turned on here and would drag its screens along.
 abstract class CommonsStartupVisitor : AsmClassVisitorFactory<InstrumentationParameters.None> {
     override fun isInstrumentable(classData: ClassData) =
-        classData.className == "org.fossify.commons.activities.BaseSimpleActivity"
+        classData.className == "org.fossify.commons.activities.BaseSimpleActivity" ||
+            classData.className == "org.fossify.commons.activities.BaseComposeActivity"
 
     override fun createClassVisitor(classContext: ClassContext, nextClassVisitor: ClassVisitor): ClassVisitor =
         object : ClassVisitor(Opcodes.ASM9, nextClassVisitor) {
@@ -219,19 +220,13 @@ abstract class CommonsStartupVisitor : AsmClassVisitorFactory<InstrumentationPar
                 exceptions: Array<out String>?,
             ): MethodVisitor {
                 val method = super.visitMethod(access, name, descriptor, signature, exceptions)
-                if (name != "onCreate" || descriptor != "(Landroid/os/Bundle;)V") return method
-
                 return object : MethodVisitor(Opcodes.ASM9, method) {
                     override fun visitMethodInsn(opcode: Int, owner: String, name: String, descriptor: String, isInterface: Boolean) {
-                        if (opcode == Opcodes.INVOKESTATIC &&
-                            owner == "org/fossify/commons/extensions/ActivityKt" &&
-                            name == "showModdedAppWarning" &&
-                            descriptor == "(Lorg/fossify/commons/activities/BaseSimpleActivity;)V"
-                        ) {
-                            // Remove the activity argument consumed by the omitted call.
-                            super.visitInsn(Opcodes.POP)
-                        } else {
-                            super.visitMethodInsn(opcode, owner, name, descriptor, isInterface)
+                        when (name + descriptor) {
+                            // The arguments of the omitted call are still taken off the stack.
+                            "showModdedAppWarning(Lorg/fossify/commons/activities/BaseSimpleActivity;)V" -> super.visitInsn(Opcodes.POP)
+                            "maybeLaunchAppUnlockActivity(Landroid/app/Activity;I)V" -> super.visitInsn(Opcodes.POP2)
+                            else -> super.visitMethodInsn(opcode, owner, name, descriptor, isInterface)
                         }
                     }
                 }

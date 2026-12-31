@@ -9,7 +9,7 @@ import android.content.Intent
 import android.os.Bundle
 import android.widget.RemoteViews
 import org.fossify.clock.R
-import org.fossify.clock.activities.SplashActivity
+import org.fossify.clock.activities.MainActivity
 
 class MyAnalogueTimeWidgetProvider : AppWidgetProvider() {
     override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
@@ -37,7 +37,7 @@ class MyAnalogueTimeWidgetProvider : AppWidgetProvider() {
     private fun getComponentName(context: Context) = ComponentName(context, this::class.java)
 
     private fun createAppOpenIntent(context: Context): PendingIntent {
-        val intent = Intent(context, SplashActivity::class.java)
+        val intent = Intent(context, MainActivity::class.java)
         return PendingIntent.getActivity(
             context,
             OPEN_APP_INTENT_ID,

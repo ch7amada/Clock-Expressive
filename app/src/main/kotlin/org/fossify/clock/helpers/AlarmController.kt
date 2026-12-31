@@ -26,9 +26,7 @@ import java.time.Instant
 import java.time.ZoneId
 import java.util.concurrent.Callable
 import java.util.concurrent.ExecutorService
-import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
-import java.util.concurrent.atomic.AtomicLong
 
 internal data class ScheduledAlarm(
     val alarm: Alarm,
@@ -192,7 +190,7 @@ class AlarmController internal constructor(
     ) : this(
         store = DbAlarmStore(db),
         scheduler = AndroidAlarmSchedulerGateway(context, bus),
-        executor = createSerialExecutor(),
+        executor = newSerialExecutor("AlarmController"),
         isMainThread = { Looper.myLooper() == Looper.getMainLooper() },
         env = AlarmClockEnv(),
     )
@@ -752,17 +750,9 @@ class AlarmController internal constructor(
 
     companion object {
         private const val MILLIS_PER_MINUTE = 60_000L
-        private val workerCounter = AtomicLong(0L)
 
         @Volatile
         private var instance: AlarmController? = null
-
-        internal fun createSerialExecutor(): ExecutorService =
-            Executors.newSingleThreadExecutor { runnable ->
-                Thread(runnable, "AlarmController-${workerCounter.incrementAndGet()}").apply {
-                    isDaemon = true
-                }
-            }
 
         fun getInstance(context: Context): AlarmController {
             val appContext = context.applicationContext as Application

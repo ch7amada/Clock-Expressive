@@ -5,7 +5,7 @@ import org.fossify.clock.R
 import org.fossify.clock.extensions.config
 import org.fossify.clock.helpers.REPOSITORY_NAME
 import org.fossify.clock.ui.theme.applyResolvedWindowSurface
-import org.fossify.clock.ui.theme.syncApplicationNightMode
+import org.fossify.clock.ui.theme.ensureApplicationNightMode
 import org.fossify.commons.activities.BaseSimpleActivity
 import org.fossify.commons.extensions.isCredentialStorageAvailable
 
@@ -16,7 +16,7 @@ open class SimpleActivity : BaseSimpleActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         if (isCredentialStorageAvailable) {
-            syncApplicationNightMode(config.themeMode)
+            ensureApplicationNightMode(config.themeMode)
         }
         super.onCreate(savedInstanceState)
         applyResolvedWindowSurface()

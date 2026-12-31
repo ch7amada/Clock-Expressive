@@ -10,15 +10,29 @@ import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
-import org.fossify.clock.extensions.config
-import org.fossify.clock.helpers.ClockAppearance
 import org.fossify.clock.helpers.ClockPalette
-import org.fossify.commons.extensions.isCredentialStorageAvailable
 
-fun Context.resolveClockColorScheme(): ColorScheme {
-    val appearance = if (isCredentialStorageAvailable) config.appearance else ClockAppearance()
-    val systemDark = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
-    return clockColorScheme(appearance.palette, appearance.mode.isDark(systemDark))
+private class ActiveScheme(
+    val configuration: Configuration,
+    val palette: ClockPalette,
+    val darkTheme: Boolean,
+    val colors: ColorScheme,
+)
+
+@Volatile
+private var activeScheme: ActiveScheme? = null
+
+/**
+ * The scheme every window and tab shows, resolved once until something it depends on changes. A new wallpaper or
+ * contrast changes the configuration too, through its assets.
+ */
+internal fun Context.activeColorScheme(palette: ClockPalette, darkTheme: Boolean): ColorScheme {
+    val configuration = resources.configuration
+    val active = activeScheme?.takeIf {
+        it.palette == palette && it.darkTheme == darkTheme && it.configuration == configuration
+    } ?: ActiveScheme(Configuration(configuration), palette, darkTheme, clockColorScheme(palette, darkTheme))
+    activeScheme = active
+    return active.colors
 }
 
 /**

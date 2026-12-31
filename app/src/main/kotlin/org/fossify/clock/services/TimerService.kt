@@ -65,8 +65,7 @@ class TimerService : Service() {
     }
 
     private fun updateNotification() {
-        timerHelper.getTimers { timers ->
-            val runningTimers = timers.filter { it.state is TimerState.Running }
+        timerHelper.getRunningTimers { runningTimers ->
             Handler(Looper.getMainLooper()).post {
                 when {
                     isStopping -> Unit
@@ -173,8 +172,7 @@ fun startTimerService(context: Context) {
 internal fun Context.isBackgroundRestricted() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P &&
     getSystemService(ActivityManager::class.java).isBackgroundRestricted
 
-private fun showRunningTimersWithoutService(context: Context) = context.timerHelper.getTimers { timers ->
-    val runningTimers = timers.filter { it.state is TimerState.Running }
+private fun showRunningTimersWithoutService(context: Context) = context.timerHelper.getRunningTimers { runningTimers ->
     if (runningTimers.isNotEmpty() && !isAppOnScreen()) {
         context.notificationManager.notify(
             TIMER_RUNNING_NOTIFICATION_ID,
@@ -189,8 +187,8 @@ private fun showRunningTimersWithoutService(context: Context) = context.timerHel
  */
 fun updateRunningTimers(context: Context) {
     if (TimerService.isRunning || isAppOnScreen()) return
-    context.timerHelper.getTimers { timers ->
-        if (timers.any { it.state is TimerState.Running }) {
+    context.timerHelper.getRunningTimers { runningTimers ->
+        if (runningTimers.isNotEmpty()) {
             startTimerService(context)
         } else {
             context.hideNotification(TIMER_RUNNING_NOTIFICATION_ID)

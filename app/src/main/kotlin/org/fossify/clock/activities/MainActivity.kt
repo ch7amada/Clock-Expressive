@@ -68,6 +68,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import java.time.temporal.WeekFields
 import java.util.Locale
+import kotlin.math.absoluteValue
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import org.fossify.clock.BuildConfig
@@ -497,9 +498,7 @@ class MainActivity : SimpleActivity() {
         }
     }
 
-    fun updateClockTabAlarm() {
-        mountedTab<ClockFragment>()?.updateAlarm()
-    }
+    fun isTabVisible(page: Int) = pagerState.getOffsetDistanceInPages(page).absoluteValue < 1
 
     private inline fun <reified T : Fragment> mountedTab(): T? =
         supportFragmentManager.fragments.filterIsInstance<T>().firstOrNull { it.view?.parent != null }

@@ -65,7 +65,6 @@ class AlarmFragment : Fragment() {
     private var selectedIds by mutableStateOf(emptySet<Int>())
     private var deletion by mutableStateOf<Deletion?>(null)
     private var alarmLoad: Job? = null
-    private var reloadOnResume = false
     private var currentEditAlarmDialog: EditAlarmDialog? = null
     private val dateChangeReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) = setupAlarms()
@@ -104,16 +103,6 @@ class AlarmFragment : Fragment() {
         requireActivity().onBackPressedDispatcher.addCallback(viewLifecycleOwner, selectionBackCallback)
     }
 
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        EventBus.getDefault().register(this)
-    }
-
-    override fun onDestroy() {
-        EventBus.getDefault().unregister(this)
-        super.onDestroy()
-    }
-
     override fun onDestroyView() {
         clearSelection()
         deletion = null
@@ -129,26 +118,14 @@ class AlarmFragment : Fragment() {
         ContextCompat.registerReceiver(
             requireContext(), dateChangeReceiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED,
         )
-        reloadOnResume = false
+        EventBus.getDefault().register(this)
         setupAlarms()
     }
 
     override fun onStop() {
+        EventBus.getDefault().unregister(this)
         requireContext().unregisterReceiver(dateChangeReceiver)
         super.onStop()
-    }
-
-    override fun onResume() {
-        super.onResume()
-        if (reloadOnResume) {
-            reloadOnResume = false
-            setupAlarms()
-        }
-    }
-
-    override fun onPause() {
-        reloadOnResume = true
-        super.onPause()
     }
 
     fun showSortingDialog() {

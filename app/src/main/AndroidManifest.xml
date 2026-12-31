@@ -131,6 +131,29 @@
             android:parentActivityName=".activities.AboutActivity"
             tools:replace="android:parentActivityName" />
 
+        <!-- Parts of commons that nothing in this app opens or uses. -->
+        <activity
+            android:name="org.fossify.commons.activities.ContributorsActivity"
+            tools:node="remove" />
+        <activity
+            android:name="org.fossify.commons.activities.ManageBlockedNumbersActivity"
+            tools:node="remove" />
+        <activity
+            android:name="org.fossify.commons.activities.DonationActivity"
+            tools:node="remove" />
+        <activity
+            android:name="org.fossify.commons.activities.AppLockActivity"
+            tools:node="remove" />
+        <provider
+            android:name="androidx.startup.InitializationProvider"
+            android:authorities="${applicationId}.androidx-startup"
+            android:exported="false"
+            tools:node="merge">
+            <meta-data
+                android:name="org.fossify.commons.helpers.FileSizeFormatterInitializer"
+                tools:node="remove" />
+        </provider>
+
         <activity
             android:name=".activities.SnoozeReminderActivity"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout"
@@ -219,19 +242,6 @@
                 android:resource="@xml/widget_analogue_clock_info" />
         </receiver>
 
-        <receiver
-            android:name=".receivers.UpdateWidgetReceiver"
-            android:exported="true">
-
-            <intent-filter>
-                <action android:name="android.intent.action.TIME_SET" />
-                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
-                <action android:name="android.app.action.NEXT_ALARM_CLOCK_CHANGED" />
-                <action android:name="android.intent.action.UI_MODE_CHANGED" />
-                <action android:name="android.intent.action.WALLPAPER_CHANGED" />
-            </intent-filter>
-        </receiver>
-
         <activity-alias
             android:name=".activities.SplashActivity.Red"
             android:enabled="false"
@@ -239,7 +249,7 @@
             android:icon="@mipmap/ic_launcher_red"
             android:label="@string/app_launcher_name"
             android:roundIcon="@mipmap/ic_launcher_red"
-            android:targetActivity=".activities.SplashActivity">
+            android:targetActivity=".activities.MainActivity">
 
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -254,7 +264,7 @@
             android:icon="@mipmap/ic_launcher_pink"
             android:label="@string/app_launcher_name"
             android:roundIcon="@mipmap/ic_launcher_pink"
-            android:targetActivity=".activities.SplashActivity">
+            android:targetActivity=".activities.MainActivity">
 
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -269,7 +279,7 @@
             android:icon="@mipmap/ic_launcher_purple"
             android:label="@string/app_launcher_name"
             android:roundIcon="@mipmap/ic_launcher_purple"
-            android:targetActivity=".activities.SplashActivity">
+            android:targetActivity=".activities.MainActivity">
 
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -284,7 +294,7 @@
             android:icon="@mipmap/ic_launcher_deep_purple"
             android:label="@string/app_launcher_name"
             android:roundIcon="@mipmap/ic_launcher_deep_purple"
-            android:targetActivity=".activities.SplashActivity">
+            android:targetActivity=".activities.MainActivity">
 
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -299,7 +309,7 @@
             android:icon="@mipmap/ic_launcher_indigo"
             android:label="@string/app_launcher_name"
             android:roundIcon="@mipmap/ic_launcher_indigo"
-            android:targetActivity=".activities.SplashActivity">
+            android:targetActivity=".activities.MainActivity">
 
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -314,7 +324,7 @@
             android:icon="@mipmap/ic_launcher_blue"
             android:label="@string/app_launcher_name"
             android:roundIcon="@mipmap/ic_launcher_blue"
-            android:targetActivity=".activities.SplashActivity">
+            android:targetActivity=".activities.MainActivity">
 
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -329,7 +339,7 @@
             android:icon="@mipmap/ic_launcher_light_blue"
             android:label="@string/app_launcher_name"
             android:roundIcon="@mipmap/ic_launcher_light_blue"
-            android:targetActivity=".activities.SplashActivity">
+            android:targetActivity=".activities.MainActivity">
 
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -344,7 +354,7 @@
             android:icon="@mipmap/ic_launcher_cyan"
             android:label="@string/app_launcher_name"
             android:roundIcon="@mipmap/ic_launcher_cyan"
-            android:targetActivity=".activities.SplashActivity">
+            android:targetActivity=".activities.MainActivity">
 
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -359,7 +369,7 @@
             android:icon="@mipmap/ic_launcher_teal"
             android:label="@string/app_launcher_name"
             android:roundIcon="@mipmap/ic_launcher_teal"
-            android:targetActivity=".activities.SplashActivity">
+            android:targetActivity=".activities.MainActivity">
 
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -374,7 +384,7 @@
             android:icon="@mipmap/ic_launcher"
             android:label="@string/app_launcher_name"
             android:roundIcon="@mipmap/ic_launcher"
-            android:targetActivity=".activities.SplashActivity">
+            android:targetActivity=".activities.MainActivity">
 
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -389,7 +399,7 @@
             android:icon="@mipmap/ic_launcher_light_green"
             android:label="@string/app_launcher_name"
             android:roundIcon="@mipmap/ic_launcher_light_green"
-            android:targetActivity=".activities.SplashActivity">
+            android:targetActivity=".activities.MainActivity">
 
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -404,7 +414,7 @@
             android:icon="@mipmap/ic_launcher_lime"
             android:label="@string/app_launcher_name"
             android:roundIcon="@mipmap/ic_launcher_lime"
-            android:targetActivity=".activities.SplashActivity">
+            android:targetActivity=".activities.MainActivity">
 
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -419,7 +429,7 @@
             android:icon="@mipmap/ic_launcher_yellow"
             android:label="@string/app_launcher_name"
             android:roundIcon="@mipmap/ic_launcher_yellow"
-            android:targetActivity=".activities.SplashActivity">
+            android:targetActivity=".activities.MainActivity">
 
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -434,7 +444,7 @@
             android:icon="@mipmap/ic_launcher_amber"
             android:label="@string/app_launcher_name"
             android:roundIcon="@mipmap/ic_launcher_amber"
-            android:targetActivity=".activities.SplashActivity">
+            android:targetActivity=".activities.MainActivity">
 
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -449,7 +459,7 @@
             android:icon="@mipmap/ic_launcher_orange"
             android:label="@string/app_launcher_name"
             android:roundIcon="@mipmap/ic_launcher_orange"
-            android:targetActivity=".activities.SplashActivity">
+            android:targetActivity=".activities.MainActivity">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
@@ -463,7 +473,7 @@
             android:icon="@mipmap/ic_launcher_deep_orange"
             android:label="@string/app_launcher_name"
             android:roundIcon="@mipmap/ic_launcher_deep_orange"
-            android:targetActivity=".activities.SplashActivity">
+            android:targetActivity=".activities.MainActivity">
 
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -478,7 +488,7 @@
             android:icon="@mipmap/ic_launcher_brown"
             android:label="@string/app_launcher_name"
             android:roundIcon="@mipmap/ic_launcher_brown"
-            android:targetActivity=".activities.SplashActivity">
+            android:targetActivity=".activities.MainActivity">
 
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -493,7 +503,7 @@
             android:icon="@mipmap/ic_launcher_blue_grey"
             android:label="@string/app_launcher_name"
             android:roundIcon="@mipmap/ic_launcher_blue_grey"
-            android:targetActivity=".activities.SplashActivity">
+            android:targetActivity=".activities.MainActivity">
 
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -508,7 +518,7 @@
             android:icon="@mipmap/ic_launcher_grey_black"
             android:label="@string/app_launcher_name"
             android:roundIcon="@mipmap/ic_launcher_grey_black"
-            android:targetActivity=".activities.SplashActivity">
+            android:targetActivity=".activities.MainActivity">
 
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
